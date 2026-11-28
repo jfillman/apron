@@ -113,13 +113,22 @@ spec:
           userClaim: preferred_username
           allowedUsers: @@CLEARANCE_PEOPLE_LIST@@
 #@end
-#@if tower.cluster
+#@if fleetForeignClusters
+        # The clusters the core trusts (CLEARANCE_FOREIGN_CLUSTERS, clearance 0.58.0+): Tower's cluster (its backend acts for the
+        # person it names) and every cluster the fleet's clusters.yaml records as running the Argo CD gate (`clearance.gate: true`;
+        # docs/clusters-file.md): its plugin, agent and wait Job's service accounts, each under its own issuer. Built by
+        # apronlib.fleet_foreign_clusters; a cluster added to the fleet adds its entry here with no change to Apron.
+        foreignClusters: @@CLEARANCE_FOREIGN_CLUSTERS_JSON@@
+#@end
+#@if tower.cluster and not fleetForeignClusters
         # Tower's backend (Backstage's service account on Tower's cluster) acts for the person it names.
         foreignCluster:
           issuer: "@@TOWER_ISSUER@@"
           jwksURL: "@@TOWER_JWKS_URL@@"
           cluster: "@@TOWER_CLUSTER@@"
           serviceAccounts: @@CLEARANCE_FOREIGN_SERVICE_ACCOUNTS_LIST@@
+#@end
+#@if tower.cluster
         # The gate's group directory and app owners: Tower's catalog, with a token for audience backstage-catalog
         # (55-autopilot catalog-token-policy.yaml admits clearance-core and clearance-api).
         backstage:

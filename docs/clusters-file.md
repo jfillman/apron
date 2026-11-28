@@ -85,6 +85,19 @@ Facts about a service the whole fleet shares go at the top level of the file, ne
 - **`glidepath:`** `relaySecretName`, required on every record except the control plane's own: the Secret holding
   the token that cluster's notifications present to the release relay.
 
+- **`clearance:`** read by the cluster that runs the Clearance core (AW-7). A record with `gate: true` runs the Argo CD gate, so the
+  core trusts that cluster's service-account tokens: Apron renders one `foreignClusters` entry (the core's
+  `CLEARANCE_FOREIGN_CLUSTERS`, Clearance 0.58.0+) with the record's `serviceAccountIssuer`, its key set (the one JWKS helper: an EKS
+  issuer by shape, else `issuerType` or `jwksUrl` on this block) and these service accounts: the Argo CD plugin
+  (`argocd-apps/argocd-apps-repo-server`), the agent (`clearance-system/clearance-argocd-agent`) and the PreSync wait Job, which runs in
+  the destination namespace as `default` (`app-*/default`, `infra-*/default`). `serviceAccounts: [<namespace>/<name>, ...]` replaces
+  that list for one cluster (narrow the wait Job to the namespaces the gate protects). A cluster with no `clearance:` block adds
+  nothing; a gate record with no `serviceAccountIssuer`, two records with one issuer, or a pin of `versions.clearance.chart` before 0.58.0
+  is refused at render. When any entry exists Tower's cluster (`tower.cluster`) is an entry of the list too (the core refuses one issuer
+  in both forms); with none, the single `foreignCluster` renders as before, which is the lab. `apron fleet add` writes
+  `clearance: {gate: true}` for a cluster whose `cluster.yaml` turns `clearance.gate.enabled` on, and keeps what a person set.
+  Adding a cluster to the fleet adds its entry on the next render of the core's cluster, with no change to Apron.
+
 ## Adding a cluster
 
 `apron fleet add --from <cluster repo> --fleet <hub repo>/clusters.yaml` writes or updates the record. Commit it in a PR, then
