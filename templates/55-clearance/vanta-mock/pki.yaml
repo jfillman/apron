@@ -1,0 +1,80 @@
+# A private CA for the test double only (cert-manager): nothing outside this cluster trusts it, and clearance-grc trusts it only
+# through the Secret below (SSL_CERT_FILE for that one pod, replacing its public roots).
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: vanta-mock-bootstrap
+  labels: {hangar.io/component: clearance, hangar.io/subcomponent: vanta-mock}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  selfSigned: {}
+---
+# The CA certificate: in cert-manager's namespace, where a ClusterIssuer reads its CA Secret.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: vanta-mock-ca
+  namespace: cert-manager
+  labels: {hangar.io/component: clearance, hangar.io/subcomponent: vanta-mock}
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  isCA: true
+  commonName: vanta-mock-ca (TEST DOUBLE, not Vanta)
+  secretName: vanta-mock-ca
+  duration: 8760h
+  renewBefore: 720h
+  privateKey: {algorithm: ECDSA, size: 256, rotationPolicy: Always}
+  issuerRef: {name: vanta-mock-bootstrap, kind: ClusterIssuer}
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: vanta-mock-ca
+  labels: {hangar.io/component: clearance, hangar.io/subcomponent: vanta-mock}
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  ca: {secretName: vanta-mock-ca}
+---
+# The mock's serving certificate: the Service's names, 90 days, renewed 30 days early (the mock re-reads it at every handshake).
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: vanta-mock-tls
+  namespace: vanta-mock
+  labels: {hangar.io/component: clearance, hangar.io/subcomponent: vanta-mock}
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  secretName: vanta-mock-tls
+  dnsNames: [vanta-mock.vanta-mock.svc, vanta-mock.vanta-mock.svc.cluster.local]
+  usages: [digital signature, key encipherment, server auth]
+  duration: 2160h
+  renewBefore: 720h
+  privateKey: {algorithm: ECDSA, size: 256, rotationPolicy: Always}
+  issuerRef: {name: vanta-mock-ca, kind: ClusterIssuer}
+---
+# The CA's public half, where clearance-grc can mount it: cert-manager puts the issuing CA in `ca.crt` of every Secret it fills, so
+# this Certificate exists only to fill that key in clearance's namespace. Its own leaf (tls.crt, tls.key) is never used.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: vanta-mock-ca-trust
+  namespace: @@CLEARANCE_NAMESPACE@@
+  labels: {hangar.io/component: clearance, hangar.io/subcomponent: vanta-mock}
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  secretName: vanta-mock-ca-trust
+  commonName: vanta-mock-ca-trust
+  duration: 2160h
+  renewBefore: 720h
+  privateKey: {algorithm: ECDSA, size: 256, rotationPolicy: Always}
+  issuerRef: {name: vanta-mock-ca, kind: ClusterIssuer}

@@ -635,6 +635,12 @@ Apron creates no secret: the owner creates the Infisical secret **`clearance-web
 ExternalSecrets named `clearance-web-oidc` (in `autopilot-system` for Dex's `secretEnv`, in the clearance namespace for the pod's
 file) read it. The web asks people-dex for ID tokens with audience `clearance` (chart `web.upstreamAudience`) by cross-client trust: the `clearance` Dex client gets `trustedPeers: [clearance-web]` (the CLI's device flow is unchanged); a chart without that value (older than the release of clearance#164) would have the core refuse every forwarded call. `clearance.web.idpCidrs` narrows the pod's egress to the IdP (default anywhere on 443).
 
+**Clearance Vanta test double (`clearance.vantaMock.enabled`).** Default off; an off cluster renders what it did before, byte for
+byte. On, it deploys `clearance-vanta-mock` (a test double of the Vanta API, **not Vanta**) in its own namespace with a cert-manager
+certificate and a NetworkPolicy that admits only `clearance-grc`, and points `clearance-grc` (the clearance chart's `grc.*`, 0.59.0+)
+at it over https, with the owner's one Infisical key `clearance-vanta-mock-client-secret`. Refused on an upper-zone cluster. Keys,
+the owner's step and the live check are in [docs/clearance-vanta-mock.md](docs/clearance-vanta-mock.md).
+
 **Clearance Slack (`clearance.slack.enabled`).** Default off; an off cluster renders what it did before, byte for byte. On, it
 runs the clearance chart's `slack.*` (`clearance-slack`: who is waiting on whom in Slack, clear tier 2 and deny from the
 message; clearance `docs/slack.md`): the Deployment and Service, a route on its own public host
