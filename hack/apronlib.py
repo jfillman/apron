@@ -388,6 +388,9 @@ def derive(v):
     # Tower (Backstage) runs as an Airframe app on some cluster; the hub trusts that cluster's issuer.
     if get(v, "tower.cluster"):
         default("tower.issuer", f"https://{v['issuerBase']}/oidc/{get(v, 'tower.cluster')}")
+        # The one audience of Tower's remote-cluster token (M-2), the same on every cluster Tower reads.
+        if get(v, "tower.audience") is None:  # an explicit empty or non-string value is left for apron check to refuse
+            set_dotted(v, "tower.audience", "hangar-tower")
         if lab:
             default("tower.domain", f"{get(v, 'tower.cluster')}.local")
     default("tower.namespace", f"app-backstage-{get(v, 'tower.env') or 'prod'}")

@@ -63,8 +63,8 @@ spec:
 #@if components.observability and observability.remoteWrite and fleet.hubApiServer and fleet.hubCaData and not isControlPlane
             # Trace metrics to the hub's Thanos (observability.remoteWrite): only the service-graph and span-metric
             # series, for Airspace and the api-compat check's "in use?" lookup, with history this Prometheus doesn't
-            # keep. Through the hub API server's service proxy, authenticated by a projected token (audience = the
-            # hub's name, 10 minutes, rotated by the kubelet, read on every send): no stored credential. The hub
+            # keep. Through the hub API server's service proxy, authenticated by a projected token (audience = Tower's
+            # one audience, tower.audience, 10 minutes, rotated by the kubelet, read on every send): no stored credential. The hub
             # trusts this cluster's issuer for this one ServiceAccount (its 00-bootstrap/cluster-identity) and lets
             # it write to the receive only (its 40-observability/thanos-receive-access).
             remoteWrite:
@@ -92,7 +92,7 @@ spec:
                   sources:
                     - serviceAccountToken:
                         path: token
-                        audience: @@HUB_NAME@@
+                        audience: "@@TOWER_AUDIENCE@@"
                         expirationSeconds: 600
             volumeMounts:
               - name: hub-token

@@ -53,6 +53,7 @@ the render with `file:line`.
 | Token | Value from |
 |---|---|
 | `@@TOWER_CLUSTER@@` | `tower.cluster` - the cluster Tower runs on (`apron init --tower-cluster` on the hub) |
+| `@@TOWER_AUDIENCE@@` | `tower.audience`, default `hangar-tower`: the one audience of Tower's remote-cluster token and of the Tower cluster's Prometheus hub token, accepted by every cluster that trusts Tower (on EKS it is the identity provider config's `client_id`, set by hangar-infra) |
 | `@@TOWER_ISSUER@@` | `tower.issuer`, derived `https://<issuerBase>/oidc/<tower.cluster>` |
 | `@@TOWER_JWKS_URL@@` | where `tower.issuer` serves its keys: `<issuer>/keys` for an EKS OIDC issuer (its discovery `jwks_uri`; `<issuer>/jwks.json` answers 403 there), else `<issuer>/jwks.json`; empty without `tower.issuer`. Clearance's `foreignCluster.jwksURL` |
 | `@@TOWER_NAMESPACE@@` | `tower.namespace`, derived `app-backstage-<tower.env>` (Airframe's `app-<app>-<env>`; env default `prod`) |

@@ -889,7 +889,10 @@ What changes on EKS:
   anything else on `eks`), and `apron identity` is refused. Tower's cluster is trusted through an EKS OIDC identity
   provider config (Terraform) with username prefix `hangar:<tower cluster>:`, so with `tower.trust: eks-oidc` the RBAC
   subjects are `hangar:<tower>:system:serviceaccount:<ns>:<sa>` (`@@TOWER_USER_*@@`). Set `tower.issuer` to Tower's
-  cluster's EKS issuer.
+  cluster's EKS issuer. The provider config's `client_id` (hangar-infra) is the one Tower audience, `tower.audience`
+  (default `hangar-tower`), on every cluster Tower reads; a cluster that does not match refuses Tower's token with 401.
+  EKS takes one config with one `client_id` and has no overlap, so changing it is an access window (hangar-infra
+  docs/install.md, "Changing Tower's audience"). Set `tower.audience` only to match what hangar-infra uses.
 - **Infisical off every cluster**: `infisical.host: false` everywhere and `infisical.url` set to the service. On the
   control plane, Glidepath's chart renders `platform-secret-store` with universal auth (glidepath
   `secretStore.infisical.auth`), and Apron's own consumer store stays off. Every cluster gets `provider-infisical-creds`

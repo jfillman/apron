@@ -217,6 +217,10 @@ def violations(v, fleet=None):
     if get(v, "tower.cluster") and get(v, "tower.trust") == "eks-oidc" and not EKS_ISSUER.match(str(get(v, "tower.issuer") or "")):
         add("tower.trust eks-oidc needs tower.issuer: the EKS OIDC issuer of the cluster Tower runs on (its EKS OIDC "
             "identity provider config on this cluster trusts that issuer)")
+    aud = get(v, "tower.audience")
+    if aud is not None and not (isinstance(aud, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", aud)):
+        add("tower.audience must be one audience string (letters, digits, '.', '_', '-'; at most 64 characters; the default is "
+            "hangar-tower): it is the same on every cluster Tower reads, and on EKS the identity provider config's client_id")
     if get(v, "traefik.loadBalancer.certificateArn") and get(v, "traefik.serviceType") != "LoadBalancer":
         add("traefik.loadBalancer.certificateArn needs traefik.serviceType: LoadBalancer")
 
