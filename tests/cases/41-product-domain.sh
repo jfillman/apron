@@ -24,3 +24,7 @@ i44 gate-n7-step --set clearance.productDomain=clearance.example --set clearance
 i44_refused gate-n7-step "clearance.gate.domainStep is 4" "a migration step other than 1, 2 or 3"
 i44 gate-n7-nodomain --set clearance.gate.domainStep=2
 i44_refused gate-n7-nodomain "clearance.gate.domainStep needs clearance.productDomain" "a step with no domain"
+i44 gate-n7-label --set clearance.productDomain=$(printf 'a%.0s' $(seq 64)).example
+i44_refused gate-n7-label "each at most 63 characters" "a product domain with a label over 63 characters"
+i44 gate-n7-float --set clearance.productDomain=clearance.example --set clearance.gate.domainStep=2.0
+i44_refused gate-n7-float "clearance.gate.domainStep is " "a fractional migration step"

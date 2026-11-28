@@ -1101,11 +1101,13 @@ def product_domain_problems(g):
     Unset (the default): nothing renders, byte for byte as without them."""
     out = []
     d = g("clearance.productDomain", None)
-    if d is not None and (not isinstance(d, str) or (d and not PRODUCT_DOMAIN_RE.fullmatch(d))):
-        out.append(f"clearance.productDomain is {d!r}: a lower-case DNS name of two or more labels (clearance docs/product-domain.md)")
+    if d is not None and (not isinstance(d, str) or (d and (not PRODUCT_DOMAIN_RE.fullmatch(d) or len(d) > 200
+                                                             or any(len(x) > 63 for x in d.split("."))))):
+        out.append(f"clearance.productDomain is {d!r}: a lower-case DNS name of two or more labels, each at most 63 characters, "
+                   "at most 200 in all (clearance docs/product-domain.md)")
     step = g("clearance.gate.domainStep", None)
     if step is not None:
-        if isinstance(step, bool) or step not in (1, 2, 3):
+        if type(step) is not int or step not in (1, 2, 3):
             out.append(f"clearance.gate.domainStep is {step!r}: 1, 2 or 3 (clearance docs/product-domain.md)")
         elif not d:
             out.append("clearance.gate.domainStep needs clearance.productDomain: with no domain there is no migration")
