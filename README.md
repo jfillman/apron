@@ -481,6 +481,8 @@ On the cluster that runs the core (`hangar-dev`), `clearance.foreignServiceAccou
 `PUT /v1/protection/<cluster>`, the annotation opt-in): the core takes a report only from the principal a provider's `protection`
 entry pairs with that exact cluster.
 
+On a cluster that runs the core and holds the fleet's `clusters.yaml` (the hub), the trusted clusters need no hand-written list: each fleet record with `clearance: {gate: true}` renders a `foreignClusters` entry (Clearance 0.58.0+, `CLEARANCE_FOREIGN_CLUSTERS`) with its issuer, key set and the repo-server, agent and wait Job accounts, and Tower's cluster joins the list ([the fleet file](docs/clusters-file.md)). The hand-written `foreignServiceAccounts` still feeds Tower's entry (or the single `foreignCluster` where no record has the flag, the lab).
+
 ### Rollout order for Clearance releases (`clearance.gate.rolloutOrder`, I-77)
 
 A Clearance release that changes `versions.clearance.waitImage` changes three things on a gated cluster, and each syncs on
