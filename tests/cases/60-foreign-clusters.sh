@@ -121,9 +121,10 @@ import re
 t = open(f).read()
 assert re.search(r"clearance:\n\s+gate: true", t), t
 # a person narrows the list; a second add keeps it
-import yaml
-d = yaml.safe_load(t); d["clusters"][0]["clearance"]["serviceAccounts"] = ["argocd-apps/argocd-apps-repo-server"]
-yaml.safe_dump(d, open(f, "w"), sort_keys=False)
+sys.path.insert(0, "hack")
+import apron_fleet  # the fleet writer's own loader and dumper: ruamel.yaml when installed, else PyYAML
+d = apron_fleet.load(f); d["clusters"][0]["clearance"]["serviceAccounts"] = ["argocd-apps/argocd-apps-repo-server"]
+apron_fleet.dump(d, f)
 assert run().returncode == 0
 assert "serviceAccounts: [argocd-apps/argocd-apps-repo-server]" in open(f).read() or "- argocd-apps/argocd-apps-repo-server" in open(f).read()
 v["clearance"] = {}
