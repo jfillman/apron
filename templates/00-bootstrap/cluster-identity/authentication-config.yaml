@@ -10,8 +10,8 @@ jwt:
     # audience before M-2: it stays accepted for one release (drop it with the next release) so Tower's rollout and
     # this change can happen in either order. MatchAny is required when there is more than one audience.
     audiences:
-    - @@TOWER_AUDIENCE@@
-    - @@CLUSTER_NAME@@
+    - "@@TOWER_AUDIENCE@@"
+    - "@@CLUSTER_NAME@@"
     audienceMatchPolicy: MatchAny
   claimValidationRules:
   # Who on @@TOWER_CLUSTER@@ may present a token here: Tower's two ServiceAccounts, and, on a hub that receives its

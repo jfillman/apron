@@ -425,7 +425,7 @@ spec:
           projected:
             sources:
               - serviceAccountToken:
-                  audience: @@TOWER_AUDIENCE@@
+                  audience: "@@TOWER_AUDIENCE@@"
                   expirationSeconds: 600
                   path: token
 ---
