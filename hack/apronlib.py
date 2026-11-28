@@ -521,9 +521,58 @@ def fold_legacy_provenance(raw, v):
     return v
 
 
+# AW-7: the other clusters the core trusts, from the fleet's clusters.yaml (docs/clusters-file.md, "Clearance"). A record that
+# carries `clearance: {gate: true}` runs the Argo CD gate, so the core must authenticate its identities: the plugin on the
+# repo-server and the agent. The PreSync wait Job has no account of its own: it runs as the destination namespace's `default`
+# (the CMP sets no serviceAccountName and the admission policy refuses one; clearance providers/argocd/cmp/job.go), so it is
+# trusted only in the namespaces the record lists in `clearance.waitNamespaces` (literal names, no globs), as `<ns>/default`.
+# Authentication only: a principal is authorized by the core's verifier/provider lists, which these are in none of.
+# `clearance.serviceAccounts` on the record
+# replaces that default list for one cluster; `clearance.issuerType` / `clearance.jwksUrl` say where a non-EKS issuer serves
+# its keys (the AW-3 helper). Nothing here is written by hand per cluster: a cluster added to the fleet with the gate flag adds its entry.
+GATE_FOREIGN_SERVICE_ACCOUNTS = ("argocd-apps/argocd-apps-repo-server", "clearance-system/clearance-argocd-agent")
+FOREIGN_CLUSTERS_MIN_CHART = (0, 58, 0)   # the first clearance chart with foreignClusters (clearance v0.58.0)
+
+
+def fleet_foreign_clusters(v, fleet_path):
+    """The foreignClusters entries (`{cluster, issuer, jwksURL, serviceAccounts}`) the fleet's records give the core on this
+    cluster, other than the cluster itself and Tower's (which has its own keys). Only a cluster that runs the core reads them, and
+    only a record with `clearance.gate: true` (or its own `clearance.serviceAccounts`) is trusted. Empty without a fleet file."""
+    if not get(v, "components.clearance") or not fleet_path or not os.path.exists(fleet_path):
+        return []
+    out, seen = [], {}
+    for rec in (load_yaml(fleet_path).get("clusters") or []):
+        name, c = str(rec.get("name") or ""), rec.get("clearance") or {}
+        if not name or name == v.get("name") or not isinstance(c, dict):
+            continue
+        sas = c.get("serviceAccounts")
+        if not c.get("gate") and not sas:
+            continue
+        what = f"fleet record {name}"
+        issuer = str(rec.get("serviceAccountIssuer") or "")
+        if not issuer.startswith("https://"):
+            raise ApronError(f"{what}: clearance.gate needs serviceAccountIssuer, an https URL (the core trusts that issuer's tokens)")
+        if sas is not None and (not isinstance(sas, list) or not sas or not all(re.fullmatch(r"[^\s/]+/[^\s/]+", str(x)) for x in sas)):
+            raise ApronError(f"{what}: clearance.serviceAccounts is a list of <namespace>/<name> globs")
+        for key, label in ((issuer, "issuer"), (name, "name")):
+            if key in seen.get(label, ()):
+                raise ApronError(f"{what}: two fleet records share {label} {key!r}: the core refuses a repeated one")
+            seen.setdefault(label, set()).add(key)
+        wait = c.get("waitNamespaces") or []
+        if not isinstance(wait, list) or not all(re.fullmatch(r"[a-z0-9]([-a-z0-9]*[a-z0-9])?", str(x)) for x in wait):
+            raise ApronError(f"{what}: clearance.waitNamespaces is a list of namespace names (no globs): the wait Job runs as that namespace's default account")
+        out.append({"cluster": name, "issuer": issuer,
+                    "jwksURL": jwks_url(issuer, c.get("issuerType"), c.get("jwksUrl"), what + " clearance"),
+                    "serviceAccounts": [str(x) for x in (sas or GATE_FOREIGN_SERVICE_ACCOUNTS)] + [f"{x}/default" for x in wait]})
+    return out
+
+
 def resolve(cluster_path, root=ROOT):
     raw = load_yaml(cluster_path)
-    return fold_legacy_provenance(raw, derive(layered(raw, root)))
+    v = fold_legacy_provenance(raw, derive(layered(raw, root)))
+    # The fleet file beside cluster.yaml (the hub's repo carries it). Derived, never set in cluster.yaml.
+    v["fleetForeignClusters"] = fleet_foreign_clusters(v, os.path.join(os.path.dirname(os.path.abspath(cluster_path)), "clusters.yaml"))
+    return v
 
 
 # --- conditions ------------------------------------------------------------------------------------------------------

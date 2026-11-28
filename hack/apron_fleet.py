@@ -78,6 +78,10 @@ def record_for(v, api_server=None, ca_data=None):
     if (v.get("infisical") or {}).get("host"):
         flags["infisicalHost"] = True
     rec["airframe"] = flags
+    # AW-7: a cluster that runs the Argo CD gate says so, and the cluster that runs the core renders it as a foreign cluster
+    # it trusts (apronlib.fleet_foreign_clusters). Absent stays absent.
+    if (((v.get("clearance") or {}).get("gate") or {}).get("enabled")):
+        rec["clearance"] = {"gate": True}
     # Every record but the control plane's is a release target: Glidepath's relay reads that cluster's token from
     # this Secret (synced from Infisical key relay-token-<name> on the hub), so the field is required there.
     if "control-plane" not in rec["roles"]:
@@ -107,6 +111,11 @@ def cmd_add(a):
                     for fk, fx in x.items():
                         flags.setdefault(fk, fx)
                     rec["airframe"] = flags
+                elif k == "clearance":
+                    cl = rec.get("clearance") or {}
+                    for ck, cx in x.items():
+                        cl.setdefault(ck, cx)
+                    rec["clearance"] = cl
                 elif k == "glidepath":
                     gp = rec.get("glidepath") or {}
                     for gk, gx in x.items():

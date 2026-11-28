@@ -21,7 +21,7 @@ import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tower_reads import catalog_rules  # noqa: E402
-from apronlib import (LAB_ONLY_KEYS, ROOT, ApronError, clearance_slack_problems, clearance_slack_url, evaluate, gate_agent_ceiling,  # noqa: E402
+from apronlib import (FOREIGN_CLUSTERS_MIN_CHART, LAB_ONLY_KEYS, ROOT, ApronError, clearance_slack_problems, clearance_slack_url, evaluate, gate_agent_ceiling,  # noqa: E402
                       gate_migration_window, gate_rule, get, jwks_url, lab_networking, parse_vkey, resolve, tenant_sync_paused)
 
 TOKEN = re.compile(r"@@([A-Z0-9_]+)@@")
@@ -383,6 +383,12 @@ def clearance_tokens(g):
     foreign = ([f"{g('tower.namespace')}/backstage-ingestor"] if tower else []) + list(c("foreignServiceAccounts", []) or [])
     # The target registry's publishers (docs/clearance-map.md): one provider per source, with the right to publish that
     # source's targets and nothing else; the remote ones are Tower's cluster's tokens, so their account is a foreign one.
+    fleet_clusters = list(g("fleetForeignClusters", None) or [])
+    if fleet_clusters:
+        chart = str(g("versions.clearance.chart"))
+        m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", chart)
+        if not m or tuple(int(x) for x in m.groups()) < FOREIGN_CLUSTERS_MIN_CHART:
+            raise ApronError(f"the fleet names clusters the core must trust (clusters.yaml clearance.gate), which needs versions.clearance.chart 0.58.0 or later (CLEARANCE_FOREIGN_CLUSTERS), not {chart}")
     pubs = targets_publishers(g)
     publishers = [{"name": f"targets-{x['cluster']}", "version": str(g("versions.clearance.chart")),
                    "principals": [f"{x['namespace']}/clearance-targets" if not x["remote"]
@@ -392,6 +398,21 @@ def clearance_tokens(g):
                    "kinds": [], "targets": [x["cluster"]]} for x in pubs]
     for ns in sorted({x["namespace"] for x in pubs if x["remote"]}):
         foreign.append(f"{ns}/clearance-targets")
+    foreign_clusters = []
+    if fleet_clusters:
+        if tower:
+            foreign_clusters.append({"cluster": tower, "issuer": g("tower.issuer", ""),
+                                     "jwksURL": jwks_url(g("tower.issuer", ""), g("tower.issuerType", ""), g("tower.jwksUrl", ""), "tower"),
+                                     "serviceAccounts": foreign})
+        for e in fleet_clusters:
+            # A fleet record for Tower's own cluster merges into Tower's entry (one issuer, one cluster name: the core refuses repeats).
+            same = [x for x in foreign_clusters if x["cluster"] == e["cluster"] or x["issuer"] == e["issuer"]]
+            if not same:
+                foreign_clusters.append(e)
+            elif same[0]["cluster"] != e["cluster"] or same[0]["issuer"] != e["issuer"]:
+                raise ApronError(f"the fleet's record for {e['cluster']} (issuer {e['issuer']}) conflicts with {same[0]['cluster']} (issuer {same[0]['issuer']}): one cluster name, one issuer")
+            else:
+                same[0]["serviceAccounts"] = list(dict.fromkeys(same[0]["serviceAccounts"] + e["serviceAccounts"]))
     flight = g("registries.flight.namespace", "") or ""
     flight_default = [f"{g('registries.flight.host', '') or 'ghcr.io'}/{flight}/"] if flight else []
     registries = c("trustedRegistries", flight_default) or []
@@ -430,6 +451,10 @@ def clearance_tokens(g):
                                             # it publishes its cluster-pinned definitions (PUT /v1/definitions)
                                             "definitions": True}] + publishers + list(c("extraProviders", []) or [])),
         "CLEARANCE_FOREIGN_SERVICE_ACCOUNTS_LIST": json.dumps(foreign),
+        # AW-7: CLEARANCE_FOREIGN_CLUSTERS, the clusters the fleet's records say run the gate (apronlib.fleet_foreign_clusters).
+        # Used under `#@if fleetForeignClusters` only. Tower's cluster is one entry of it then (the core refuses the same issuer in
+        # the single form and the list), with the single form's service accounts; with no fleet entries the single form is what renders.
+        "CLEARANCE_FOREIGN_CLUSTERS_JSON": json.dumps(foreign_clusters),
         "CLEARANCE_FEED_READERS_LIST": json.dumps(list(c("feedReaders", []) or [])),
         "CLEARANCE_VERIFIERS_LIST": json.dumps(["app-*-cicd/pipeline-runner"] + [f"github:{w}" for w in workflows]
                                                + list(c("verifiers", []) or [])),

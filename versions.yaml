@@ -12,27 +12,27 @@ versions:
   # Clearance (55-clearance): the chart from oci://ghcr.io/jfillman/charts, and the image index it runs (the chart's
   # default tag pinned by digest). Cut by the clearance release workflow; bump both together.
   clearance:
-    chart: 0.57.3
-    imageDigest: sha256:90f91b4aa5235f2de82ace321a8a188ead47c737ec29a8e8bcf95934b29c1bc2
+    chart: 0.58.0
+    imageDigest: sha256:40b3bb260da777b1f2295dff8347dafe284ac904e9c5eb4b74203fb50608caac
     # The Argo CD gate's images (clearance.gate.enabled; G-ARGO-4/5): ghcr.io/<owner>/clearance-cmp and clearance-wait
     # by digest, first published by clearance v0.33.0. Used only where clearance.gate.enabled.
-    cmpImage: ghcr.io/jfillman/clearance-cmp@sha256:8ccd8537a7ee75c2713220e1c10eac5b5255a8633f9e12293e24a3b30d543df9
-    waitImage: ghcr.io/jfillman/clearance-wait@sha256:c62b86efe0f02f249574159d1ee6c1cf5fa9faa128d5012368c55c4334f6fce3
-    # One release only (remove at the next wait-image change): the v0.57.0 wait image, admitted beside waitImage by the gate policy's
+    cmpImage: ghcr.io/jfillman/clearance-cmp@sha256:14258cafa506de72709e9bf3c04aaa6838cd95574359a102c443eaff54c73b89
+    waitImage: ghcr.io/jfillman/clearance-wait@sha256:5fb08236c4dc873e0ca0633634c4a653e6f296084fb938216e3fec65f57844e0
+    # One release only (remove at the next wait-image change): the v0.57.x wait image, admitted beside waitImage by the gate policy's
     # wait-Job exemption and Flight admission's allow-list, so a held release whose wait Job still runs it stays admitted.
-    previousWaitImage: ghcr.io/jfillman/clearance-wait@sha256:9f8d29c7ce9fcfa2ba8580c8e0e091a4cd0f3aacfb11c59d5865b383648c8c37
+    previousWaitImage: ghcr.io/jfillman/clearance-wait@sha256:c62b86efe0f02f249574159d1ee6c1cf5fa9faa128d5012368c55c4334f6fce3
     # The Argo CD agent (G-ARGO-3): image and chart, for the protected cluster (hangar-prod).
-    argocdAgentImage: ghcr.io/jfillman/clearance-argocd-agent@sha256:76f7413160313cf5290466562d2c52e963920580d0e01dbc50ba80557464a3e6
-    argocdAgentChart: 0.57.1
+    argocdAgentImage: ghcr.io/jfillman/clearance-argocd-agent@sha256:c83667975b86c21945255a4d2d995808e70b9f17a9e526ce3b6aa7539095269c
+    argocdAgentChart: 0.58.0
     # The Slack service (clearance.slack.enabled; clearance chart slack.*, first in clearance v0.47.1): ghcr.io/jfillman/clearance-slack by
-    # digest (v0.57.1's index). Needs versions.clearance.chart 0.47.1 or later, which `apron check` says.
-    slackImageDigest: sha256:f422dd02f362bf8b97fc70a5c19768e2e25cff7763dc9281ba94fb33ad5e7536
+    # digest (v0.58.0's index). Needs versions.clearance.chart 0.47.1 or later, which `apron check` says.
+    slackImageDigest: sha256:028cb06ecd880f44e1e48fad1dc4f127f98832b61e2e99b336c9b7cdbb14939a
     # The Kubernetes audit collector (O-3; clearance.observe.enabled), first published by clearance v0.38.0.
-    observeK8sImage: ghcr.io/jfillman/clearance-observe-k8s@sha256:633349cdd43fd42d7adea142ffb06e985db406eae8af2bf55058d829da50abce
-    observeK8sChart: 0.57.3
+    observeK8sImage: ghcr.io/jfillman/clearance-observe-k8s@sha256:3bced71f3a0f7d81e3348a7dd09c5f31e32463d0e6cf45b897a02e64169e7af4
+    observeK8sChart: 0.58.0
     # The AWS collector (clearance.observeAWS.enabled), first published by clearance v0.39.2; 0.39.3 renders its own rule set.
-    observeAWSImage: ghcr.io/jfillman/clearance-observe-aws@sha256:aee955a97400735604af735af1db3b0ab409fd0367f346321a6ca354815f534b
-    observeAWSChart: 0.57.1
+    observeAWSImage: ghcr.io/jfillman/clearance-observe-aws@sha256:bb23d3726576e5f0a4db65803ef9fdaabbf8adbedb36360f3f46a6cb5bc59d43
+    observeAWSChart: 0.58.0
     # The ledger witness (C-3; clearance.witness.enabled): ghcr.io/<owner>/clearance-witness by digest, first published by
     # clearance v0.36.0. Rendered as plain manifests (templates/56-clearance-witness): its chart is not published.
     witnessImage: ghcr.io/jfillman/clearance-witness@sha256:4879cf9bb1117622d3d187ffadfec112677cdecbeb85913c1bca24e998e57f29
