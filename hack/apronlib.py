@@ -359,6 +359,45 @@ def parse_set(items):
 # ssh forwards, *.local names that are not in DNS) cannot resolve or route what a real network does. runtimes/kiac.yaml and
 # kind.yaml set runtime.labNetworking: true; every other runtime (eks, existing, ...) is not a lab, and none of these keys
 # may be set on it (hack/check.py refuses) nor rendered (hack/render.py blanks them; templates also test the flag).
+# An EKS cluster's OIDC issuer (https://oidc.eks.<region>.amazonaws.com/id/<hex>): the one shape that says what serves its keys.
+EKS_ISSUER = re.compile(r"^https://oidc\.eks\.[a-z0-9-]+\.amazonaws\.com/id/[0-9A-Fa-f]+$")
+
+# AW-3: the one place an issuer becomes the URL of its key set. Every consumer (Clearance's foreignCluster.jwksURL, the
+# Autopilot gateway's TOWER_JWKS_URL) reads this; none builds `<issuer>/...` itself (tests/cases/59-jwks-url.sh greps).
+# The issuer type says what serves the keys:
+#   eks        an EKS OIDC issuer: <issuer>/keys (its discovery jwks_uri; <issuer>/jwks.json answers 403)
+#   oidc       an OIDC provider with a discovery document, Dex and others: <issuer>/keys, the jwks_uri Dex's document names.
+#              Apron renders offline and does not fetch the document; a provider whose jwks_uri differs is `explicit`
+#   kubeadm    an API server's own issuer: <issuer>/openid/v1/jwks
+#   published  a public issuer the lab publishes by hand (hack/cluster-identity.sh publish): <issuer>/jwks.json
+#   explicit   anything else: the URL must be given (tower.jwksUrl)
+JWKS_PATHS = {"eks": "/keys", "oidc": "/keys", "kubeadm": "/openid/v1/jwks", "published": "/jwks.json"}
+JWKS_TYPES = tuple(JWKS_PATHS) + ("explicit",)
+
+
+def jwks_url(issuer, issuer_type=None, explicit=None, what="tower"):
+    """The URL of an issuer's key set. An explicit URL always wins. Without one the type picks the path; with no type an
+    EKS issuer is recognised by its shape and anything else is refused (a guessed path is how bug 13 got in: the gateway
+    asked an EKS issuer for /jwks.json). Empty issuer: no key set, empty string."""
+    issuer, issuer_type, explicit = str(issuer or "").strip(), str(issuer_type or "").strip(), str(explicit or "").strip()
+    if not issuer and not explicit:
+        return ""
+    if explicit:
+        if not re.match(r"^https?://[^\s]+$", explicit):
+            raise ApronError(f"{what}.jwksUrl must be an http(s) URL (got {explicit!r})")
+        return explicit
+    if issuer_type and issuer_type not in JWKS_TYPES:
+        raise ApronError(f"{what}.issuerType {issuer_type!r} is not one of {', '.join(JWKS_TYPES)}")
+    if not issuer_type and EKS_ISSUER.match(issuer):
+        issuer_type = "eks"
+    if issuer_type == "explicit":
+        raise ApronError(f"{what}.issuerType explicit needs {what}.jwksUrl")
+    if not issuer_type:
+        raise ApronError(f"{what}.issuer {issuer} is not an EKS issuer, so Apron cannot know where it serves its keys: "
+                         f"set {what}.issuerType ({', '.join(JWKS_TYPES)}) or {what}.jwksUrl")
+    return issuer.rstrip("/") + JWKS_PATHS[issuer_type]
+
+
 LAB_ONLY_KEYS = ("tower.hostAliasIP", "fleet.hubAddress", "clearance.gate.hostAlias", "clearance.ledger.hostAlias",
                 "clearance.slack.idp.hostAlias")
 
@@ -441,6 +480,10 @@ def derive(v):
         default("infisical.url", f"http://{get(v, 'fleet.hubDomain')}:{get(v, 'infisical.nodePort')}/api")
     # Tower (Backstage) runs as an Airframe app on some cluster; the hub trusts that cluster's issuer.
     if get(v, "tower.cluster"):
+        # The default issuer is the lab's published one (hack/cluster-identity.sh publish), whose keys are <issuer>/jwks.json;
+        # an issuer set by hand says its own type (tower.issuerType) or URL (tower.jwksUrl), or is an EKS issuer by shape.
+        if not get(v, "tower.issuer"):
+            default("tower.issuerType", "published")
         default("tower.issuer", f"https://{v['issuerBase']}/oidc/{get(v, 'tower.cluster')}")
         # The one audience of Tower's remote-cluster token (M-2), the same on every cluster Tower reads.
         if get(v, "tower.audience") is None:  # an explicit empty or non-string value is left for apron check to refuse

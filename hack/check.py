@@ -13,14 +13,13 @@ import sys
 from urllib.parse import urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from apronlib import (LAB_ONLY_KEYS, ApronError, clearance_slack_problems, endpoint_problems, gate_migration_window, gate_rule, gate_rule_problems, get,  # noqa: E402
-                      lab_networking, load_yaml, parse_vkey, resolve, tenant_sync_paused)
+from apronlib import (EKS_ISSUER, LAB_ONLY_KEYS, ApronError, clearance_slack_problems, endpoint_problems, gate_migration_window, gate_rule, gate_rule_problems, get,  # noqa: E402
+                      jwks_url, lab_networking, load_yaml, parse_vkey, resolve, tenant_sync_paused)
 
 DEFAULT_ISSUER = "https://kubernetes.default.svc.cluster.local"
 DNS1123 = re.compile(r"^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$")
 ROLES = ("control-plane", "workloads", "platform-services")
-# A managed cluster's own issuer: EKS publishes https://oidc.eks.<region>.amazonaws.com/id/<hex> for every cluster.
-EKS_ISSUER = re.compile(r"^https://oidc\.eks\.[a-z0-9-]+\.amazonaws\.com/id/[0-9A-Fa-f]+$")
+# (EKS_ISSUER, from apronlib: a managed cluster's own issuer, https://oidc.eks.<region>.amazonaws.com/id/<hex>.)
 
 
 HEARTBEAT = re.compile(r"[1-9][0-9]*[smh]")
@@ -220,6 +219,12 @@ def violations(v, fleet=None):
     if get(v, "tower.cluster") and get(v, "tower.trust") == "eks-oidc" and not EKS_ISSUER.match(str(get(v, "tower.issuer") or "")):
         add("tower.trust eks-oidc needs tower.issuer: the EKS OIDC issuer of the cluster Tower runs on (its EKS OIDC "
             "identity provider config on this cluster trusts that issuer)")
+    # AW-3: Tower's issuer must say where it serves its keys (tower.issuerType, tower.jwksUrl, or an EKS issuer by shape).
+    if get(v, "tower.cluster"):
+        try:
+            jwks_url(get(v, "tower.issuer"), get(v, "tower.issuerType"), get(v, "tower.jwksUrl"), "tower")
+        except ApronError as e:
+            add(str(e))
     aud = get(v, "tower.audience")
     if aud is not None and not (isinstance(aud, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", aud)):
         add("tower.audience must be one audience string (letters, digits, '.', '_', '-'; at most 64 characters; the default is "

@@ -84,6 +84,7 @@ spec:
             - {name: BACKSTAGE_URL, value: "@@TOWER_BASE_URL@@"}
             - {name: BACKSTAGE_TOKEN_FILE, value: /var/run/clearance/backstage-token}
             - {name: TOWER_ISSUER, value: "@@TOWER_ISSUER@@"}
+            - {name: TOWER_JWKS_URL, value: "@@TOWER_JWKS_URL@@"}
             - {name: TOWER_CLUSTER, value: "@@TOWER_CLUSTER@@"}
             - {name: TOWER_SERVICE_ACCOUNTS, value: "@@TOWER_NAMESPACE@@/backstage-ingestor"}
 #@end

@@ -97,6 +97,17 @@ The node's filesystem survives restarts. A recreated cluster gets the configurat
   both naming only `glidepath-api`); `tower-actor` otherwise holds `view` and the break-glass binder. Records: the
   hub repo's `00-bootstrap/cluster-identity/` and `00-bootstrap/backstage-ingestor-rbac/`, Tower's `66-tower-access/`,
   Tower `docs/credentials/index.md`.
+  **Where Tower's issuer serves its keys** (AW-3, bug 13) comes from one helper, `jwks_url` in `hack/apronlib.py`, by
+  `tower.issuerType`: `eks` `<issuer>/keys` (recognised by the issuer's shape when no type is set; `<issuer>/jwks.json`
+  answers 403 on EKS), `oidc` (Dex and other providers with a discovery document) `<issuer>/keys`, `kubeadm`
+  `<issuer>/openid/v1/jwks`, `published` (the lab's hand-published issuer, the default for the derived `tower.issuer`)
+  `<issuer>/jwks.json`, or `explicit`: `tower.jwksUrl`, which wins over any type. Apron renders offline, so `oidc` is
+  Dex's convention and does not fetch the discovery document; a provider whose `jwks_uri` differs sets `tower.jwksUrl`.
+  An issuer of no known type and no URL is refused by `apron check` and `apron render`, naming `tower.issuerType`.
+  `@@TOWER_JWKS_URL@@` feeds Clearance's `foreignCluster.jwksURL` and `TOWER_JWKS_URL` on the Autopilot gateway and
+  `autopilot-api`; nothing else builds the path. Backstage's catalog-token JWKS (`TOWER_CATALOG_JWKS_URL`, the control
+  plane's issuer) is read from its environment, not built by Backstage; the value is set in the Tower app's values
+  (gitops-backstage), outside Apron, and is `<issuer>/keys` on EKS (AW-6 plants it).
   **What Tower may read in the `catalog.hangar.io` group** comes from one list, `hack/tower_reads.py`
   (`TOWER_CATALOG_KINDS`; each kind and its `/status`), rendered into two roles by `@@TOWER_CATALOG_RULES@@`:
   `tower-local-catalog-reader` in `66-tower-access` for Tower's ServiceAccount on the cluster Tower runs on, and
