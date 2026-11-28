@@ -89,9 +89,12 @@ Facts about a service the whole fleet shares go at the top level of the file, ne
   core trusts that cluster's service-account tokens: Apron renders one `foreignClusters` entry (the core's
   `CLEARANCE_FOREIGN_CLUSTERS`, Clearance 0.58.0+) with the record's `serviceAccountIssuer`, its key set (the one JWKS helper: an EKS
   issuer by shape, else `issuerType` or `jwksUrl` on this block) and these service accounts: the Argo CD plugin
-  (`argocd-apps/argocd-apps-repo-server`), the agent (`clearance-system/clearance-argocd-agent`) and the PreSync wait Job, which runs in
-  the destination namespace as `default` (`app-*/default`, `infra-*/default`). `serviceAccounts: [<namespace>/<name>, ...]` replaces
-  that list for one cluster (narrow the wait Job to the namespaces the gate protects). A cluster with no `clearance:` block adds
+  (`argocd-apps/argocd-apps-repo-server`) and the agent (`clearance-system/clearance-argocd-agent`). The PreSync wait Job has no
+  account of its own (it runs as its destination namespace's `default`, and the gate's admission policy refuses a `serviceAccountName`),
+  so it is trusted only in the namespaces `waitNamespaces: [<ns>, ...]` names, as `<ns>/default`, never by glob. This is authentication
+  only: the core authorizes by its verifier, provider and delegate lists, and a foreign `default` account is in none unless
+  `clearance.extraProviders` (the wait provider, no kinds) names it. `serviceAccounts: [<namespace>/<name>, ...]` replaces
+  that default list for one cluster. A cluster with no `clearance:` block adds
   nothing; a gate record with no `serviceAccountIssuer`, two records with one issuer, or a pin of `versions.clearance.chart` before 0.58.0
   is refused at render. When any entry exists Tower's cluster (`tower.cluster`) is an entry of the list too (the core refuses one issuer
   in both forms); with none, the single `foreignCluster` renders as before, which is the lab. `apron fleet add` writes

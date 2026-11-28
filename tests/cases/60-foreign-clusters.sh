@@ -46,9 +46,9 @@ fleet "${FC}/dev/clusters.yaml" "    clearance: {gate: true}"
 rend >"${FC}/out" || bad "render with a gate record failed: $(head -3 "${FC}/out")"
 got="$(jfc "${APP}")"
 want_man="eks-man ${ISS}/CCC3 ${ISS}/CCC3/keys app-backstage-prod/backstage-ingestor"
-want_prod="eks-prod ${ISS}/BBB2 ${ISS}/BBB2/keys argocd-apps/argocd-apps-repo-server,clearance-system/clearance-argocd-agent,app-*/default,infra-*/default"
+want_prod="eks-prod ${ISS}/BBB2 ${ISS}/BBB2/keys argocd-apps/argocd-apps-repo-server,clearance-system/clearance-argocd-agent"
 [ "$(sed -n 1p <<<"${got}")" = "${want_man}" ] && ok "foreignClusters: eks-man keeps Tower's service accounts under its issuer, key set <issuer>/keys" || bad "eks-man entry: ${got}"
-[ "$(sed -n 2p <<<"${got}")" = "${want_prod}" ] && ok "foreignClusters: eks-prod has the repo-server, the agent and the wait Job's accounts under its own issuer" || bad "eks-prod entry: ${got}"
+[ "$(sed -n 2p <<<"${got}")" = "${want_prod}" ] && ok "foreignClusters: eks-prod has the repo-server and the agent only (no wait Job glob) under its own issuer" || bad "eks-prod entry: ${got}"
 grep -q '^        foreignCluster:' "${APP}" && bad "the single foreignCluster renders beside the list (the core refuses a repeated issuer)" || ok "the single foreignCluster is not rendered beside the list"
 has "${APP}" 'backstage:' "Tower's catalog settings still render with the list"
 # 3. a cluster added to the fleet adds its entry with no change to Apron
@@ -62,6 +62,11 @@ rend >"${FC}/out" || bad "render with a fourth cluster failed: $(head -3 "${FC}/
 got="$(jfc "${APP}")"
 [ "$(wc -l <<<"${got}" | tr -d ' ')" = 3 ] && grep -q "^eks-stg ${ISS}/DDD4 ${ISS}/DDD4/keys argocd-apps/argocd-apps-repo-server\$" <<<"${got}" \
   && ok "a cluster added to the fleet adds its entry (its own account list when the record gives one), no apron change" || bad "added cluster: ${got}"
+# 3b. the wait Job's account is `default` in the namespaces the record lists, never a glob
+fleet "${FC}/dev/clusters.yaml" "    clearance: {gate: true, waitNamespaces: [app-gate-api-prod]}"
+rend >"${FC}/out" && jfc "${APP}" | grep -q "clearance-argocd-agent,app-gate-api-prod/default\$" && ok "waitNamespaces adds <ns>/default for each listed namespace" || bad "waitNamespaces: $(head -3 "${FC}/out")"
+fleet "${FC}/dev/clusters.yaml" "    clearance: {gate: true, waitNamespaces: ['app-*']}"
+rend >/dev/null 2>&1 && bad "a glob in waitNamespaces: accepted" || ok "a glob in waitNamespaces is refused"
 # 4. negatives: a gate record with no issuer, a non-EKS issuer of no known type, two records with one issuer, a bad list; an old chart
 fleet "${FC}/dev/clusters.yaml" "    clearance: {gate: true}
   - name: eks-x

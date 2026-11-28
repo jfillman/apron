@@ -523,12 +523,14 @@ def fold_legacy_provenance(raw, v):
 
 # AW-7: the other clusters the core trusts, from the fleet's clusters.yaml (docs/clusters-file.md, "Clearance"). A record that
 # carries `clearance: {gate: true}` runs the Argo CD gate, so the core must authenticate its identities: the plugin on the
-# repo-server, the agent, and the PreSync wait Job (it runs in the destination namespace as `default`: the CMP sets no
-# serviceAccountName and the admission policy refuses one; clearance docs/gate.md). `clearance.serviceAccounts` on the record
+# repo-server and the agent. The PreSync wait Job has no account of its own: it runs as the destination namespace's `default`
+# (the CMP sets no serviceAccountName and the admission policy refuses one; clearance providers/argocd/cmp/job.go), so it is
+# trusted only in the namespaces the record lists in `clearance.waitNamespaces` (literal names, no globs), as `<ns>/default`.
+# Authentication only: a principal is authorized by the core's verifier/provider lists, which these are in none of.
+# `clearance.serviceAccounts` on the record
 # replaces that default list for one cluster; `clearance.issuerType` / `clearance.jwksUrl` say where a non-EKS issuer serves
 # its keys (the AW-3 helper). Nothing here is written by hand per cluster: a cluster added to the fleet with the gate flag adds its entry.
-GATE_FOREIGN_SERVICE_ACCOUNTS = ("argocd-apps/argocd-apps-repo-server", "clearance-system/clearance-argocd-agent",
-                                 "app-*/default", "infra-*/default")
+GATE_FOREIGN_SERVICE_ACCOUNTS = ("argocd-apps/argocd-apps-repo-server", "clearance-system/clearance-argocd-agent")
 FOREIGN_CLUSTERS_MIN_CHART = (0, 58, 0)   # the first clearance chart with foreignClusters (clearance v0.58.0)
 
 
@@ -556,9 +558,12 @@ def fleet_foreign_clusters(v, fleet_path):
             if key in seen.get(label, ()):
                 raise ApronError(f"{what}: two fleet records share {label} {key!r}: the core refuses a repeated one")
             seen.setdefault(label, set()).add(key)
+        wait = c.get("waitNamespaces") or []
+        if not isinstance(wait, list) or not all(re.fullmatch(r"[a-z0-9]([-a-z0-9]*[a-z0-9])?", str(x)) for x in wait):
+            raise ApronError(f"{what}: clearance.waitNamespaces is a list of namespace names (no globs): the wait Job runs as that namespace's default account")
         out.append({"cluster": name, "issuer": issuer,
                     "jwksURL": jwks_url(issuer, c.get("issuerType"), c.get("jwksUrl"), what + " clearance"),
-                    "serviceAccounts": [str(x) for x in (sas or GATE_FOREIGN_SERVICE_ACCOUNTS)]})
+                    "serviceAccounts": [str(x) for x in (sas or GATE_FOREIGN_SERVICE_ACCOUNTS)] + [f"{x}/default" for x in wait]})
     return out
 
 
