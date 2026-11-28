@@ -97,6 +97,16 @@ The node's filesystem survives restarts. A recreated cluster gets the configurat
   both naming only `glidepath-api`); `tower-actor` otherwise holds `view` and the break-glass binder. Records: the
   hub repo's `00-bootstrap/cluster-identity/` and `00-bootstrap/backstage-ingestor-rbac/`, Tower's `66-tower-access/`,
   Tower `docs/credentials/index.md`.
+  **What Tower may read in the `catalog.hangar.io` group** comes from one list, `hack/tower_reads.py`
+  (`TOWER_CATALOG_KINDS`; each kind and its `/status`), rendered into two roles by `@@TOWER_CATALOG_RULES@@`:
+  `tower-local-catalog-reader` in `66-tower-access` for Tower's ServiceAccount on the cluster Tower runs on, and
+  `tower-catalog-reader` in `00-bootstrap/backstage-ingestor-rbac` for Tower's federated user on every other cluster.
+  They are granted explicitly because `crossplane-browse` reaches an XR kind only through the role Crossplane's RBAC
+  manager aggregates for its XRD, which cannot be relied on (bug 14: a 403 on eks-man). Read verbs only (`get`, `list`,
+  `watch`), no wildcard. Add a kind to the list when Tower starts reading one; `tests/cases/58-tower-rbac.sh` checks the
+  rendered roles against the list, fails on any write verb, and, with `APRON_BACKSTAGE_REPO` set to a Backstage
+  checkout, fails on a `kubernetes.customResources` entry in its `app-config.yaml` that no Tower read role grants.
+  Backstage keeps no other static list of the kinds it reads.
 - **AWS → hub.** An IAM identity provider for the hub's issuer; roles trust audience `sts.amazonaws.com` and an exact
   ServiceAccount (`hangar-crossplane-<hub name>` for `crossplane-system:provider-aws-*`, `glidepath-deploy-<function>`
   for `app-<app>-cicd:glidepath-cloud-deployer`). Enable with `components.cloudTargets` and `aws.accountId`. Records:
