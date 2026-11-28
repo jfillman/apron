@@ -1,4 +1,4 @@
-d658e5e419452abd0284103fe8727eb43189235b
+e8ab7e0dda7a35e01cfe398191a46725f0fdf337
 # jfillman/autopilot gateway/envtable.json at this commit (autopilot#126, AW-3: TOWER_JWKS_URL is deployed). It lists, as `deployed`, every environment variable the Python gateway and autopilot-api
 # Deployments set; tests/run.sh section 3b renders those Deployments and fails if their env names differ. To bump: copy gateway/envtable.json from the new autopilot
 # commit over autopilot-envtable.json, put its SHA on line 1, and run tests/run.sh.
