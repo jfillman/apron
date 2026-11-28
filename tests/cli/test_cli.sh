@@ -147,7 +147,7 @@ OUTPUT="$(apron fleet add --from "${WORK}/kiac-run" --fleet "${WORK}/clusters.ya
 
 # fleet add: the endpoint (M-1) comes from the cluster's kubeconfig context on kiac/kind/existing, flags win, a bad value is refused,
 # and a cluster with no context gets a record without apiServer/caData (as before). Placeholder certificate, never a real one.
-PEM_B64="$(printf -- '-----BEGIN CERTIFICATE-----\nQUJD\n-----END CERTIFICATE-----\n' | base64 | tr -d '\n')"
+PEM_B64="$(openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout /dev/null -subj "/CN=example-ca" -days 3650 2>/dev/null | base64 | tr -d '\n')"
 reset fleet-ep
 printf '{"clusters":[{"name":"x","cluster":{"server":"https://kr.example.test:6443","certificate-authority-data":"%s"}}]}' "${PEM_B64}" >"${FAKE_STATE}/kubeconfig.json"
 OUTPUT="$(apron fleet add --from "${WORK}/kiac-run" --fleet "${WORK}/clusters-ep.yaml" 2>&1)" \

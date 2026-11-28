@@ -64,7 +64,7 @@ def record_for(v, api_server=None, ca_data=None):
         rec["serviceAccountIssuer"] = issuer
     # The endpoint Tower reads this cluster from (M-1): explicit flags win, then runtime.eks.apiServer / caData
     # (hangar-infra's `terraform output -raw endpoint` / `ca_data`). Absent stays absent.
-    eks = (rt_cfg.get("eks") if isinstance(rt_cfg, dict) else None) or {}
+    eks = (rt_cfg.get("eks") if isinstance(rt_cfg, dict) and rt == "eks" else None) or {}  # a leftover runtime.eks on another runtime is not read
     api_server = api_server or eks.get("apiServer") or None
     ca_data = ca_data or eks.get("caData") or None
     problems = endpoint_problems(api_server, ca_data)

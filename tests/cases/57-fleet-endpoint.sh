@@ -7,7 +7,9 @@
 # gets a record byte for byte as before. A placeholder certificate stands in for a real one.
 FE="${TMP}/fleet-endpoint"; mkdir -p "${FE}"
 EP_API="https://ABCDEF0123456789.gr7.us-east-1.eks.example.test"
-EP_CA="$(printf -- '-----BEGIN CERTIFICATE-----\nQUJD\n-----END CERTIFICATE-----\n' | base64 | tr -d '\n')"
+# A real (throwaway, self-signed) certificate: the check parses the DER body, so a placeholder body is refused.
+EP_CA="$(openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout /dev/null -subj "/CN=example-ca" -days 3650 2>/dev/null | base64 | tr -d '\n')"
+[ -n "${EP_CA}" ] || bad "openssl produced no test certificate"
 mkdir -p "${FE}/prod"
 cp "${K}/prod/cluster.yaml" "${FE}/prod/cluster.yaml"
 printf 'runtime:\n  type: eks\n  eks: {region: us-east-1, apiServer: "%s", caData: "%s"}\n' "${EP_API}" "${EP_CA}" >"${FE}/prod/ep.yaml"
@@ -48,6 +50,9 @@ PY
 }
 neg "an http apiServer" apiServer "http://plain.example.test" "apiServer must be an https URL" api-server
 neg "an apiServer with credentials" apiServer "https://user:pw@api.example.test" "must not carry credentials" api-server
+neg "an apiServer with a non-numeric port" apiServer "https://api.example.test:not-a-port" "apiServer must be an https URL" api-server
+neg "an apiServer with an out-of-range port" apiServer "https://api.example.test:99999" "apiServer must be an https URL" api-server
+neg "a caData whose certificate body is not DER" caData "$(printf -- '-----BEGIN CERTIFICATE-----\nQUJD\n-----END CERTIFICATE-----\n' | base64 | tr -d '\n')" "caData must be the base64 of a PEM certificate" ca-data
 neg "a non-PEM caData" caData "${NOTPEM}" "caData must be the base64 of a PEM certificate" ca-data
 neg "a caData holding a private key" caData "${KEYB64}" "caData must be the base64 of a PEM certificate" ca-data
 neg "a caData that is not base64" caData "not base64!" "caData must be the base64 of a PEM certificate" ca-data
@@ -55,3 +60,13 @@ neg "a caData that is not base64" caData "not base64!" "caData must be the base6
 sed "s#apiServer: ${EP_API}#apiServer: http://x.example.test#" "${FE}/withep/cluster.yaml" >"${FE}/bad-cluster.yaml"
 out="$(python3 hack/check.py --cluster "${FE}/bad-cluster.yaml" 2>&1)" && bad "check: runtime.eks.apiServer http accepted" \
   || { grep -qF "runtime.eks.apiServer must be an https URL" <<<"${out}" && ok "check: runtime.eks.apiServer over http is refused" || bad "check: ${out}"; }
+# runtime.eks is read only on an eks cluster: a leftover block on another runtime writes nothing.
+python3 - "${FE}/withep/cluster.yaml" "${FE}/leftover.json" <<'PY'
+import json, sys, yaml
+v = json.loads(__import__("subprocess").check_output(["python3", "hack/render.py", "--cluster", sys.argv[1], "--print-values", "--apron-root", "."]))
+v["runtime"]["type"] = "existing"
+json.dump(v, open(sys.argv[2], "w"))
+PY
+python3 hack/apron_fleet.py add --fleet "${FE}/leftover.yaml" --values-json "$(cat "${FE}/leftover.json")" >/dev/null 2>"${FE}/err"
+if [ -f "${FE}/leftover.yaml" ] && ! grep -q 'apiServer\|caData' "${FE}/leftover.yaml"; then ok "fleet add: a leftover runtime.eks on an existing cluster is not read"
+else bad "fleet add: read runtime.eks on a non-eks runtime: $(cat "${FE}/err")"; fi
