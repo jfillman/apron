@@ -271,6 +271,33 @@ def deep_merge(base, over):
     return out
 
 
+def endpoint_problems(api_server, ca_data):
+    """What is wrong with a fleet record's apiServer / caData (M-1), as a list of messages; empty when both are fine or absent.
+
+    apiServer is an https URL with a host and no credentials, query or fragment. caData is the base64 of a PEM certificate
+    bundle: a certificate is public, a key or token is a credential and a record carries none."""
+    import base64
+    import binascii
+    from urllib.parse import urlparse
+    out = []
+    if api_server is not None:
+        u = urlparse(str(api_server))
+        if u.scheme != "https" or not u.hostname:
+            out.append("apiServer must be an https URL with a host")
+        elif u.username is not None or u.password is not None or u.query or u.fragment or "@" in u.netloc:
+            out.append("apiServer must not carry credentials, a query or a fragment")
+    if ca_data is not None:
+        try:
+            pem = base64.b64decode(str(ca_data), validate=True).decode("ascii")
+        except (binascii.Error, UnicodeDecodeError, ValueError):
+            pem = None
+        if pem is None or "-----BEGIN CERTIFICATE-----" not in pem or "-----END CERTIFICATE-----" not in pem:
+            out.append("caData must be the base64 of a PEM certificate")
+        elif "PRIVATE KEY" in pem:
+            out.append("caData holds a private key: a record carries no credential")
+    return out
+
+
 def get(d, dotted, default=None):
     cur = d
     for p in dotted.split("."):

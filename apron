@@ -453,27 +453,49 @@ print_next_steps() {
 
 # --- subcommand: fleet ----------------------------------------------------------------------------------------------
 usage_fleet() { cat <<'EOF'
-apron fleet add --from DIR --fleet FILE
-    add or update DIR's cluster record (name, zone, roles, tenantsRepo, serviceAccountIssuer, readiness flags false)
-    in the fleet's clusters.yaml (the control-plane cluster repo's), and ensure the top-level scm: {owner} block
+apron fleet add --from DIR --fleet FILE [--api-server URL] [--ca-data BASE64-PEM]
+    add or update DIR's cluster record (name, zone, roles, tenantsRepo, serviceAccountIssuer, readiness flags false,
+    apiServer and caData) in the fleet's clusters.yaml (the control-plane cluster repo's), and ensure the top-level
+    scm: {owner} block. apiServer (an https URL) and caData (base64 of the PEM CA certificate) are the cluster's API
+    endpoint, which Tower reads its clusters from. Public values, never a credential. Taken from the flags, else
+    runtime.eks.apiServer / runtime.eks.caData in cluster.yaml (eks), else the cluster's kubeconfig context (kiac, kind,
+    existing); a cluster with neither gets no endpoint and its record is unchanged
 apron fleet set-infisical --fleet FILE --org-id X --url U [--in-cluster-url U]
 EOF
+}
+# fleet_endpoint API CA: set FLEET_API and FLEET_CA, the endpoint the fleet record carries. Explicit flags win. On kiac, kind
+# and existing the kubeconfig context (named like the cluster) is the source; on eks the values' runtime.eks.apiServer /
+# caData are (apron_fleet.py reads them), so nothing is looked up. A kubeconfig that holds the CA as a file, or no context,
+# yields nothing for that field. Only the server URL and the CA certificate are read: never a user, token or key.
+fleet_endpoint() {
+  FLEET_API="$1"; FLEET_CA="$2"
+  case "${RUNTIME}" in kiac|kind|existing) ;; *) return 0 ;; esac
+  [ -z "${FLEET_API}" ] || [ -z "${FLEET_CA}" ] || return 0
+  local cfg
+  cfg="$(kubectl config view --raw --minify --context "${NAME}" -o json 2>/dev/null)" \
+    || { echo "note: no kubectl context ${NAME}: the record gets no apiServer or caData" >&2; return 0; }
+  [ -n "${FLEET_API}" ] || FLEET_API="$(jq -r '.clusters[0].cluster.server // empty' <<<"${cfg}")"
+  [ -n "${FLEET_CA}" ] || FLEET_CA="$(jq -r '.clusters[0].cluster["certificate-authority-data"] // empty' <<<"${cfg}")"
+  [ -n "${FLEET_CA}" ] || echo "note: ${NAME}'s kubeconfig has no certificate-authority-data: the record gets no caData" >&2
 }
 cmd_fleet() {
   local sub="${1:-}"; [ $# -gt 0 ] && shift
   case "${sub}" in -h|--help|"") usage_fleet; return 0 ;; esac
-  local from="" fleet="" org="" url="" incl=""
+  local from="" fleet="" org="" url="" incl="" api="" ca=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --from) from="$2"; shift 2 ;; --fleet) fleet="$2"; shift 2 ;; --org-id) org="$2"; shift 2 ;;
-      --url) url="$2"; shift 2 ;; --in-cluster-url) incl="$2"; shift 2 ;; -h|--help) usage_fleet; return 0 ;;
+      --url) url="$2"; shift 2 ;; --in-cluster-url) incl="$2"; shift 2 ;;
+      --api-server) api="$2"; shift 2 ;; --ca-data) ca="$2"; shift 2 ;; -h|--help) usage_fleet; return 0 ;;
       *) die "fleet: unknown argument $1" ;;
     esac
   done
   [ -n "${fleet}" ] || die "fleet: --fleet FILE is required"
   case "${sub}" in
     add) need_cluster_dir "${from}"; load_values "${from}"
-         "${PYTHON}" "${APRON_ROOT}/hack/apron_fleet.py" add --fleet "${fleet}" --values-json "${VALUES}" ;;
+         fleet_endpoint "${api}" "${ca}"
+         "${PYTHON}" "${APRON_ROOT}/hack/apron_fleet.py" add --fleet "${fleet}" --values-json "${VALUES}" \
+           ${FLEET_API:+--api-server "${FLEET_API}"} ${FLEET_CA:+--ca-data "${FLEET_CA}"} ;;
     set-infisical) [ -n "${org}" ] && [ -n "${url}" ] || die "fleet set-infisical: --org-id and --url are required"
          "${PYTHON}" "${APRON_ROOT}/hack/apron_fleet.py" set-infisical --fleet "${fleet}" --org-id "${org}" --url "${url}" \
            ${incl:+--in-cluster-url "${incl}"} ;;

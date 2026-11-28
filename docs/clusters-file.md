@@ -47,6 +47,15 @@ clusters:
   ([cluster-identity.md](cluster-identity.md)), for example `https://hangarplatform.dev/oidc/<name>`. It must be
   an https URL. Rendered into the record as `serviceAccountIssuer`; cloud deploy roles that trust the cluster's
   tokens are built from it. Leave it out for a cluster still on the Kubernetes default issuer.
+- **`apiServer`** and **`caData`** (optional, together or alone): the cluster's Kubernetes API server URL and the CA that
+  signs it, so a reader such as Tower finds the cluster from the registry alone. `apiServer` must be an `https://` URL
+  with a host and no user, password, query or fragment; `caData` is the base64 of the PEM CA certificate (the
+  `certificate-authority-data` of a kubeconfig, or `terraform output -raw ca_data`). Both are public values: a record never
+  carries a token, key or password, and `apron check` and Airframe's chart refuse a `caData` that is not a certificate.
+  Rendered into the record unchanged; a record without them renders exactly as it did before. `apron fleet add` fills
+  them: from `--api-server` / `--ca-data`, else `runtime.eks.apiServer` / `runtime.eks.caData` in the cluster's
+  `cluster.yaml` (eks), else the cluster's kubeconfig context (kiac, kind, existing). Needs `versions.airframe.clusterRegistry`
+  at the Airframe release that renders them.
 
 ## Fleet services
 

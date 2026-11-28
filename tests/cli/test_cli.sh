@@ -12,7 +12,7 @@ fail() { FAIL=$((FAIL + 1)); echo "FAIL $*"; [ -z "${OUTPUT:-}" ] || sed 's/^/  
 
 WORK="$(mktemp -d)"; trap 'rm -rf "${WORK}"' EXIT
 ROOT="${WORK}/apron-root"; mkdir -p "${ROOT}/hack" "${ROOT}/docs"
-cp "${REPO}/apron" "${ROOT}/"; cp "${REPO}/hack/cluster-identity.sh" "${REPO}/hack/apron_fleet.py" "${ROOT}/hack/"
+cp "${REPO}/apron" "${ROOT}/"; cp "${REPO}/hack/cluster-identity.sh" "${REPO}/hack/apron_fleet.py" "${REPO}/hack/apronlib.py" "${ROOT}/hack/"
 cp "${REPO}/docs/after-up.md" "${ROOT}/docs/"
 cp "${APRON_IMPL_ROOT:-${REPO}/tests/stubs}/hack/"{render,check,new_cluster}.py "${ROOT}/hack/"
 # Integration: the real implementation's whole tree (templates etc.), with this branch's CLI on top.
@@ -144,6 +144,27 @@ OUTPUT="$(apron fleet add --from "${WORK}/kiac-run" --fleet "${WORK}/clusters.ya
   && [ "$(yq -r '.clusters[1].serviceAccountIssuer' "${WORK}/clusters.yaml")" = "$(apron_values pr .issuer)" ] \
   && [ "$(yq -r .infisical.orgId "${WORK}/clusters.yaml")" = ORG ] \
   && pass "fleet add / set-infisical" || fail "fleet"
+
+# fleet add: the endpoint (M-1) comes from the cluster's kubeconfig context on kiac/kind/existing, flags win, a bad value is refused,
+# and a cluster with no context gets a record without apiServer/caData (as before). Placeholder certificate, never a real one.
+PEM_B64="$(printf -- '-----BEGIN CERTIFICATE-----\nQUJD\n-----END CERTIFICATE-----\n' | base64 | tr -d '\n')"
+reset fleet-ep
+printf '{"clusters":[{"name":"x","cluster":{"server":"https://kr.example.test:6443","certificate-authority-data":"%s"}}]}' "${PEM_B64}" >"${FAKE_STATE}/kubeconfig.json"
+OUTPUT="$(apron fleet add --from "${WORK}/kiac-run" --fleet "${WORK}/clusters-ep.yaml" 2>&1)" \
+  && [ "$(yq -r '.clusters[0].apiServer' "${WORK}/clusters-ep.yaml")" = "https://kr.example.test:6443" ] \
+  && [ "$(yq -r '.clusters[0].caData' "${WORK}/clusters-ep.yaml")" = "${PEM_B64}" ] \
+  && pass "fleet add: apiServer and caData from the kubeconfig" || fail "fleet add endpoint from kubeconfig"
+OUTPUT="$(apron fleet add --from "${WORK}/kiac-run" --fleet "${WORK}/clusters-ep.yaml" --api-server https://flag.example.test 2>&1)" \
+  && [ "$(yq -r '.clusters[0].apiServer' "${WORK}/clusters-ep.yaml")" = "https://flag.example.test" ] \
+  && pass "fleet add: --api-server wins over the kubeconfig" || fail "fleet add --api-server"
+OUTPUT="$(apron fleet add --from "${WORK}/kiac-run" --fleet "${WORK}/clusters-bad.yaml" --api-server http://plain.example.test 2>&1)" \
+  && fail "fleet add accepted an http apiServer" || { has "${OUTPUT}" "https URL" && [ ! -e "${WORK}/clusters-bad.yaml" ] && pass "fleet add: http apiServer refused, nothing written" || fail "fleet add http message"; }
+OUTPUT="$(apron fleet add --from "${WORK}/kiac-run" --fleet "${WORK}/clusters-bad.yaml" --ca-data bm90LWEtY2VydA== 2>&1)" \
+  && fail "fleet add accepted a non-PEM CA" || { has "${OUTPUT}" "PEM certificate" && pass "fleet add: non-PEM caData refused" || fail "fleet add CA message"; }
+rm -f "${FAKE_STATE}/kubeconfig.json"
+OUTPUT="$(apron fleet add --from "${WORK}/kiac-run" --fleet "${WORK}/clusters-none.yaml" 2>&1)" \
+  && [ "$(yq -r '.clusters[0] | has("apiServer") or has("caData")' "${WORK}/clusters-none.yaml")" = false ] \
+  && pass "fleet add: no kubeconfig context, a record without apiServer or caData" || fail "fleet add without a context"
 
 # --- no hardcoded cluster names or owners (pattern assembled so this file does not match itself) ---
 BANNED="jfill""man|kiac""-dev|kind""-(prod|dev)|hangar""-(dev|prod)"

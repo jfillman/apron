@@ -13,7 +13,7 @@ import sys
 from urllib.parse import urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from apronlib import (LAB_ONLY_KEYS, ApronError, clearance_slack_problems, gate_migration_window, gate_rule, gate_rule_problems, get,  # noqa: E402
+from apronlib import (LAB_ONLY_KEYS, ApronError, clearance_slack_problems, endpoint_problems, gate_migration_window, gate_rule, gate_rule_problems, get,  # noqa: E402
                       lab_networking, load_yaml, parse_vkey, resolve, tenant_sync_paused)
 
 DEFAULT_ISSUER = "https://kubernetes.default.svc.cluster.local"
@@ -214,6 +214,9 @@ def violations(v, fleet=None):
 
     if eks and not get(v, "runtime.eks.region"):
         add("runtime eks needs runtime.eks.region")
+    if eks:
+        for msg in endpoint_problems(get(v, "runtime.eks.apiServer"), get(v, "runtime.eks.caData")):
+            add(f"runtime eks: runtime.eks.{msg}")
     if get(v, "tower.cluster") and get(v, "tower.trust") == "eks-oidc" and not EKS_ISSUER.match(str(get(v, "tower.issuer") or "")):
         add("tower.trust eks-oidc needs tower.issuer: the EKS OIDC issuer of the cluster Tower runs on (its EKS OIDC "
             "identity provider config on this cluster trusts that issuer)")
@@ -666,6 +669,9 @@ def fleet_violations(fleet, v=None):
         if iss and not EKS_ISSUER.match(str(iss)) and not (str(iss).startswith("https://")
                                                             and str(iss).rstrip("/").endswith("/" + str(n))):
             add(f"fleet file: {n}: serviceAccountIssuer must be https://<issuerBase>/oidc/{n} (or the cluster's EKS issuer)")
+        # M-1: the optional endpoint Tower reads the cluster from. Airframe's chart refuses the same shapes.
+        for msg in endpoint_problems(r.get("apiServer"), r.get("caData")):
+            add(f"fleet file: {n}: {msg}")
     inf = fleet.get("infisical")
     if isinstance(inf, dict):
         for k in ("orgId", "url", "inClusterUrl"):
