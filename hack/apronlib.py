@@ -271,6 +271,60 @@ def deep_merge(base, over):
     return out
 
 
+def _der_certificate_ok(der):
+    """True when `der` is one well-formed DER SEQUENCE whose length covers every byte (the outer shape of an X.509
+    certificate). A structural check, not a full parse: it rejects text, truncation and trailing bytes."""
+    if len(der) < 4 or der[0] != 0x30:
+        return False
+    n = der[1]
+    if n < 0x80:
+        head, length = 2, n
+    else:
+        k = n & 0x7F
+        if k == 0 or k > 4 or len(der) < 2 + k:
+            return False
+        head, length = 2 + k, int.from_bytes(der[2:2 + k], "big")
+    return length > 0 and head + length == len(der)
+
+
+def endpoint_problems(api_server, ca_data):
+    """What is wrong with a fleet record's apiServer / caData (M-1), as a list of messages; empty when both are fine or absent.
+
+    apiServer is an https URL with a host, a valid port if one is given, and no credentials, query or fragment. caData is
+    the base64 of one or more PEM certificates, each holding a well-formed DER certificate body: a certificate is public,
+    a key or token is a credential and a record carries none."""
+    import base64
+    import binascii
+    import re
+    from urllib.parse import urlparse
+    out = []
+    if api_server is not None:
+        try:
+            u = urlparse(str(api_server))
+            host, _port = u.hostname, u.port  # .port raises ValueError for a non-numeric or out-of-range port
+        except ValueError:
+            u, host = None, None
+        if u is None or u.scheme != "https" or not host:
+            out.append("apiServer must be an https URL with a host and a valid port")
+        elif u.username is not None or u.password is not None or u.query or u.fragment or "@" in u.netloc:
+            out.append("apiServer must not carry credentials, a query or a fragment")
+    if ca_data is not None:
+        try:
+            pem = base64.b64decode(str(ca_data), validate=True).decode("ascii")
+        except (binascii.Error, UnicodeDecodeError, ValueError):
+            pem = None
+        blocks = re.findall(r"-----BEGIN CERTIFICATE-----([A-Za-z0-9+/=\s]*)-----END CERTIFICATE-----", pem or "")
+        try:
+            ders = [base64.b64decode("".join(b.split()), validate=True) for b in blocks]
+        except (binascii.Error, ValueError):
+            ders = []
+        if pem is None or not ders or not all(_der_certificate_ok(d) for d in ders):
+            out.append("caData must be the base64 of a PEM certificate")
+        elif "PRIVATE KEY" in pem:
+            out.append("caData holds a private key: a record carries no credential")
+    return out
+
+
 def get(d, dotted, default=None):
     cur = d
     for p in dotted.split("."):

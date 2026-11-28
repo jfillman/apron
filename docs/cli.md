@@ -71,13 +71,18 @@ values and refuses a render when they differ (docs/glidepath-run-policies.md; `A
 ## fleet
 
 ```
-apron fleet add --from DIR --fleet FILE
+apron fleet add --from DIR --fleet FILE [--api-server URL] [--ca-data BASE64-PEM]
 apron fleet set-infisical --fleet FILE --org-id X --url U [--in-cluster-url U]
 ```
 
 Edits the fleet's `clusters.yaml` (owned by the control-plane cluster's repo; [clusters-file.md](clusters-file.md)).
 `add` adds or updates DIR's record (name, zone, roles, tenantsRepo, serviceAccountIssuer, readiness flags `false`,
-keeping flags a person already set) and ensures top-level `scm: {owner}`. Comments are kept when `ruamel.yaml` is
+keeping flags a person already set) and ensures top-level `scm: {owner}`. It also writes the cluster's `apiServer` and
+`caData` (its API endpoint and CA, public values) when it finds them: the flags first, then `runtime.eks.apiServer` /
+`runtime.eks.caData` in `cluster.yaml` (eks; see hangar-infra's `terraform output -raw endpoint` and `ca_data`), then the
+`kubectl` context named like the cluster (kiac, kind, existing: only its server URL and `certificate-authority-data` are
+read). A cluster with none gets a record without them. A value that is not an https URL or a base64 PEM certificate is
+refused before anything is written. Comments are kept when `ruamel.yaml` is
 installed; with PyYAML only they are dropped, and the helper says so.
 
 ## identity

@@ -2,7 +2,9 @@
 """Edit the fleet's clusters.yaml for `apron fleet` (docs/clusters-file.md).
 
 Uses ruamel.yaml when installed, which keeps comments; otherwise PyYAML, which drops them (a warning says so).
-  add           --fleet FILE --values-json JSON   add or update one cluster record; ensure scm: {owner}
+  add           --fleet FILE --values-json JSON [--api-server URL] [--ca-data B64]
+                add or update one cluster record; ensure scm: {owner}. apiServer and caData (the cluster's API endpoint and
+                CA, public values, never a credential) come from --api-server/--ca-data, else runtime.eks.apiServer/caData
   set-infisical --fleet FILE --org-id X --url U [--in-cluster-url U]
 """
 import argparse
@@ -10,10 +12,14 @@ import json
 import os
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from apronlib import endpoint_problems  # noqa: E402
+
 try:
     from ruamel.yaml import YAML
     _yaml = YAML()
     _yaml.preserve_quotes = True
+    _yaml.width = 1 << 20  # a base64 caData is over 1000 characters: never fold it onto the next line
     _yaml.indent(mapping=2, sequence=4, offset=2)
 
     def load(path):
@@ -34,14 +40,14 @@ except ImportError:
         print(f"note: ruamel.yaml is not installed, so comments in {path} were not preserved "
               "(pip install ruamel.yaml, or restore them from git)", file=sys.stderr)
         with open(path, "w") as f:
-            yaml.safe_dump(doc, f, sort_keys=False, width=120)
+            yaml.safe_dump(doc, f, sort_keys=False, width=1 << 20)  # a base64 caData is over 1000 characters: never fold it
 
 
 def read_fleet(path):
     return load(path) if os.path.exists(path) else {}
 
 
-def record_for(v):
+def record_for(v, api_server=None, ca_data=None):
     name = v["name"]
     rec = {"name": name, "zone": v.get("zone"), "roles": list(v.get("roles") or [])}
     tenants = v.get("tenantsRepo") or ""
@@ -50,12 +56,24 @@ def record_for(v):
         tenants = tenants[:-4]
     if tenants:
         rec["tenantsRepo"] = tenants
-    rt = v.get("runtime")
-    rt = rt.get("type") if isinstance(rt, dict) else rt
+    rt_cfg = v.get("runtime")
+    rt = rt_cfg.get("type") if isinstance(rt_cfg, dict) else rt_cfg
     # A managed (existing) cluster publishes its own issuer; Apron's issuer applies to kiac/kind only.
     issuer = v.get("serviceAccountIssuer") or (v.get("issuer") if rt != "existing" else None)
     if issuer:
         rec["serviceAccountIssuer"] = issuer
+    # The endpoint Tower reads this cluster from (M-1): explicit flags win, then runtime.eks.apiServer / caData
+    # (hangar-infra's `terraform output -raw endpoint` / `ca_data`). Absent stays absent.
+    eks = (rt_cfg.get("eks") if isinstance(rt_cfg, dict) and rt == "eks" else None) or {}  # a leftover runtime.eks on another runtime is not read
+    api_server = api_server or eks.get("apiServer") or None
+    ca_data = ca_data or eks.get("caData") or None
+    problems = endpoint_problems(api_server, ca_data)
+    if problems:
+        sys.exit(f"{name}: " + "; ".join(problems))
+    if api_server:
+        rec["apiServer"] = str(api_server)
+    if ca_data:
+        rec["caData"] = str(ca_data)
     flags = {"cicdReady": False, "crossplaneReady": False}
     if (v.get("infisical") or {}).get("host"):
         flags["infisicalHost"] = True
@@ -79,7 +97,7 @@ def cmd_add(a):
     elif scm.get("owner") != owner:
         sys.exit(f"{a.fleet} has scm.owner {scm.get('owner')!r}, this cluster has {owner!r}: one owner per fleet")
     clusters = doc.setdefault("clusters", [])
-    new = record_for(v)
+    new = record_for(v, a.api_server, a.ca_data)
     for rec in clusters:
         if rec.get("name") == new["name"]:
             # Update the shared fields; keep readiness flags a person already attested, and anything else.
@@ -124,6 +142,8 @@ def main():
     s = sub.add_parser("add")
     s.add_argument("--fleet", required=True)
     s.add_argument("--values-json", required=True)
+    s.add_argument("--api-server")
+    s.add_argument("--ca-data")
     s = sub.add_parser("set-infisical")
     s.add_argument("--fleet", required=True)
     s.add_argument("--org-id", required=True)
