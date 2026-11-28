@@ -66,3 +66,7 @@ done
 rm -rf "${TMP}/vm-lb"
 new "${TMP}/vm-lb" dev eks-vm eks "${VM_COMMON[@]}" "${VM_ON[@]}" --set "clearance.vantaMock.linkBase=https://clearance.example.com:8443"
 python3 hack/check.py --cluster "${TMP}/vm-lb/cluster.yaml" >/dev/null 2>&1 && ok "vanta mock: an https origin with a port passes" || bad "vanta mock: an https origin with a port refused"
+rm -rf "${TMP}/vm-noes"
+new "${TMP}/vm-noes" dev eks-vm eks "${VM_COMMON[@]}" "${VM_ON[@]}" --set components.externalSecrets=false
+err="$(python3 hack/check.py --cluster "${TMP}/vm-noes/cluster.yaml" 2>&1 >/dev/null)"
+grep -q "needs components.externalSecrets" <<<"${err}" && ok "vanta mock: refused without ExternalSecrets" || bad "vanta mock: accepted without ExternalSecrets (${err})"

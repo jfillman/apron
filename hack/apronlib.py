@@ -655,6 +655,8 @@ def clearance_vanta_mock_problems(v):
         add(f"{k}.enabled needs components.clearance: clearance-grc runs from the clearance chart, beside the core and clearance-api")
     if get(v, "components.certManager") is not True:
         add(f"{k}.enabled needs components.certManager: the double serves https from a cert-manager certificate and clearance-grc does not relax its https rule")
+    if get(v, "components.externalSecrets") is not True:
+        add(f"{k}.enabled needs components.externalSecrets: the client secret reaches both the double and clearance-grc through ExternalSecrets")
     chart = str(get(v, "versions.clearance.chart", "") or "")
     try:
         have = tuple(int(x) for x in chart.split("."))
