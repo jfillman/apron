@@ -122,6 +122,8 @@
 55-clearance/clearance-config/slack-route.yaml   components.clearance and clearance.slack.enabled and components.gatewayRoutes
 55-clearance/clearance-config/slack-tls.yaml     runtime.labNetworking and components.clearance and clearance.slack.enabled and clearance.slack.tls.mode == 'dns01-route53'
 55-identity/people-dex/clearance-slack-secret.yaml  clearance.slack.enabled
+# The Vanta TEST DOUBLE and clearance-grc pointed at it (docs/clearance-vanta-mock.md): off by default; apron check refuses it on prod
+55-clearance/vanta-mock/                components.clearance and clearance.vantaMock.enabled
 55-clearance/clearance-config/cilium-kube-apiserver.yaml  components.clearance and runtime.kiac.cni == 'cilium'
 55-clearance/clearance-config/ledger-key.yaml  components.clearance and clearance.ledger.enabled
 55-clearance/clearance-config/backup.yaml  components.clearance and clearance.backup.enabled

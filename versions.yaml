@@ -27,6 +27,11 @@ versions:
     # The Slack service (clearance.slack.enabled; clearance chart slack.*, first in clearance v0.47.1): ghcr.io/jfillman/clearance-slack by
     # digest (v0.57.1's index). Needs versions.clearance.chart 0.47.1 or later, which `apron check` says.
     slackImageDigest: sha256:f422dd02f362bf8b97fc70a5c19768e2e25cff7763dc9281ba94fb33ad5e7536
+    # The Vanta test double and clearance-grc (clearance.vantaMock.enabled; docs/clearance-vanta-mock.md): the INDEX digests of
+    # ghcr.io/<owner>/clearance-grc and clearance-vanta-mock from the clearance release that first ships the double (0.59.0).
+    # Unset until that release exists; `apron check` refuses an enabled cluster without them.
+    # grcImageDigest: sha256:<64 hex>
+    # vantaMockImageDigest: sha256:<64 hex>
     # The Kubernetes audit collector (O-3; clearance.observe.enabled), first published by clearance v0.38.0.
     observeK8sImage: ghcr.io/jfillman/clearance-observe-k8s@sha256:633349cdd43fd42d7adea142ffb06e985db406eae8af2bf55058d829da50abce
     observeK8sChart: 0.57.3

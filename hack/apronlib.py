@@ -565,6 +565,58 @@ def die(msg, code=1):
     sys.exit(code)
 
 
+# ---- The Vanta test double (clearance.vantaMock.*; docs/clearance-vanta-mock.md) ----
+VANTA_MOCK_MIN_CHART = (0, 59, 0)   # the first clearance chart with grc.vanta.caSecret (the release that ships clearance-vanta-mock)
+_VANTA_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$")
+
+
+def clearance_vanta_mock_problems(v):
+    """Everything wrong with clearance.vantaMock.* in the resolved values `v`, as messages ([] when off or fine). Used by `apron
+    check` and by the renderer. The double is for test clusters: an upper-zone (prod) cluster is refused."""
+    out = []
+    add = out.append
+    m = get(v, "clearance.vantaMock")
+    if m is None:
+        return out
+    if not isinstance(m, dict):
+        return ["clearance.vantaMock must be a map (enabled, clientId, evidenceResourceId, ...)"]
+    en = m.get("enabled")
+    if en is not None and not isinstance(en, bool):
+        add("clearance.vantaMock.enabled must be true or false")
+    if en is not True:
+        return out
+    k = "clearance.vantaMock"
+    if get(v, "zone", "") == "upper":
+        add(f"{k}.enabled is refused on an upper-zone (prod) cluster: it is a test double of Vanta, not Vanta, and a push to it is no evidence")
+    if get(v, "components.clearance") is not True:
+        add(f"{k}.enabled needs components.clearance: clearance-grc runs from the clearance chart, beside the core and clearance-api")
+    if get(v, "components.certManager") is not True:
+        add(f"{k}.enabled needs components.certManager: the double serves https from a cert-manager certificate and clearance-grc does not relax its https rule")
+    chart = str(get(v, "versions.clearance.chart", "") or "")
+    try:
+        have = tuple(int(x) for x in chart.split("."))
+    except ValueError:
+        have = ()
+    if have < VANTA_MOCK_MIN_CHART:
+        add(f"{k}.enabled needs versions.clearance.chart {'.'.join(map(str, VANTA_MOCK_MIN_CHART))} or later (first chart with grc.vanta.caSecret; "
+            f"this cluster pins {chart or 'nothing'}): bump it together with versions.clearance.imageDigest")
+    for key, what in (("grcImageDigest", "ghcr.io/<owner>/clearance-grc"), ("vantaMockImageDigest", "ghcr.io/<owner>/clearance-vanta-mock")):
+        if not re.fullmatch(r"sha256:[0-9a-f]{64}", str(get(v, f"versions.clearance.{key}", "") or "")):
+            add(f"{k}.enabled needs versions.clearance.{key} ({what}, the index digest, sha256:<64 hex>)")
+    for key in ("clientId", "evidenceResourceId", "reportResourceId"):
+        if not isinstance(m.get(key), str) or not _VANTA_ID.match(m.get(key)):
+            add(f"{k}.{key} is required: letters, digits, . _ - only (it is an id the double accepts and clearance-grc sends, not a secret)")
+    envs = m.get("envs")
+    if not (isinstance(envs, list) and envs and all(isinstance(e, str) and e for e in envs)):
+        add(f"{k}.envs is required: the Clearance environments whose changes are pushed (the chart's grc.envs), e.g. [dev]")
+    lb = m.get("linkBase")
+    if lb not in (None, "") and not (isinstance(lb, str) and re.fullmatch(r"https://[^/?#@]+", lb)):
+        add(f"{k}.linkBase must be an https origin with no path (the Clearance UI an evidence item links back to), e.g. https://clearance.example.com")
+    if lb in (None, "") and get(v, "gateway.scheme", "") != "https":
+        add(f"{k}.linkBase is required unless gateway.scheme is https: the link back is https://clearance.<domain>")
+    return out
+
+
 # ---- Clearance Slack (clearance.slack.*; README "Clearance Slack", docs/clearance-slack.md) ----
 SLACK_MIN_CHART = (0, 47, 1)   # the first clearance chart with slack.* (clearance v0.47.1)
 _SLACK_CHANNEL = re.compile(r"^[CG][A-Z0-9]{8,}$")

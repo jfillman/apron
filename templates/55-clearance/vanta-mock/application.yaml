@@ -1,0 +1,35 @@
+# The Vanta TEST DOUBLE (clearance.vantaMock.enabled; docs/clearance-vanta-mock.md): clearance's `clearance-vanta-mock`, a stand-in for
+# Vanta's API so clearance-grc (P-4) can be proven live where there is no Vanta account (Strip Board A-46, 2026-11-28). NOT Vanta, not
+# for a production cluster (apron check refuses it on prod). Its own namespace vanta-mock; a directory source of this folder,
+# everything but this file.
+#   namespace.yaml      vanta-mock (pod security restricted)
+#   pki.yaml            a private CA (cert-manager) and the mock's serving certificate; the CA's public half is also issued into
+#                       @@CLEARANCE_NAMESPACE@@ as the Secret clearance-grc trusts (ca.crt)
+#   secrets.yaml        the one client secret, from the OWNER's Infisical, as the mock's and clearance-grc's Secrets
+#   workload.yaml       the mock (one replica: its state is in memory), its Service on 8443
+#   networkpolicy.yaml  default deny; the one rule in is from the clearance-grc pod
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: vanta-mock
+  namespace: argocd
+  labels:
+    hangar.io/component: clearance
+    hangar.io/subcomponent: vanta-mock
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  project: default
+  source:
+    repoURL: @@REPO_URL@@
+    targetRevision: main
+    path: 55-clearance/vanta-mock
+    directory:
+      exclude: "application.yaml"
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: vanta-mock
+  syncPolicy:
+    automated:
+      selfHeal: true
+    syncOptions: [CreateNamespace=false]

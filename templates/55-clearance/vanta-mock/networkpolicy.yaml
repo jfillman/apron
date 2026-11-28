@@ -1,0 +1,23 @@
+# Default deny both ways; the one thing admitted is clearance-grc's pod to 8443. The mock calls nothing (not even DNS), so it has
+# no egress at all. The kubelet's probes are not subject to it. (`kubectl port-forward`, the live check's way in, is the
+# kubelet's too.)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: vanta-mock
+  namespace: vanta-mock
+  labels: {hangar.io/component: clearance, hangar.io/subcomponent: vanta-mock}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: @@CLEARANCE_NAMESPACE@@}}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: clearance-core
+              app.kubernetes.io/instance: clearance
+              app.kubernetes.io/component: grc
+      ports:
+        - {protocol: TCP, port: 8443}
+  egress: []
