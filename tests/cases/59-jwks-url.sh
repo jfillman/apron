@@ -49,6 +49,10 @@ if python3 hack/check.py --cluster "${TMP}/jw-bad/cluster.yaml" >/dev/null 2>"${
 else grep -q 'tower.issuerType' "${TMP}/jw-bad.err" && ok "check refuses a Tower issuer of unknown type with no URL, naming tower.issuerType" || bad "check refused for another reason: $(head -1 "${TMP}/jw-bad.err")"; fi
 if python3 hack/render.py --cluster "${TMP}/jw-bad/cluster.yaml" --no-check >/dev/null 2>"${TMP}/jw-bad.rerr"; then bad "render accepted a Tower issuer of unknown type with no URL"
 else grep -q 'tower.issuerType' "${TMP}/jw-bad.rerr" && ok "render refuses it too" || bad "render refused for another reason: $(head -1 "${TMP}/jw-bad.rerr")"; fi
+# no tower.cluster: nothing names a key set, so an issuer of unknown type does not stop the render (check does not look either)
+new "${TMP}/jw-notower" prod hangar-prod kind --fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev --repo-url https://github.com/acme/gitops-cluster-hangar-prod --scm-owner acme --set tower.issuer=https://idp.example.com/oidc/x
+python3 hack/check.py --cluster "${TMP}/jw-notower/cluster.yaml" >/dev/null 2>&1 && ok "no tower.cluster: check passes with an issuer of unknown type" || bad "no tower.cluster: check refused"
+render_ok "${TMP}/jw-notower" "no tower.cluster, issuer of unknown type"
 new "${TMP}/jw-kubeadm" dev hangar-dev kiac "${BASE[@]}" --set tower.issuer=https://idp.example.com/oidc/hangar-prod --set tower.issuerType=kubeadm
 render_ok "${TMP}/jw-kubeadm" "Tower issuer type kubeadm"
 has "${TMP}/jw-kubeadm/55-clearance/clearance/application.yaml" 'jwksURL: "https://idp.example.com/oidc/hangar-prod/openid/v1/jwks"' "kubeadm: Clearance reads <issuer>/openid/v1/jwks"

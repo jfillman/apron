@@ -20,6 +20,7 @@ import sys
 import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tower_reads import catalog_rules  # noqa: E402
 from apronlib import (LAB_ONLY_KEYS, ROOT, ApronError, clearance_slack_problems, clearance_slack_url, evaluate, gate_agent_ceiling,  # noqa: E402
                       gate_migration_window, gate_rule, get, jwks_url, lab_networking, parse_vkey, resolve, tenant_sync_paused)
 
@@ -155,11 +156,16 @@ def tokens(v):
         "TOWER_AUDIENCE": str(g("tower.audience", None) if g("tower.audience", None) is not None else "hangar-tower"),
         # Where Tower's issuer serves its keys, from the one helper (apronlib.jwks_url, by tower.issuerType). Clearance's
         # foreignCluster.jwksURL and the Autopilot gateway's TOWER_JWKS_URL read it; nothing else builds the path.
-        "TOWER_JWKS_URL": jwks_url(g("tower.issuer", ""), g("tower.issuerType", ""), g("tower.jwksUrl", ""), "tower"),
+        # Only where Tower is set (tower.cluster), as `apron check` validates: a cluster with no Tower has no key set to name.
+        "TOWER_JWKS_URL": (jwks_url(g("tower.issuer", ""), g("tower.issuerType", ""), g("tower.jwksUrl", ""), "tower")
+                           if g("tower.cluster", "") else ""),
         "TOWER_NAMESPACE": g("tower.namespace"),
         "TOWER_BASE_URL": g("tower.baseUrl", ""),
         "TOWER_HOST_ALIAS_IP": g("tower.hostAliasIP", ""),
         **tower_user_tokens(g),
+        # What Tower may read beyond `view` and crossplane-browse, from the one list in hack/tower_reads.py: the in-cluster
+        # role (66-tower-access) and the federated user's role on every remote (00-bootstrap/backstage-ingestor-rbac).
+        "TOWER_CATALOG_RULES": catalog_rules(),
         **autopilot_go_tokens(g),
         **traefik_lb_tokens(g),
         "AWS_ACCOUNT_ID": g("aws.accountId", ""),

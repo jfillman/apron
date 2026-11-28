@@ -183,3 +183,25 @@ subjects:
   - kind: ServiceAccount
     name: backstage-ingestor
     namespace: @@TOWER_NAMESPACE@@
+---
+# The catalog.hangar.io XRs Tower lists (bug 14: 403 on eks-man while the kinds were reachable only through the
+# aggregated role Crossplane builds per XRD). The rules come from the one list in hack/tower_reads.py, the same list
+# 00-bootstrap/backstage-ingestor-rbac renders for Tower's federated user on every remote. Read verbs only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: tower-local-catalog-reader
+rules: @@TOWER_CATALOG_RULES@@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: backstage-ingestor-local-catalog-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: tower-local-catalog-reader
+subjects:
+  - kind: ServiceAccount
+    name: backstage-ingestor
+    namespace: @@TOWER_NAMESPACE@@
