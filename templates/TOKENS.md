@@ -60,6 +60,7 @@ the render with `file:line`.
 | `@@TOWER_BASE_URL@@` | `tower.baseUrl`, derived `http://backstage.<tower.cluster>.local` (optional) |
 | `@@TOWER_HOST_ALIAS_IP@@` | `tower.hostAliasIP` - only when pods can't resolve Tower's hostname (optional, empty by default) |
 | `@@TOWER_USER_INGESTOR@@`, `@@TOWER_USER_ACTOR@@` | the Kubernetes user Tower's `backstage-ingestor` / `tower-actor` become here: `hangar:<tower.cluster>:<sa>` (`tower.trust` structured, kubeadm's JWT authenticator), or `hangar:<tower.cluster>:system:serviceaccount:<tower.namespace>:<sa>` (`tower.trust: eks-oidc`, an EKS OIDC identity provider config with username prefix `hangar:<tower.cluster>:`) |
+| `@@TOWER_CATALOG_RULES@@` | the RBAC rules (a JSON array on one line) granting read on the `catalog.hangar.io` XR kinds Tower reads, from the one list in `hack/tower_reads.py`. Rendered into `tower-local-catalog-reader` (`66-tower-access`, Tower's ServiceAccount) and `tower-catalog-reader` (`00-bootstrap/backstage-ingestor-rbac`, Tower's federated user), so the two cannot differ |
 | `@@TOWER_USER_PROMETHEUS@@` | the same for Tower's cluster's `observability/kube-prometheus-stack-prometheus` (Thanos Receive) |
 
 ## Gateway (Traefik, every runtime)
