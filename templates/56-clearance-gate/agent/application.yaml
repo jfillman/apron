@@ -55,6 +55,14 @@ spec:
         serviceAccount:
           name: "@@CLEARANCE_AGENT_SERVICE_ACCOUNT@@"
 #@end
+#@if clearance.productDomain
+        # The product domain and the migration step (clearance.productDomain, clearance.gate.domainStep; clearance N-7,
+        # docs/product-domain.md): the chart installs the domain's ClearanceGrant CRD beside the legacy one, and the agent
+        # writes both groups through step 2 and retires the legacy one, guarded, at step 3. Unset: the legacy names.
+        productDomain: "@@CLEARANCE_PRODUCT_DOMAIN@@"
+        domainMigration:
+          step: @@CLEARANCE_DOMAIN_STEP@@
+#@end
 #@if clearance.gate.agent.environment
         # The environment of a protected namespace that has no clearance.hangar.io/environment label (chart default: prod).
         environment: "@@CLEARANCE_AGENT_ENVIRONMENT@@"

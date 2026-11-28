@@ -218,6 +218,12 @@ spec:
                 # which clearance-protected-writes admits only with clearance.gate.waitCAConfigMap (the same name; apron check).
                 - {name: CLEARANCE_WAIT_CA_CONFIGMAP, value: "@@CLEARANCE_GATE_WAIT_CA_CONFIGMAP@@"}
 #@end
+#@if clearance.gate.enabled and clearance.productDomain
+                # clearance.productDomain and clearance.gate.domainStep (clearance N-7, docs/product-domain.md): which prefixes the plugin
+                # stamps (step 1 the legacy one, 2 both, 3 the domain's). Unset: the legacy prefix only.
+                - {name: CLEARANCE_PRODUCT_DOMAIN, value: "@@CLEARANCE_PRODUCT_DOMAIN@@"}
+                - {name: CLEARANCE_DOMAIN_STEP, value: "@@CLEARANCE_DOMAIN_STEP@@"}
+#@end
 #@if clearance.gate.enabled
               resources:
                 requests: {cpu: 50m, memory: 128Mi}
@@ -266,6 +272,10 @@ spec:
 #@end
 #@if clearance.gate.enabled and clearance.gate.canary.image and clearance.gate.waitCAInject
                 - {name: CLEARANCE_WAIT_CA_CONFIGMAP, value: "@@CLEARANCE_GATE_WAIT_CA_CONFIGMAP@@"}
+#@end
+#@if clearance.gate.enabled and clearance.gate.canary.image and clearance.productDomain
+                - {name: CLEARANCE_PRODUCT_DOMAIN, value: "@@CLEARANCE_PRODUCT_DOMAIN@@"}
+                - {name: CLEARANCE_DOMAIN_STEP, value: "@@CLEARANCE_DOMAIN_STEP@@"}
 #@end
 #@if clearance.gate.enabled and clearance.gate.canary.image
               resources:

@@ -1091,3 +1091,22 @@ def _gate_rule_ceiling_problems(v, rule):
     if not nss:
         add("clearance.gate.agent needs protectedNamespaces: list clearance.gate.agent.protectedNamespaces, or name literal namespaces in the rule")
     return out
+
+
+PRODUCT_DOMAIN_RE = re.compile(r"[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)+")
+
+
+def product_domain_problems(g):
+    """clearance.productDomain and clearance.gate.domainStep (clearance N-7, docs/product-domain.md): what is wrong with them.
+    Unset (the default): nothing renders, byte for byte as without them."""
+    out = []
+    d = g("clearance.productDomain", None)
+    if d is not None and (not isinstance(d, str) or (d and not PRODUCT_DOMAIN_RE.fullmatch(d))):
+        out.append(f"clearance.productDomain is {d!r}: a lower-case DNS name of two or more labels (clearance docs/product-domain.md)")
+    step = g("clearance.gate.domainStep", None)
+    if step is not None:
+        if isinstance(step, bool) or step not in (1, 2, 3):
+            out.append(f"clearance.gate.domainStep is {step!r}: 1, 2 or 3 (clearance docs/product-domain.md)")
+        elif not d:
+            out.append("clearance.gate.domainStep needs clearance.productDomain: with no domain there is no migration")
+    return out

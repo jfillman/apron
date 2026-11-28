@@ -13,7 +13,7 @@ import sys
 from urllib.parse import urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from apronlib import (EKS_ISSUER, LAB_ONLY_KEYS, ApronError, clearance_slack_problems, endpoint_problems, gate_migration_window, gate_rule, gate_rule_problems, get,  # noqa: E402
+from apronlib import (EKS_ISSUER, LAB_ONLY_KEYS, ApronError, product_domain_problems, clearance_slack_problems, endpoint_problems, gate_migration_window, gate_rule, gate_rule_problems, get,  # noqa: E402
                       jwks_url, lab_networking, load_yaml, parse_vkey, resolve, tenant_sync_paused)
 
 DEFAULT_ISSUER = "https://kubernetes.default.svc.cluster.local"
@@ -402,6 +402,9 @@ def violations(v, fleet=None):
     # The Clearance core's and API's https (clearance.tls; A-19, clearance chart tls.*)
     if get(v, "clearance.gate.fsSandbox") is not None and get(v, "clearance.gate.fsSandbox") not in ("try", "require", "off"):
         add(f"clearance.gate.fsSandbox is {get(v, 'clearance.gate.fsSandbox')!r}: try, require or off (the plugin's CLEARANCE_CMP_FS_SANDBOX); unset for the plugin's default")
+    # clearance.productDomain and clearance.gate.domainStep (clearance N-7): unset, nothing renders.
+    for p in product_domain_problems(lambda k, d=None: get(v, k, d)):
+        add(p)
     # clearance.gate.rolloutOrder (I-77): the rollout-order hook in argocd-apps-install, on by default with the gate; false turns it off.
     if on("clearance.gate.enabled") and get(v, "clearance.gate.rolloutOrder") is not None and not isinstance(get(v, "clearance.gate.rolloutOrder"), bool):
         add("clearance.gate.rolloutOrder is true or false (README.md, \"Rollout order for Clearance releases\")")
