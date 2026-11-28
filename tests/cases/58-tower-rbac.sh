@@ -6,7 +6,7 @@ echo "== Tower's read roles: one list, read verbs only"
 if [ "${HAVE_YAML}" != true ]; then
   ok "Tower's read roles: skipped (no PyYAML)"
 else
-  out="$(python3 - "${K}/man" "${K}/dev" "${K}/prod" "${LAB}/dev" <<'PY'
+  if ! out="$(python3 - "${K}/man" "${K}/dev" "${K}/prod" "${LAB}/dev" <<'PY'
 import os, sys, yaml
 sys.path.insert(0, "hack")
 import tower_reads as tr
@@ -101,7 +101,11 @@ if repo:
             errs.append(f"backstage app-config reads {g}/{p}: no grant in Tower's read roles")
 print("\n".join(errs))
 PY
-)"
-  [ -z "${out}" ] && ok "Tower's read roles: one list renders the in-cluster role (eks-man) and the federated-user role (eks-dev, eks-prod, lab); read verbs only; an ungranted kind is reported" \
-    || bad "Tower's read roles: ${out}"
+)"; then
+    bad "Tower's read roles: the check raised an exception (${out:-see stderr})"
+  elif [ -z "${out}" ]; then
+    ok "Tower's read roles: one list renders the in-cluster role (eks-man) and the federated-user role (eks-dev, eks-prod, lab); read verbs only; an ungranted kind is reported"
+  else
+    bad "Tower's read roles: ${out}"
+  fi
 fi
