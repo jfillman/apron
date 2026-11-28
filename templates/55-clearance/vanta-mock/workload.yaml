@@ -1,0 +1,88 @@
+# The test double: one replica (its state is in memory; a restart empties it), restricted pod security, no API token, no shell.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vanta-mock
+  namespace: vanta-mock
+  labels: {hangar.io/component: clearance, hangar.io/subcomponent: vanta-mock}
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vanta-mock
+  namespace: vanta-mock
+  labels: &labels
+    app.kubernetes.io/name: vanta-mock
+    hangar.io/component: clearance
+    hangar.io/subcomponent: vanta-mock
+    hangar.io/test-double: "true"
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels: {app.kubernetes.io/name: vanta-mock}
+  template:
+    metadata:
+      labels: *labels
+    spec:
+      serviceAccountName: vanta-mock
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        # The Secret volumes are 0440 and root-owned: fsGroup gives the process (uid/gid 65532) group read, not the world.
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: vanta-mock
+          image: @@VANTA_MOCK_IMAGE@@
+          imagePullPolicy: IfNotPresent
+          ports:
+            - {name: https, containerPort: 8443, protocol: TCP}
+          env:
+            - {name: CLEARANCE_VANTA_MOCK_CLIENT_ID, value: @@VANTA_MOCK_CLIENT_ID@@}
+            - {name: CLEARANCE_VANTA_MOCK_CLIENT_SECRET_FILE, value: /etc/vanta-mock/secrets/client-secret}
+            - {name: CLEARANCE_VANTA_MOCK_TLS_CERT_FILE, value: /etc/vanta-mock/tls/tls.crt}
+            - {name: CLEARANCE_VANTA_MOCK_TLS_KEY_FILE, value: /etc/vanta-mock/tls/tls.key}
+          startupProbe:
+            httpGet: {path: /healthz, port: https, scheme: HTTPS}
+            periodSeconds: 5
+            failureThreshold: 12
+          livenessProbe:
+            httpGet: {path: /healthz, port: https, scheme: HTTPS}
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: {path: /healthz, port: https, scheme: HTTPS}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: secrets, mountPath: /etc/vanta-mock/secrets, readOnly: true}
+            - {name: tls, mountPath: /etc/vanta-mock/tls, readOnly: true}
+      volumes:
+        - name: secrets
+          secret: {secretName: vanta-mock-credentials, defaultMode: 0440}
+        - name: tls
+          secret: {secretName: vanta-mock-tls, defaultMode: 0440}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vanta-mock
+  namespace: vanta-mock
+  labels: {hangar.io/component: clearance, hangar.io/subcomponent: vanta-mock}
+spec:
+  selector: {app.kubernetes.io/name: vanta-mock}
+  ports:
+    - {name: https, port: 8443, targetPort: https, protocol: TCP}

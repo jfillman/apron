@@ -217,6 +217,25 @@ spec:
           routes: @@CLEARANCE_SLACK_ROUTES@@
           hostAliases: @@CLEARANCE_SLACK_HOST_ALIASES@@
 #@end
+#@if clearance.vantaMock.enabled
+        # clearance-grc (P-4; clearance docs/grc-push.md) pointed at the Vanta TEST DOUBLE in vanta-mock (55-clearance/vanta-mock;
+        # docs/clearance-vanta-mock.md). The hub URL stays https: the service trusts the double's private CA through the Secret
+        # vanta-mock-ca-trust (SSL_CERT_FILE for that pod only). Needs clearance chart 0.59.0+ (grc.vanta.caSecret). The client secret
+        # is the Secret clearance-grc (vanta-mock/secrets.yaml, the owner's Infisical key).
+        grc:
+          enabled: true
+          image:
+            digest: "@@CLEARANCE_GRC_IMAGE_DIGEST@@"
+          existingSecret: clearance-grc
+          linkBase: @@CLEARANCE_GRC_LINK_BASE@@
+          envs: @@CLEARANCE_GRC_ENVS@@
+          vanta:
+            baseUrl: https://vanta-mock.vanta-mock.svc:8443
+            clientId: @@VANTA_MOCK_CLIENT_ID@@
+            evidenceResourceId: @@VANTA_MOCK_EVIDENCE_RESOURCE_ID@@
+            reportResourceId: @@VANTA_MOCK_REPORT_RESOURCE_ID@@
+            caSecret: {name: vanta-mock-ca-trust, key: ca.crt}
+#@end
 #@if clearance.tls.enabled
         # TLS (clearance I-43, docs/tls.md; A-19): the core and the API also serve https on 8443, with cert-manager
         # certificates signed by @@CLEARANCE_TLS_ISSUER_DESC@@, 90 days each, renewed 30 days
@@ -390,6 +409,16 @@ spec:
                 ports: [{protocol: TCP, port: 5556}]
               - to: @@CLEARANCE_SLACK_IDP_PEERS@@
                 ports: [{protocol: TCP, port: @@CLEARANCE_SLACK_IDP_PORT@@}]
+#@end
+#@if clearance.vantaMock.enabled
+          grc:
+            # The hub is the test double in vanta-mock, in the cluster: no internet rule, one rule to its pod on 8443.
+            internet: false
+            extraEgress:
+              - to:
+                  - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: vanta-mock}}
+                    podSelector: {matchLabels: {app.kubernetes.io/name: vanta-mock}}
+                ports: [{protocol: TCP, port: 8443}]
 #@end
           # Cilium matches the API server as the kube-apiserver entity, not an ipBlock: the chart renders the
           # CiliumNetworkPolicy for TokenReview (clearance 0.31.0; it replaced clearance-config's own).

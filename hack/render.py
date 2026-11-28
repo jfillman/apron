@@ -21,7 +21,7 @@ import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tower_reads import catalog_rules  # noqa: E402
-from apronlib import (FOREIGN_CLUSTERS_MIN_CHART, LAB_ONLY_KEYS, ROOT, ApronError, clearance_slack_problems, clearance_slack_url, evaluate, gate_agent_ceiling,  # noqa: E402
+from apronlib import (FOREIGN_CLUSTERS_MIN_CHART, LAB_ONLY_KEYS, ROOT, ApronError, clearance_slack_problems, clearance_slack_url, clearance_vanta_mock_problems, evaluate, gate_agent_ceiling,  # noqa: E402
                       gate_migration_window, gate_rule, get, jwks_url, lab_networking, parse_vkey, resolve, tenant_sync_paused)
 
 TOKEN = re.compile(r"@@([A-Z0-9_]+)@@")
@@ -229,6 +229,7 @@ def tokens(v):
         **clearance_tokens(g),
         **clearance_tls_tokens(g),
         **clearance_slack_tokens(v, g),
+        **clearance_vanta_mock_tokens(v, g),
         **clearance_gate_tokens(g),
         **clearance_ledger_tokens(g),
         **clearance_witness_tokens(g),
@@ -503,6 +504,31 @@ def clearance_tls_tokens(g):
                                       else "the chart's own namespaced CA (no components.clusterCA)"),
         "CLEARANCE_BACKEND_PORT": "8443" if (g("clearance.tls.enabled", False) and g("clearance.tls.gatewayBackendTLS", False)) else "8080",
     }
+
+
+def clearance_vanta_mock_tokens(v, g):
+    """The Vanta test double and clearance-grc pointed at it (docs/clearance-vanta-mock.md). Every token is neutral while
+    clearance.vantaMock.enabled is off (and only used under it), so a cluster that does not ask for it renders byte for byte what it
+    did before; the values are checked when on."""
+    out = {"VANTA_MOCK_IMAGE": "", "CLEARANCE_GRC_IMAGE_DIGEST": "", "VANTA_MOCK_CLIENT_ID": '""', "VANTA_MOCK_EVIDENCE_RESOURCE_ID": '""',
+           "VANTA_MOCK_REPORT_RESOURCE_ID": '""', "CLEARANCE_GRC_ENVS": "[]", "CLEARANCE_GRC_LINK_BASE": '""'}
+    if g("clearance.vantaMock.enabled", None) is not True:
+        return out
+    problems = clearance_vanta_mock_problems(v)
+    if problems:
+        raise ApronError(problems[0])
+    k = lambda key: g(f"clearance.vantaMock.{key}")  # noqa: E731
+    link = k("linkBase") or f"https://clearance.{g('domain')}"
+    out.update({
+        "VANTA_MOCK_IMAGE": f"{g('registry.host')}/{g('registry.owner')}/clearance-vanta-mock@{g('versions.clearance.vantaMockImageDigest')}",
+        "CLEARANCE_GRC_IMAGE_DIGEST": str(g("versions.clearance.grcImageDigest")),
+        "VANTA_MOCK_CLIENT_ID": json.dumps(str(k("clientId"))),
+        "VANTA_MOCK_EVIDENCE_RESOURCE_ID": json.dumps(str(k("evidenceResourceId"))),
+        "VANTA_MOCK_REPORT_RESOURCE_ID": json.dumps(str(k("reportResourceId"))),
+        "CLEARANCE_GRC_ENVS": json.dumps([str(e) for e in k("envs")]),
+        "CLEARANCE_GRC_LINK_BASE": json.dumps(str(link)),
+    })
+    return out
 
 
 def clearance_slack_tokens(v, g):

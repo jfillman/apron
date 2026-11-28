@@ -12,6 +12,7 @@ nav:
   - Signing PKI (C-2a): signing-pki.md
   - Clearance Map (targets, attestation trust): clearance-map.md
   - Clearance Slack: clearance-slack.md
+  - Clearance Vanta test double: clearance-vanta-mock.md
   - Lab-only networking: lab-networking.md
   - glidepath-api PipelineRun policies: glidepath-run-policies.md
 

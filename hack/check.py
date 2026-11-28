@@ -13,7 +13,7 @@ import sys
 from urllib.parse import urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from apronlib import (EKS_ISSUER, LAB_ONLY_KEYS, ApronError, clearance_slack_problems, endpoint_problems, gate_migration_window, gate_rule, gate_rule_problems, get,  # noqa: E402
+from apronlib import (EKS_ISSUER, LAB_ONLY_KEYS, ApronError, clearance_slack_problems, clearance_vanta_mock_problems, endpoint_problems, gate_migration_window, gate_rule, gate_rule_problems, get,  # noqa: E402
                       jwks_url, lab_networking, load_yaml, parse_vkey, resolve, tenant_sync_paused)
 
 DEFAULT_ISSUER = "https://kubernetes.default.svc.cluster.local"
@@ -507,6 +507,9 @@ def violations(v, fleet=None):
         add("clearance.web.idpCidrs is a list of CIDRs, e.g. [203.0.113.10/32]")
     # the Slack service (clearance chart slack.*; docs/clearance-slack.md)
     for msg in clearance_slack_problems(v):
+        add(msg)
+    # the Vanta test double and clearance-grc pointed at it (docs/clearance-vanta-mock.md)
+    for msg in clearance_vanta_mock_problems(v):
         add(msg)
     # the target registry publisher (clearance Map; docs/clearance-map.md)
     if get(v, "clearance.targets.enabled") is not None and not isinstance(get(v, "clearance.targets.enabled"), bool):
