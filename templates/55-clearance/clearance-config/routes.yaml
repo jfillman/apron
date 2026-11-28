@@ -62,6 +62,19 @@ spec:
           port: @@CLEARANCE_BACKEND_PORT@@
 #@end
 #@if clearance.feedReaders
+    # A protected cluster's Argo CD plugin and wait Job (clearance-cmp, clearance-argocd-wait): the CMP registers each
+    # render's change and the PreSync wait Job reads it and long-polls its wait until it is decided. Each is the calling
+    # principal's own change (the core checks the caller is a verifier). Without these the gate on a remote cluster fails
+    # closed at the Gateway (404): nothing registers, nothing is held or released. The same three paths are routed on
+    # the webhook host for GitHub Actions (github-app.yaml); this is the Argo CD gate's, on the gate host.
+    - matches:
+        - path: {type: Exact, value: /v1/clearances}
+          method: POST
+        - path: {type: RegularExpression, value: "^/v1/clearances/[A-Za-z0-9-]+(/wait)?$"}
+          method: GET
+      backendRefs:
+        - name: clearance-core
+          port: @@CLEARANCE_BACKEND_PORT@@
     # A protected cluster's Argo CD agent: its deploy.outcome and deploy.exception records, and the break-glass windows.
     # The feed and the keys it verifies are clearance-api's, on that host's route above.
     - matches:

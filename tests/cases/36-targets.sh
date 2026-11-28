@@ -77,6 +77,15 @@ assert sorted(m) == [("Exact", "/v1/protection", "GET"), ("RegularExpression", "
 rx = re.compile(m[0][1] if m[0][0] == "RegularExpression" else m[1][1])
 assert rx.match("/v1/protection/hangar-prod") and not rx.match("/v1/protection/") and not rx.match("/v1/protection/a/b") and not rx.match("/v1/protection/Hangar")
 PY
+python3 - "${FR}" <<'PY' && ok "feedReaders: the gate route sends the plugin's POST /v1/clearances (Exact) and GET /v1/clearances/<id>[/wait] to the core, no other method" || bad "feedReaders: the register/read/wait matches are missing or wrong"
+import re, sys, yaml
+route = next(d for d in yaml.safe_load_all(open(sys.argv[1])) if d and d["metadata"]["name"] == "clearance-gate")
+m = [(x["path"]["type"], x["path"]["value"], x.get("method")) for r in route["spec"]["rules"] for x in r["matches"] if x["path"]["value"].startswith(("/v1/clearances", "^/v1/clearances/[A-Za-z0-9-]+("))]
+assert sorted(m) == [("Exact", "/v1/clearances", "POST"), ("RegularExpression", "^/v1/clearances/[A-Za-z0-9-]+(/wait)?$", "GET")], m
+rx = re.compile(m[1][1] if m[1][0] == "RegularExpression" else m[0][1])
+assert rx.match("/v1/clearances/abc-1") and rx.match("/v1/clearances/abc-1/wait") and not rx.match("/v1/clearances/abc-1/outcome") and not rx.match("/v1/clearances/") and not rx.match("/v1/clearances/a/b/wait")
+PY
+if grep -q 'value: /v1/clearances}' "${LAB}/dev/55-clearance/clearance-config/routes.yaml"; then bad "no feedReaders: the gate route carries POST /v1/clearances"; else ok "no feedReaders: no register route on the gate host"; fi
 if grep -q '/v1/protection' "${LAB}/dev/55-clearance/clearance-config/routes.yaml"; then bad "no feedReaders: the gate route carries /v1/protection"; else ok "no feedReaders: no /v1/protection route (the render is as before)"; fi
 has "${TC}" '"name": "targets-hangar-dev", "version": "[0-9.]+", "principals": \["clearance-system/clearance-targets"\], "kinds": \[\], "targets": \["hangar-dev"\]' "targets (dev): the core registers its own publisher with the right to publish its own source only"
 has "${TC}" '"name": "targets-hangar-prod", "version": "[0-9.]+", "principals": \["hangar-prod/clearance-system/clearance-targets"\], "kinds": \[\], "targets": \["hangar-prod"\]' "targets (dev): and the remote publisher, for its source only"
