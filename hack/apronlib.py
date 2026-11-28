@@ -570,6 +570,20 @@ VANTA_MOCK_MIN_CHART = (0, 59, 0)   # the first clearance chart with grc.vanta.c
 _VANTA_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$")
 
 
+def _https_origin(x):
+    """True for an https origin with a real host, an optional valid port, and nothing else (no path, query, credentials, spaces)."""
+    import urllib.parse
+    if not isinstance(x, str) or x != x.strip() or any(c.isspace() for c in x):
+        return False
+    try:
+        u = urllib.parse.urlparse(x)
+        _ = u.port  # raises ValueError for a non-numeric or out-of-range port
+    except ValueError:
+        return False
+    return (u.scheme == "https" and bool(u.hostname) and u.path in ("", "/") and not (u.params or u.query or u.fragment or u.username or u.password)
+            and x.count("://") == 1 and re.fullmatch(r"https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?", x) is not None)
+
+
 def clearance_vanta_mock_problems(v):
     """Everything wrong with clearance.vantaMock.* in the resolved values `v`, as messages ([] when off or fine). Used by `apron
     check` and by the renderer. The double is for test clusters: an upper-zone (prod) cluster is refused."""
@@ -610,7 +624,7 @@ def clearance_vanta_mock_problems(v):
     if not (isinstance(envs, list) and envs and all(isinstance(e, str) and e for e in envs)):
         add(f"{k}.envs is required: the Clearance environments whose changes are pushed (the chart's grc.envs), e.g. [dev]")
     lb = m.get("linkBase")
-    if lb not in (None, "") and not (isinstance(lb, str) and re.fullmatch(r"https://[^/?#@]+", lb)):
+    if lb not in (None, "") and not _https_origin(lb):
         add(f"{k}.linkBase must be an https origin with no path (the Clearance UI an evidence item links back to), e.g. https://clearance.example.com")
     if lb in (None, "") and get(v, "gateway.scheme", "") != "https":
         add(f"{k}.linkBase is required unless gateway.scheme is https: the link back is https://clearance.<domain>")

@@ -36,6 +36,8 @@ spec:
         runAsNonRoot: true
         runAsUser: 65532
         runAsGroup: 65532
+        # The Secret volumes are 0440 and root-owned: fsGroup gives the process (uid/gid 65532) group read, not the world.
+        fsGroup: 65532
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: vanta-mock

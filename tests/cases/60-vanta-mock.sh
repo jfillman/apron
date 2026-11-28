@@ -38,6 +38,7 @@ has "${CA}" 'internet: false' "vanta mock on: no internet rule for grc"
 has "${VM}/workload.yaml" 'image: ghcr\.io/acme/clearance-vanta-mock@sha256:6666' "vanta mock on: the double's image pinned by digest"
 has "${VM}/workload.yaml" 'automountServiceAccountToken: false' "vanta mock on: no API token"
 has "${VM}/workload.yaml" 'readOnlyRootFilesystem: true' "vanta mock on: read-only root"
+has "${VM}/workload.yaml" 'fsGroup: 65532' "vanta mock on: the non-root process can read its 0440 Secret volumes"
 has "${VM}/networkpolicy.yaml" 'app\.kubernetes\.io/component: grc' "vanta mock on: only the grc pod is admitted"
 has "${VM}/networkpolicy.yaml" 'egress: \[\]' "vanta mock on: no egress"
 has "${VM}/secrets.yaml" 'key: clearance-vanta-mock-client-secret\}' "vanta mock on: the one Infisical key"
@@ -56,3 +57,12 @@ new "${TMP}/vm-nodigest" dev eks-vm eks "${VM_COMMON[@]}" --set clearance.vantaM
   --set clearance.vantaMock.evidenceResourceId=e --set clearance.vantaMock.reportResourceId=r --set 'clearance.vantaMock.envs=[dev]'
 err="$(python3 hack/check.py --cluster "${TMP}/vm-nodigest/cluster.yaml" 2>&1 >/dev/null)"
 grep -q "vantaMockImageDigest" <<<"${err}" && ok "vanta mock: refused without the image digests" || bad "vanta mock: no digest accepted (${err})"
+for bad_lb in 'https://:443' 'https://clearance.example.com:bad' 'https://clearance.example.com/path' 'http://clearance.example.com' 'https://a b.example.com'; do
+  rm -rf "${TMP}/vm-lb"
+  new "${TMP}/vm-lb" dev eks-vm eks "${VM_COMMON[@]}" "${VM_ON[@]}" --set "clearance.vantaMock.linkBase=${bad_lb}"
+  err="$(python3 hack/check.py --cluster "${TMP}/vm-lb/cluster.yaml" 2>&1 >/dev/null)"
+  grep -q "linkBase must be an https origin" <<<"${err}" && ok "vanta mock: linkBase ${bad_lb} refused" || bad "vanta mock: linkBase ${bad_lb} accepted (${err})"
+done
+rm -rf "${TMP}/vm-lb"
+new "${TMP}/vm-lb" dev eks-vm eks "${VM_COMMON[@]}" "${VM_ON[@]}" --set "clearance.vantaMock.linkBase=https://clearance.example.com:8443"
+python3 hack/check.py --cluster "${TMP}/vm-lb/cluster.yaml" >/dev/null 2>&1 && ok "vanta mock: an https origin with a port passes" || bad "vanta mock: an https origin with a port refused"
