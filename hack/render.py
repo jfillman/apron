@@ -19,12 +19,9 @@ import re
 import sys
 import urllib.parse
 
-# An EKS cluster's OIDC issuer (hack/check.py holds the same pattern).
-EKS_ISSUER = re.compile(r"^https://oidc\.eks\.[a-z0-9-]+\.amazonaws\.com/id/[0-9A-Fa-f]+$")
-
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from apronlib import (LAB_ONLY_KEYS, ROOT, ApronError, clearance_slack_problems, clearance_slack_url, evaluate, gate_agent_ceiling,  # noqa: E402
-                      gate_migration_window, gate_rule, get, lab_networking, parse_vkey, resolve, tenant_sync_paused)
+                      gate_migration_window, gate_rule, get, jwks_url, lab_networking, parse_vkey, resolve, tenant_sync_paused)
 
 TOKEN = re.compile(r"@@([A-Z0-9_]+)@@")
 STATE = ".apron-rendered"
@@ -156,11 +153,9 @@ def tokens(v):
         # The audience of every token Tower (and its cluster's Prometheus) presents to a cluster that trusts Tower's
         # cluster: one value for all of them (tower.audience, default hangar-tower), never a per-cluster name.
         "TOWER_AUDIENCE": str(g("tower.audience", None) if g("tower.audience", None) is not None else "hangar-tower"),
-        # Where Tower's issuer serves its keys. An EKS issuer publishes them at <issuer>/keys (its discovery document's
-        # jwks_uri; <issuer>/jwks.json answers 403), the lab's public issuers at <issuer>/jwks.json, which is what
-        # Clearance and the Autopilot gateway assume when no URL is given.
-        "TOWER_JWKS_URL": (g("tower.issuer", "").rstrip("/") + ("/keys" if EKS_ISSUER.match(str(g("tower.issuer", "") or ""))
-                                                               else "/jwks.json")) if g("tower.issuer", "") else "",
+        # Where Tower's issuer serves its keys, from the one helper (apronlib.jwks_url, by tower.issuerType). Clearance's
+        # foreignCluster.jwksURL and the Autopilot gateway's TOWER_JWKS_URL read it; nothing else builds the path.
+        "TOWER_JWKS_URL": jwks_url(g("tower.issuer", ""), g("tower.issuerType", ""), g("tower.jwksUrl", ""), "tower"),
         "TOWER_NAMESPACE": g("tower.namespace"),
         "TOWER_BASE_URL": g("tower.baseUrl", ""),
         "TOWER_HOST_ALIAS_IP": g("tower.hostAliasIP", ""),
