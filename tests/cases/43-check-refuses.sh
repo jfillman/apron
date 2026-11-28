@@ -96,6 +96,8 @@ refuse "the default issuer" "${D}" 'issuer: https://kubernetes.default.svc.clust
 refuse "an issuer not ending in the name" "${D}" 'issuer: https://hangarplatform.dev/oidc/other'
 refuse "a plain-http issuer" "${D}" 'issuer: http://hangarplatform.dev/oidc/hangar-dev'
 refuse "towerAccessHub without tower.cluster" "${D}" 'tower: {cluster: ""}'
+refuse "a tower.audience with a space" "${D}" 'tower: {audience: "not an audience"}'
+refuse "an empty tower.audience" "${D}" 'tower: {audience: ""}'
 refuse "an existing context that is not the name" "${P}" 'runtime: {type: existing, existing: {context: kind-old}}'
 refuse "kind with a LoadBalancer Traefik" "${P}" 'traefik: {serviceType: LoadBalancer}'
 refuse "kiac's own gateway" "${D}" 'runtime: {type: kiac, kiac: {gateway: true}}'

@@ -17,6 +17,9 @@ expect "${LAB}/prod" "prod/kind" hack/kind-config.yaml 66-tower-access/rbac.yaml
 has "${LAB}/dev/00-bootstrap/cluster-identity/authentication-config.yaml" 'oidc/hangar-prod' "dev trusts prod's issuer"
 has "${LAB}/dev/00-bootstrap/cluster-identity/authentication-config.yaml" 'namespace == "app-backstage-prod"' \
   "dev trusts Tower's namespace app-backstage-prod"
+has "${LAB}/dev/00-bootstrap/cluster-identity/authentication-config.yaml" '^    - hangar-tower$' "dev accepts Tower's one audience (M-2)"
+has "${LAB}/dev/00-bootstrap/cluster-identity/authentication-config.yaml" '^    - hangar-dev$' "dev still accepts its own name for one release (M-2 overlap)"
+has "${LAB}/dev/00-bootstrap/cluster-identity/authentication-config.yaml" 'audienceMatchPolicy: MatchAny' "two audiences need MatchAny"
 has "${LAB}/dev/50-glidepath/glidepath-control-plane/values.yaml" '^clusterName: hangar-dev$' "glidepath clusterName = name"
 has "${LAB}/dev/60-gateway-routes/argocd-httproute.yaml" 'argocd\.hangar-dev\.local' "dev hostnames use <name>.local"
 has "${LAB}/dev/60-gateway-routes/argocd-httproute.yaml" 'namespace: hangar-gateway' "routes attach to hangar-gateway"

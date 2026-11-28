@@ -153,6 +153,9 @@ def tokens(v):
                                              if (g("fleet.hubAddress") or g("fleet.hubDomain")) else ""),
         "TOWER_CLUSTER": g("tower.cluster", ""),
         "TOWER_ISSUER": g("tower.issuer", ""),
+        # The audience of every token Tower (and its cluster's Prometheus) presents to a cluster that trusts Tower's
+        # cluster: one value for all of them (tower.audience, default hangar-tower), never a per-cluster name.
+        "TOWER_AUDIENCE": g("tower.audience", "") or "hangar-tower",
         # Where Tower's issuer serves its keys. An EKS issuer publishes them at <issuer>/keys (its discovery document's
         # jwks_uri; <issuer>/jwks.json answers 403), the lab's public issuers at <issuer>/jwks.json, which is what
         # Clearance and the Autopilot gateway assume when no URL is given.
