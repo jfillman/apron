@@ -404,7 +404,15 @@ def clearance_tokens(g):
             foreign_clusters.append({"cluster": tower, "issuer": g("tower.issuer", ""),
                                      "jwksURL": jwks_url(g("tower.issuer", ""), g("tower.issuerType", ""), g("tower.jwksUrl", ""), "tower"),
                                      "serviceAccounts": foreign})
-        foreign_clusters += fleet_clusters
+        for e in fleet_clusters:
+            # A fleet record for Tower's own cluster merges into Tower's entry (one issuer, one cluster name: the core refuses repeats).
+            same = [x for x in foreign_clusters if x["cluster"] == e["cluster"] or x["issuer"] == e["issuer"]]
+            if not same:
+                foreign_clusters.append(e)
+            elif same[0]["cluster"] != e["cluster"] or same[0]["issuer"] != e["issuer"]:
+                raise ApronError(f"the fleet's record for {e['cluster']} (issuer {e['issuer']}) conflicts with {same[0]['cluster']} (issuer {same[0]['issuer']}): one cluster name, one issuer")
+            else:
+                same[0]["serviceAccounts"] = list(dict.fromkeys(same[0]["serviceAccounts"] + e["serviceAccounts"]))
     flight = g("registries.flight.namespace", "") or ""
     flight_default = [f"{g('registries.flight.host', '') or 'ghcr.io'}/{flight}/"] if flight else []
     registries = c("trustedRegistries", flight_default) or []

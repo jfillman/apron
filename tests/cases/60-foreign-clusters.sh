@@ -62,6 +62,11 @@ rend >"${FC}/out" || bad "render with a fourth cluster failed: $(head -3 "${FC}/
 got="$(jfc "${APP}")"
 [ "$(wc -l <<<"${got}" | tr -d ' ')" = 3 ] && grep -q "^eks-stg ${ISS}/DDD4 ${ISS}/DDD4/keys argocd-apps/argocd-apps-repo-server\$" <<<"${got}" \
   && ok "a cluster added to the fleet adds its entry (its own account list when the record gives one), no apron change" || bad "added cluster: ${got}"
+# 3a. a gate record for Tower's own cluster merges into Tower's entry: one entry, both accounts, no repeated issuer
+fleet "${FC}/dev/clusters.yaml" "    clearance: {gate: true}"
+sed -i.bak '/name: eks-man/,/serviceAccountIssuer/ s#serviceAccountIssuer: \(.*\)#serviceAccountIssuer: \1\n    clearance: {gate: true}#' "${FC}/dev/clusters.yaml"; rm -f "${FC}/dev/clusters.yaml.bak"
+rend >"${FC}/out" && [ "$(jfc "${APP}" | grep -c '^eks-man ')" = 1 ] && jfc "${APP}" | grep '^eks-man ' | grep -q 'backstage-ingestor,argocd-apps/argocd-apps-repo-server' \
+  && ok "a gate record for Tower's cluster merges into Tower's entry (one issuer once, both account sets)" || bad "tower merge: $(jfc "${APP}")"
 # 3b. the wait Job's account is `default` in the namespaces the record lists, never a glob
 fleet "${FC}/dev/clusters.yaml" "    clearance: {gate: true, waitNamespaces: [app-gate-api-prod]}"
 rend >"${FC}/out" && jfc "${APP}" | grep -q "clearance-argocd-agent,app-gate-api-prod/default\$" && ok "waitNamespaces adds <ns>/default for each listed namespace" || bad "waitNamespaces: $(head -3 "${FC}/out")"
@@ -116,7 +121,9 @@ import re
 t = open(f).read()
 assert re.search(r"clearance:\n\s+gate: true", t), t
 # a person narrows the list; a second add keeps it
-open(f, "w").write(t.replace("gate: true", "gate: true\n      serviceAccounts: [argocd-apps/argocd-apps-repo-server]"))
+import yaml
+d = yaml.safe_load(t); d["clusters"][0]["clearance"]["serviceAccounts"] = ["argocd-apps/argocd-apps-repo-server"]
+yaml.safe_dump(d, open(f, "w"), sort_keys=False)
 assert run().returncode == 0
 assert "serviceAccounts: [argocd-apps/argocd-apps-repo-server]" in open(f).read() or "- argocd-apps/argocd-apps-repo-server" in open(f).read()
 v["clearance"] = {}
