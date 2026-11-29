@@ -114,6 +114,8 @@ def scalar(s):
             kv = _split_key(p)
             if kv is None:
                 raise ApronError(f"cannot parse flow mapping entry {p!r}")
+            if kv[0] in d:
+                raise DuplicateKey(kv[0])
             d[kv[0]] = scalar(kv[1] or "")
         return d
     if s[0] == '"' and s[-1] == '"':
@@ -129,6 +131,60 @@ def scalar(s):
     if s[0] in "&*!|>":
         raise ApronError(f"unsupported YAML construct {s!r} (Apron's config files use plain YAML only)")
     return s
+
+
+class DuplicateKey(ApronError):
+    """A mapping names one key twice (the YAML spec forbids it; most parsers keep the last silently)."""
+
+    def __init__(self, key):
+        super().__init__(f"duplicate key '{key}'")
+        self.key = key
+
+
+def duplicate_key_message(name, key, first_line, second_line):
+    return (f"{name}:{second_line}: duplicate key '{key}' (first set at line {first_line}, again at line {second_line}); "
+            "YAML keeps only the last one, which silently drops the first: merge them into one")
+
+
+def strict_safe_load(text, name="<string>"):
+    """yaml.safe_load that refuses a duplicate mapping key at any depth, naming the file, the key and both line numbers (AW-4).
+    For the readers that use PyYAML (Glidepath's values.yaml, the fleet file when ruamel.yaml is absent)."""
+    import yaml
+
+    class _Strict(yaml.SafeLoader):
+        pass
+
+    def check_node(loader, node, seen_nodes):
+        """Refuse a duplicate key in this mapping node and in every mapping it merges (`<<:`), and a merge source that is not a
+        mapping (or a list of mappings). PyYAML flattens merge sources without calling construct_mapping on them."""
+        if id(node) in seen_nodes:
+            return
+        seen_nodes.add(id(node))
+        seen = {}
+        merge_line = None
+        for knode, vnode in node.value:
+            line = knode.start_mark.line + 1
+            if knode.tag == "tag:yaml.org,2002:merge":
+                if merge_line is not None:  # one `<<:` per mapping (several sources go in a list: <<: [*a, *b])
+                    raise ApronError(duplicate_key_message(name, "<<", merge_line, line))
+                merge_line = line
+                sources = vnode.value if isinstance(vnode, yaml.SequenceNode) else [vnode]
+                for src in sources:
+                    if not isinstance(src, yaml.MappingNode):
+                        raise ApronError(f"{name}:{line}: a merge key (<<) takes a mapping or a list of mappings")
+                    check_node(loader, src, seen_nodes)
+                continue
+            key = loader.construct_object(knode, deep=True)
+            if key in seen:
+                raise ApronError(duplicate_key_message(name, key, seen[key], line))
+            seen[key] = line
+
+    def construct_mapping(loader, node, deep=False):
+        check_node(loader, node, set())
+        return yaml.SafeLoader.construct_mapping(loader, node, deep)
+
+    _Strict.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, construct_mapping)
+    return yaml.load(text, Loader=_Strict)
 
 
 def load_yaml(path):
@@ -156,8 +212,15 @@ def loads_yaml(text, name="<string>"):
             return parse_list(ind)
         return parse_map(ind)
 
+    def _scalar_at(text, n):
+        try:
+            return scalar(text)
+        except DuplicateKey as e:
+            raise ApronError(duplicate_key_message(name, e.key, n, n))
+
     def parse_map(indent):
         d = {}
+        first_line = {}  # key -> the line that set it: a second one is refused (AW-4)
         while pos[0] < len(lines):
             n, ind, s = lines[pos[0]]
             if ind < indent:
@@ -170,6 +233,9 @@ def loads_yaml(text, name="<string>"):
             if kv is None:
                 raise ApronError(f"{name}:{n}: expected 'key: value', got {s!r}")
             k, v = kv
+            if k in first_line:
+                raise ApronError(duplicate_key_message(name, k, first_line[k], n))
+            first_line[k] = n
             pos[0] += 1
             if v is None:
                 if pos[0] < len(lines) and (lines[pos[0]][1] > indent or
@@ -178,7 +244,7 @@ def loads_yaml(text, name="<string>"):
                 else:
                     d[k] = None
             else:
-                d[k] = scalar(v)
+                d[k] = _scalar_at(v, n)
         return d
 
     def parse_list(indent):
@@ -196,7 +262,7 @@ def loads_yaml(text, name="<string>"):
                 continue
             kv = _split_key(item) if not item.startswith(("[", "{", '"', "'")) else None
             if kv is None:
-                out.append(scalar(item))
+                out.append(_scalar_at(item, n))
                 pos[0] += 1
                 continue
             # "- key: value" starts a mapping whose keys sit at indent+2

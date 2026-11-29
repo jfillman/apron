@@ -15,7 +15,7 @@ case "${tool}" in
     case "${args}" in
       *" config get-contexts "*) cat "$S/contexts" ;;
       *" config view "*) cat "$S/kubeconfig.json" 2>/dev/null || exit 1 ;;
-      *" config rename-context "*) set -- $*; sed -i "s/^$3\$/$4/" "$S/contexts" ;;
+      *" config rename-context "*) set -- $*; sed -i.bak "s/^$3\$/$4/" "$S/contexts" ;;
       *" get secret "*) ns="$(sed -E 's/.* -n ([^ ]+) .*/\1/' <<<"${args}")"; n="$(sed -E 's/.* get secret ([^ ]+).*/\1/' <<<"${args}")"
                         grep -qx "${ns}/${n}" "$S/secrets" ;;
       *" get --raw /readyz "*) ctx="$(sed -E 's/.*--context ([^ ]+).*/\1/' <<<"${args}")"; grep -qx "${ctx}" "$S/contexts" ;;

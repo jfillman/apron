@@ -16,7 +16,7 @@
 ```
 apron init <dev|prod> --name N --runtime existing|kiac|kind --out DIR --repo-url URL --scm-owner OWNER
            [--tenants-repo URL] [--registry-owner OWNER] [--domain D] [--context CTX]
-           [--fleet-hub NAME --fleet-repo-url URL] [--tower-cluster NAME] [--set k=v]... [--create-repos] [--push]
+           [--fleet-hub NAME --fleet-repo-url URL] [--tower-cluster NAME] [--set k=v]... [--create-repos] [--push] [--dry-run]
 ```
 
 `--fleet-hub`/`--fleet-repo-url` (the control-plane cluster and its repo) are required on every cluster but the hub;
@@ -26,7 +26,8 @@ records the kubeconfig context to adopt; when it differs from the name, `apron u
 Validates the name (DNS-1123 label) and owners, writes `DIR/cluster.yaml` (`hack/new_cluster.py`; an existing one is
 kept), validates it (`hack/check.py`), renders the cluster repo into DIR (`hack/render.py`) and makes DIR a git repo
 with `origin` = `--repo-url` (an existing different origin is refused). `--tenants-repo` defaults to the cluster
-repo's name plus `-tenants`, same owner.
+repo's name plus `-tenants`, same owner. `--dry-run` still writes, checks and renders DIR, but only prints the `gh repo create`
+and `git push` commands that `--create-repos` and `--push` would run (CI runs it under bash 3.2, the macOS default).
 
 - `--create-repos`: `gh repo create OWNER/NAME --private` for the cluster and tenants repos, only those missing.
   Existing repos are left untouched and listed as skipped.

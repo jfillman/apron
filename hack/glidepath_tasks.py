@@ -20,7 +20,7 @@ import subprocess
 import sys
 import tempfile
 
-from apronlib import ApronError, get
+from apronlib import ApronError, get, strict_safe_load
 
 KEYS = ("sourceTasks", "pusherTasks", "cloudDeployerTasks", "recordWriterTasks", "clearanceTasks", "testRunnerTasks")
 VALUES_PATH = "charts/glidepath-control-plane/values.yaml"
@@ -87,7 +87,7 @@ def check(v, warn=lambda m: print(f"warning: {m}", file=sys.stderr)):
              "set APRON_GLIDEPATH_VALUES=<a checkout's charts/glidepath-control-plane/values.yaml> to compare")
         return
     try:
-        doc = yaml.safe_load(text) or {}
+        doc = strict_safe_load(text, origin) or {}
     except yaml.YAMLError as e:
         raise ApronError(f"{origin}: not valid YAML: {str(e).splitlines()[0] if str(e) else e}")
     if not isinstance(doc, dict) or not isinstance(doc.get("cicdRunAdmission") or {}, dict):

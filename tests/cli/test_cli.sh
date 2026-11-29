@@ -132,6 +132,28 @@ OUTPUT="$(apron init prod --name pr --runtime kind --out "${WORK}/pr" --repo-url
   && git -C "${WORK}/remote/${OWNER}/gitops-pr.git" rev-parse -q --verify main >/dev/null \
   && pass "init --create-repos --push: creates only missing repos, pushes main" || fail "init --create-repos --push"
 unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+# --- init --dry-run --create-repos (AW-4: the bash 3.2 CI job runs this; an empty array under `set -u` aborted it once) ---------------
+reset drrepos
+fleet_args prod
+OUTPUT="$(apron init prod --name dr --runtime kind --out "${WORK}/dr" --repo-url "https://example.test/${OWNER}/gitops-dr.git" \
+  --scm-owner "${OWNER}" "${FLEET[@]}" --create-repos --push --dry-run 2>&1)" \
+  && has "${OUTPUT}" "+ gh repo create ${OWNER}/gitops-dr --private" && has "${OUTPUT}" "+ gh repo create ${OWNER}/gitops-dr-tenants --private --add-readme" \
+  && has "${OUTPUT}" "+ git -C ${WORK}/dr push -u origin HEAD:main" && ! grep -q "repo create" "${FAKE_LOG}" \
+  && [ -f "${WORK}/dr/cluster.yaml" ] \
+  && pass "init --dry-run --create-repos --push: prints the gh and push commands, runs none" || fail "init --dry-run --create-repos"
+# the printed push command quotes a directory with a space, so it can be pasted
+reset drspace
+OUTPUT="$(apron init prod --name drs --runtime kind --out "${WORK}/my dr" --repo-url "https://example.test/${OWNER}/gitops-drs.git" \
+  --scm-owner "${OWNER}" "${FLEET[@]}" --push --dry-run 2>&1)" \
+  && has "${OUTPUT}" "+ git -C ${WORK}/my\\ dr push -u origin HEAD:main" \
+  && has "${OUTPUT}" "+ git -C ${WORK}/my\\ dr add -A" && has "${OUTPUT}" "+ git -C ${WORK}/my\\ dr diff --cached --quiet || git -C ${WORK}/my\\ dr commit -q -m apron:\\ render\\ cluster\\ repo" \
+  && pass "init --dry-run --push: prints add, commit and push, each escaped (a directory with a space)" || fail "init --dry-run quoting"
+# a repo URL carrying shell metacharacters is printed inert (CWE-78 thread): the line, pasted, runs nothing
+reset drinj
+OUTPUT="$(apron init prod --name dri --runtime kind --out "${WORK}/dri" --repo-url 'https://example.test/'"${OWNER}"'/r;touch${IFS}pwn' \
+  --scm-owner "${OWNER}" "${FLEET[@]}" --create-repos --dry-run 2>&1)" \
+  && has "${OUTPUT}" '+ gh repo create '"${OWNER}"'/r\;touch\$\{IFS\}pwn --private' \
+  && pass "init --dry-run: a repo name with shell metacharacters is printed escaped" || fail "init --dry-run injection quoting"
 OUTPUT="$(apron render --out "${WORK}/pr" 2>&1)" && has "${OUTPUT}" "no changes" && pass "render: re-render is clean" || fail "render"
 
 # --- fleet ---------------------------------------------------------------------------------------------------------

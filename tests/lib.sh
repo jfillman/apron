@@ -149,10 +149,12 @@ refuse() { # refuse LABEL BASE-DIR YAML-TO-APPEND...
   local d
   d="$(mktemp -d "${TMP}/refuse-XXXXXX")"
   mkdir -p "${d}"
-  cp "${base}/cluster.yaml" "${d}/cluster.yaml"
-  printf '%s\n' "$@" >>"${d}/cluster.yaml"
+  # Merged over the base, not appended: a second top-level key is refused as a duplicate (AW-4), which would hide the real reason.
+  python3 tests/merge_yaml.py "${base}/cluster.yaml" "$@" >"${d}/cluster.yaml" || { bad "refuse ${label}: could not build the case"; return; }
   if python3 hack/check.py --cluster "${d}/cluster.yaml" >/dev/null 2>"${d}/err"; then
     bad "check accepted: ${label}"
+  elif grep -q "duplicate key" "${d}/err"; then
+    bad "refused ${label} for a duplicate key, not for its own reason: $(head -1 "${d}/err")"
   else
     ok "refuses ${label}: $(head -1 "${d}/err" | cut -c8-110)"
   fi
