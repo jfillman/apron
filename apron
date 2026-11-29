@@ -343,6 +343,45 @@ runtime_existing() {
   ok "${ctx} is ready"
 }
 
+# --- AWS session (AW-12) --------------------------------------------------------------------------------------------
+# An SSO session that expires mid-install shows up as a credential-shaped error ("Unable to locate credentials", a refresh
+# failure, ExpiredToken). apron checks `aws sts get-caller-identity` before its first AWS call, and maps an expired-session
+# error from any later aws call to the one fix: re-login. The message names the session, because the profile is only a
+# pointer to it (the kube contexts use several profiles on one sso-session).
+AWS_EXPIRED_RE='(token has expired|sso session.*(expired|invalid)|session.*has expired|expiredtoken|error loading sso token|token for .* does not exist|unable to refresh|refresh.*(token|credentials).*fail|please reauthenticate|aws sso login)'
+aws_is_expired() { grep -Eiq "${AWS_EXPIRED_RE}" <<<"$1"; }
+# aws_expired_die PROFILE: print the re-login command for the profile's sso-session and stop.
+aws_expired_die() {
+  local profile="$1" session=""
+  if [ -n "${profile}" ]; then session="$(aws configure get sso_session --profile "${profile}" 2>/dev/null || true)"
+  else session="$(aws configure get sso_session 2>/dev/null || true)"; fi
+  if [ -n "${session}" ]; then die "SSO session expired: run \`aws sso login --sso-session ${session}\`"
+  elif [ -n "${profile}" ]; then die "SSO session expired: run \`aws sso login --profile ${profile}\` (profile ${profile} names no sso_session)"
+  else die "SSO session expired: run \`aws sso login --sso-session <session>\` (the session your AWS profile names)"; fi
+}
+# aws_preflight PROFILE: the first AWS call. Fails with the re-login hint on an expired session, with the raw error otherwise.
+aws_preflight() {
+  local profile="$1" out
+  require aws
+  [ "${DRY_RUN}" = false ] || { echo "  + aws sts get-caller-identity${profile:+ --profile ${profile}}"; return 0; }
+  if [ -n "${profile}" ]; then out="$(aws sts get-caller-identity --output text --profile "${profile}" 2>&1)" || out="FAILED: ${out}"
+  else out="$(aws sts get-caller-identity --output text 2>&1)" || out="FAILED: ${out}"; fi
+  case "${out}" in
+    FAILED:*) aws_is_expired "${out}" && aws_expired_die "${profile}"
+              die "aws sts get-caller-identity failed, so AWS credentials are not usable: ${out#FAILED: }" ;;
+  esac
+  ok "AWS credentials work"
+}
+# aws_run PROFILE aws-ARGS...: like run, for an aws call; an expired-session error becomes the re-login hint.
+aws_run() {
+  local profile="$1" out; shift
+  printf '  +%s\n' "$(printf ' %q' aws "$@")"
+  [ "${DRY_RUN}" = false ] || return 0
+  if out="$(aws "$@" 2>&1)"; then [ -z "${out}" ] || echo "${out}"; return 0; fi
+  if aws_is_expired "${out}"; then aws_expired_die "${profile}"; fi
+  echo "${out}" >&2; die "aws $1 $2 failed"
+}
+
 # runtime_eks: an EKS cluster Terraform created (hangar-infra). Write its kubeconfig entry with the cluster's name as the
 # context (aws eks update-kubeconfig --alias), then check it answers. The caller's AWS credentials need an EKS access
 # entry on the cluster (hangar-infra grants the admin role cluster-admin).
@@ -351,8 +390,8 @@ runtime_eks() {
   [ -n "${region}" ] || die "runtime eks needs runtime.eks.region"
   local -a args=(eks update-kubeconfig --name "${NAME}" --region "${region}" --alias "${NAME}")
   [ -z "${profile}" ] || args+=(--profile "${profile}")
-  require aws
-  run aws "${args[@]}"
+  aws_preflight "${profile}"
+  aws_run "${profile}" "${args[@]}"
 }
 
 # ensure_context [FROM]: make the cluster's kubectl context be its name. Looks at what exists rather than assuming.
@@ -385,7 +424,11 @@ ensure_context() {
   local i wait="${APRON_API_WAIT:-180}"
   for ((i = 0; ; i += 5)); do
     kubectl --context "${NAME}" get --raw /readyz >/dev/null 2>&1 && break
-    [ "${i}" -lt "${wait}" ] || die "context ${NAME} is not reachable after ${wait}s"
+    if [ "${i}" -ge "${wait}" ]; then
+      # On EKS the kubeconfig runs `aws eks get-token`: an expired session surfaces here as "unreachable".
+      [ "${RUNTIME}" != eks ] || aws_preflight "$(rt awsProfile)"
+      die "context ${NAME} is not reachable after ${wait}s"
+    fi
     sleep 5
   done
   ok "context ${NAME} reachable"

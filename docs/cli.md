@@ -69,6 +69,11 @@ values and refuses a render when they differ (docs/glidepath-run-policies.md; `A
 
 `--dry-run` prints every step and command and changes nothing. `--yes` skips the confirmation prompt.
 
+On the `eks` runtime, `up` runs `aws sts get-caller-identity` (with `runtime.eks.awsProfile`) before any other AWS call. An
+expired SSO session, at that check or in a later `aws` call (`update-kubeconfig`, or the kubeconfig's token call when the
+cluster stops answering), stops with `SSO session expired: run aws sso login --sso-session <session>`, naming the
+`sso_session` the profile points at. Any other credential failure keeps its own error.
+
 ## fleet
 
 ```
