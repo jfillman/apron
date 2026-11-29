@@ -58,5 +58,7 @@ spec:
     server: https://kubernetes.default.svc
     namespace: sloth-system
   syncPolicy:
+    automated:
+      selfHeal: true
     syncOptions:
       - CreateNamespace=true

@@ -137,5 +137,7 @@ spec:
     server: https://kubernetes.default.svc
     namespace: holmesgpt
   syncPolicy:
+    automated:
+      selfHeal: true
     syncOptions:
       - CreateNamespace=true

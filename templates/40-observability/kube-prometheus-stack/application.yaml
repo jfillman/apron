@@ -191,6 +191,8 @@ spec:
     server: https://kubernetes.default.svc
     namespace: observability
   syncPolicy:
+    automated:
+      selfHeal: true
     syncOptions:
       - CreateNamespace=true
       # Same annotation-size limit hit on ArgoCD's and external-secrets' own CRDs
