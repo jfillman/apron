@@ -13,7 +13,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from apronlib import endpoint_problems  # noqa: E402
+from apronlib import ApronError, endpoint_problems, strict_safe_load  # noqa: E402
 
 try:
     from ruamel.yaml import YAML
@@ -34,7 +34,10 @@ except ImportError:
 
     def load(path):
         with open(path) as f:
-            return yaml.safe_load(f) or {}
+            try:
+                return strict_safe_load(f.read(), path) or {}
+            except ApronError as e:
+                sys.exit(str(e))
 
     def dump(doc, path):
         print(f"note: ruamel.yaml is not installed, so comments in {path} were not preserved "

@@ -132,6 +132,15 @@ OUTPUT="$(apron init prod --name pr --runtime kind --out "${WORK}/pr" --repo-url
   && git -C "${WORK}/remote/${OWNER}/gitops-pr.git" rev-parse -q --verify main >/dev/null \
   && pass "init --create-repos --push: creates only missing repos, pushes main" || fail "init --create-repos --push"
 unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+# --- init --dry-run --create-repos (AW-4: the bash 3.2 CI job runs this; an empty array under `set -u` aborted it once) ---------------
+reset drrepos
+fleet_args prod
+OUTPUT="$(apron init prod --name dr --runtime kind --out "${WORK}/dr" --repo-url "https://example.test/${OWNER}/gitops-dr.git" \
+  --scm-owner "${OWNER}" "${FLEET[@]}" --create-repos --push --dry-run 2>&1)" \
+  && has "${OUTPUT}" "+ gh repo create ${OWNER}/gitops-dr --private" && has "${OUTPUT}" "+ gh repo create ${OWNER}/gitops-dr-tenants --private --add-readme" \
+  && has "${OUTPUT}" "+ git -C ${WORK}/dr push -u origin HEAD:main" && ! grep -q "repo create" "${FAKE_LOG}" \
+  && [ -f "${WORK}/dr/cluster.yaml" ] \
+  && pass "init --dry-run --create-repos --push: prints the gh and push commands, runs none" || fail "init --dry-run --create-repos"
 OUTPUT="$(apron render --out "${WORK}/pr" 2>&1)" && has "${OUTPUT}" "no changes" && pass "render: re-render is clean" || fail "render"
 
 # --- fleet ---------------------------------------------------------------------------------------------------------

@@ -10,6 +10,8 @@ GODIG='sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
 GOREST='brokerUrl: https://b.example.dev, githubOwners: [acme], airframeUpperClusters: [eks-prod], agentXRs: {namespaces: [app-a-cicd]}'
 GOEGR='egress: {apiServerCIDRs: [203.0.113.10/32]}'
 GOHTTP='plainHttp: {glidepath: true, logs: true, clearanceApi: true}'
+GOHTTPBAD='plainHttp: {glidepath: true, logs: true, clearanceApi: true, everything: true}'  # in a variable: bash 3.2 brace-expands it inside the $(...) below
+GOHTTPNOCA='plainHttp: {glidepath: true, logs: true}'
 gocfg() { printf 'autopilot: {gateway: {implementation: go, go: {%s}}}' "$*"; }
 refuse "go without a plain-http switch for glidepath-api's in-cluster URL" "${GD}" "$(gocfg "tag: gateway-go-v0.1.0, digest: ${GODIG}, ${GOREST}, ${GOEGR}")"
 refuse "go with a mutable digest" "${GD}" "$(gocfg "tag: gateway-go-v0.1.0, digest: latest, ${GOREST}, ${GOEGR}, ${GOHTTP}")"
@@ -17,8 +19,8 @@ refuse "go with a tag that is not a Go release" "${GD}" "$(gocfg "tag: gateway-v
 refuse "go without the API server's addresses" "${GD}" "$(gocfg "tag: gateway-go-v0.1.0, digest: ${GODIG}, ${GOREST}, ${GOHTTP}")"
 refuse "go without the namespaces the loader reads" "${GD}" "$(gocfg "tag: gateway-go-v0.1.0, digest: ${GODIG}, brokerUrl: https://b.example.dev, githubOwners: [acme], airframeUpperClusters: [eks-prod], ${GOEGR}, ${GOHTTP}")"
 refuse "an airframeOwner outside githubOwners" "${GD}" "$(gocfg "tag: gateway-go-v0.1.0, digest: ${GODIG}, ${GOREST}, airframeOwner: other, ${GOEGR}, ${GOHTTP}")"
-refuse "a plain-http switch that does not exist" "${GD}" "$(gocfg "tag: gateway-go-v0.1.0, digest: ${GODIG}, ${GOREST}, ${GOEGR}, plainHttp: {glidepath: true, logs: true, clearanceApi: true, everything: true}")"
-mkdir -p "${K}/gonoca" && cp "${GD}/cluster.yaml" "${K}/gonoca/cluster.yaml" && printf '%s\n' "$(gocfg "tag: gateway-go-v0.1.0, digest: ${GODIG}, ${GOREST}, ${GOEGR}, plainHttp: {glidepath: true, logs: true}")" >>"${K}/gonoca/cluster.yaml"
+refuse "a plain-http switch that does not exist" "${GD}" "$(gocfg "tag: gateway-go-v0.1.0, digest: ${GODIG}, ${GOREST}, ${GOEGR}, ${GOHTTPBAD}")"
+mkdir -p "${K}/gonoca" && python3 tests/merge_yaml.py "${GD}/cluster.yaml" "$(gocfg "tag: gateway-go-v0.1.0, digest: ${GODIG}, ${GOREST}, ${GOEGR}, ${GOHTTPNOCA}")" >"${K}/gonoca/cluster.yaml"
 if python3 hack/check.py --cluster "${K}/gonoca/cluster.yaml" >/dev/null 2>"${TMP}/gonoca"; then bad "check accepted go without plainHttp.clearanceApi"
 elif grep -q 'plainHttp.clearanceApi must be true' "${TMP}/gonoca"; then ok "check names go.plainHttp.clearanceApi when clearance-api's URL is plain http and the switch is off"
 else bad "go without clearanceApi refused for another reason: $(head -1 "${TMP}/gonoca")"; fi

@@ -1,0 +1,72 @@
+# Install-time mistakes caught in CI (AW-4), each one a lesson of the first AWS install:
+#   multi-arch   every image Apron pins by digest lists linux/amd64 and linux/arm64 (hack/check_multiarch.py). Bug 3: two images
+#                were amd64-only and the arm64 nodes found out at pod start. It also runs nightly: a registry can change under a
+#                tag, and a pin that was multi-arch when written is not proof for the next bump.
+#   bash 3.2     the shell entry points (apron, hack/*.sh) run under the bash macOS ships, with `set -u` (apron sets it). Bug 1:
+#                `apron init --create-repos` aborted on an empty array. tests/cli/test_cli.sh runs the real `apron init`, `up`
+#                and `fleet` against fake gh/kubectl/kiac/kind/docker, including `init --dry-run --create-repos`.
+# The duplicate-key check needs no job of its own: tests/cases/61-duplicate-keys.sh runs in the `test` workflow.
+name: install-checks
+on:
+  pull_request:
+    paths:
+      - versions.yaml
+      - profiles/**
+      - runtimes/**
+      - templates/**
+      - apron
+      - hack/**
+      - tests/cli/**
+      - tests/multiarch/**
+      - .github/workflows/install-checks.yaml
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: read
+jobs:
+  multiarch:
+    name: pinned images are multi-arch
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install pyyaml
+      - name: the check's own tests (a fixture amd64-only image must fail)
+        run: python3 tests/multiarch/test_check_multiarch.py
+      - name: sign in to ghcr.io (some pinned images are private to the owner)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_ACTOR: ${{ github.actor }}
+        run: echo "${GH_TOKEN}" | docker login ghcr.io -u "${GH_ACTOR}" --password-stdin
+      - name: every pinned digest lists linux/amd64 and linux/arm64
+        run: python3 hack/check_multiarch.py
+  bash32:
+    name: bash 3.2 (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install pyyaml
+      - name: yq (tests/cli/test_cli.sh reads YAML with it)
+        run: command -v yq || brew install yq
+      - name: this really is bash 3.2
+        run: |
+          /bin/bash --version | head -1
+          test "$(/bin/bash -c 'echo "${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}"')" = "3.2"
+      - name: every shell entry point parses under bash 3.2
+        run: |
+          for f in apron hack/*.sh tests/cli/*.sh; do
+            /bin/bash -n "$f" || { echo "::error file=$f::does not parse under bash 3.2"; exit 1; }
+          done
+      - name: apron init --dry-run --create-repos, up, fleet under bash 3.2 (set -u)
+        run: /bin/bash tests/cli/test_cli.sh

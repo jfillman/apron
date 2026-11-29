@@ -81,7 +81,7 @@ rt() { val ".runtime.${RUNTIME}.$1"; }
 usage_init() { cat <<'EOF'
 apron init <dev|prod|platform> --name N --runtime existing|eks|kiac|kind --out DIR --repo-url URL --scm-owner OWNER
            [--tenants-repo URL] [--registry-owner OWNER] [--domain D] [--context CTX]
-           [--fleet-hub NAME --fleet-repo-url URL] [--tower-cluster NAME] [--set k=v]... [--create-repos] [--push]
+           [--fleet-hub NAME --fleet-repo-url URL] [--tower-cluster NAME] [--set k=v]... [--create-repos] [--push] [--dry-run]
 Writes DIR/cluster.yaml (hack/new_cluster.py), validates it (hack/check.py), renders the cluster repo into DIR
 (hack/render.py) and makes DIR a git repo whose origin is --repo-url.
   --tenants-repo     default: the cluster repo's name + "-tenants", same owner
@@ -91,6 +91,7 @@ Writes DIR/cluster.yaml (hack/new_cluster.py), validates it (hack/check.py), ren
   --tower-cluster    the cluster Tower runs on (when the profile turns Tower access on)
   --create-repos     gh repo create OWNER/NAME --private for the cluster and tenants repos, only when missing
   --push             commit the rendered tree and push it to main of the cluster repo
+  --dry-run          still write, check and render DIR, but only print the gh and git push commands (--create-repos, --push)
 EOF
 }
 cmd_init() {
@@ -108,6 +109,7 @@ cmd_init() {
       --fleet-hub) fleet_hub="$2"; shift 2 ;;  --fleet-repo-url) fleet_repo="$2"; shift 2 ;;
       --tower-cluster) tower="$2"; shift 2 ;;
       --create-repos) create=true; shift ;;    --push) push=true; shift ;;
+      --dry-run) DRY_RUN=true; shift ;;
       -h|--help) usage_init; return 0 ;;       *) die "init: unknown argument $1 (apron init --help)" ;;
     esac
   done
@@ -174,7 +176,7 @@ git_setup() {
 }
 
 create_repos() {
-  require gh
+  [ "${DRY_RUN}" = true ] || require gh
   step "GitHub repos"
   # create_repos CLUSTER_REPO TENANTS_REPO. The tenants repo gets a README commit: the control plane's
   # tenant-onboarding ApplicationSet lists its refs, and a repo with no branch at all leaves it Degraded
@@ -182,7 +184,8 @@ create_repos() {
   local r extra
   for r in "$@"; do
     extra=(); [ "${r}" = "$1" ] || extra=(--add-readme)
-    if gh repo view "${r}" >/dev/null 2>&1; then echo "  skipped ${r}: already exists (left untouched)"
+    if [ "${DRY_RUN}" = true ]; then run gh repo create "${r}" --private ${extra[@]+"${extra[@]}"}
+    elif gh repo view "${r}" >/dev/null 2>&1; then echo "  skipped ${r}: already exists (left untouched)"
     else gh repo create "${r}" --private ${extra[@]+"${extra[@]}"} >/dev/null; ok "created ${r} (private${extra:+, with a README})"; fi
   done
 }
@@ -190,6 +193,7 @@ create_repos() {
 push_repo() {
   local dir="$1" url="$2"
   step "push"
+  if [ "${DRY_RUN}" = true ]; then run git -C "${dir}" push -u origin HEAD:main; return 0; fi
   [ "$(git -C "${dir}" config --get remote.origin.url)" = "${url}" ] || die "origin of ${dir} is not ${url}; not pushing"
   git -C "${dir}" add -A
   if git -C "${dir}" diff --cached --quiet; then ok "nothing new to commit"
