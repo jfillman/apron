@@ -109,10 +109,14 @@ spec:
   variables:
     - name: ephemeral
       expression: "has(request.subResource) && request.subResource == 'ephemeralcontainers'"
-    # The signed Tower debug image (<registry>/<owner>/tower-debug, <owner>/tower's debug-image workflow). A list so a new digest
-    # can be admitted alongside the old one while the backend switches over.
+    # The signed Tower debug image (<registry>/<owner>/tower-debug, <owner>/tower's debug-image workflow). A list so a retired
+    # digest stays admitted while pods that carry it are updated. New debug containers use the first (current) digest, 86a9de81.
+    # The second, 5554edfd, is the deleted (unpullable) image, kept only because ephemeral containers cannot be removed from a
+    # pod: a pod that already has a debug container on it would fail every later update once it left this list.
     - name: images
-      expression: "['@@REGISTRY_HOST@@/@@REGISTRY_OWNER@@/tower-debug@sha256:86a9de818af7be5a4d2c5e38c333fb5ad52aa77639ecbc9e4a9e9201af497cf9']"
+      expression: >-
+        ['@@REGISTRY_HOST@@/@@REGISTRY_OWNER@@/tower-debug@sha256:86a9de818af7be5a4d2c5e38c333fb5ad52aa77639ecbc9e4a9e9201af497cf9',
+         '@@REGISTRY_HOST@@/@@REGISTRY_OWNER@@/tower-debug@sha256:5554edfd06b79c0bb295d4df063107016abc48334614c9e34440bc099b497b8c']
     # G14 (step c): the ephemeral containers this update adds (the ones already in the pod are not re-judged).
     - name: addedEphemeral
       expression: >-
