@@ -57,7 +57,8 @@ jobs:
   fresh-cluster:
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
-    timeout-minutes: 100
+    # The run's own waits: up to 10 manual syncs x 300s, then 2700s (1800s for the negative) for every app.
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:

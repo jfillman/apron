@@ -196,8 +196,8 @@ for app in $(python3 "${HERE}/apps.py" manual "${REPO}"); do
     echo "    argocd app sync ${app} failed: $(head -c 400 "${WORK}/sync-${app}.err")"
     continue
   fi
-  argocd app wait "${app}" --core --kube-context "${CTX}" --operation --timeout 600 >/dev/null 2>&1 \
-    || echo "    ${app}: its sync did not finish in 600s (the final check reports it)"
+  argocd app wait "${app}" --core --kube-context "${CTX}" --operation --timeout 300 >/dev/null 2>&1 \
+    || echo "    ${app}: its sync did not finish in 300s (the final check reports it)"
 done
 
 step "6. every Argo CD app Synced and Healthy (up to ${TIMEOUT}s)"
