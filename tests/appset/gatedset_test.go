@@ -452,6 +452,25 @@ func (w *world) eventually(what string, cond func() (bool, string)) {
 	w.t.Fatalf("%s: not reached in 30s: %s", what, last)
 }
 
+// eventuallyRefreshing is eventually, but re-applies the sets' refresh annotation about every 5 s while it waits: a refresh
+// that lands during a reconcile already in flight can be consumed without a second generation (I-93).
+func (w *world) eventuallyRefreshing(what string, cond func() (bool, string)) {
+	w.t.Helper()
+	var last string
+	for i := 0; i < 150; i++ {
+		ok, why := cond()
+		if ok {
+			return
+		}
+		last = why
+		if i%25 == 24 {
+			w.refresh()
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	w.t.Fatalf("%s: not reached in 30s: %s", what, last)
+}
+
 // steady checks cond holds for the whole of d (several reconciles), to show the controller does NOT do something.
 func (w *world) steady(what string, d time.Duration, cond func() (bool, string)) {
 	w.t.Helper()
@@ -1062,19 +1081,18 @@ func withPausedRegex(t *testing.T, as *argov1alpha1.ApplicationSet, from, to str
 // {shop: [dev, prod, qa], pay: [prod]}.
 func TestMigrationWindow(t *testing.T) {
 	w := startWith(t, "APRON_WINDOW_RENDER", false)
-	// shop-qa: tenant-onboarding's configMapGenerator branch (not protected, so not on the plugin). It is in the repo before
-	// the sets are applied, so the first generation sees it. Adding it after seed() and relying on one refresh annotation
-	// raced the controller's first reconcile: a refresh that lands while that reconcile is running can be consumed by it
-	// (the annotation is cleared) without a second generation, and nothing else re-reads the repo (I-93: "shop-qa is gone").
-	w.repo.set("tenants/shop/qa/identity.yaml", identity("shop", "qa", "configMapGenerator: true\n"))
 	seed(w)
+	// shop-qa: tenant-onboarding's configMapGenerator branch (not protected, so not on the plugin). Added after the sets
+	// exist on purpose (a tenant env picked up later). A single refresh can be consumed by the reconcile already running
+	// for the apply (annotation cleared, no second generation), so the waits below re-apply the refresh while they poll.
+	w.repo.set("tenants/shop/qa/identity.yaml", identity("shop", "qa", "configMapGenerator: true\n"))
 	w.refresh()
 	want := map[string]string{"shop-dev": tenantSet, "shop-qa": tenantSet, "pay-dev": tenantSet, "shop-prod": gatedSet, "pay-prod": tenantSet}
 
 	t.Run("the window moves only its apps: a held app with clearanceGate stays in tenant-onboarding, on the plugin", func(t *testing.T) {
 		w.t = t
 		for name, set := range want {
-			w.eventually(name+" owned by "+set, live(w, name, set, ""))
+			w.eventuallyRefreshing(name+" owned by "+set, live(w, name, set, ""))
 		}
 		w.steady("no set reports an error", 3*time.Second, func() (bool, string) {
 			for _, s := range []string{tenantSet, gatedSet} {
@@ -1107,7 +1125,7 @@ func TestMigrationWindow(t *testing.T) {
 	t.Run("a paused environment has no automated sync in every templatePatch branch; the others keep it", func(t *testing.T) {
 		w.t = t
 		for _, name := range []string{"pay-prod", "shop-prod", "shop-dev", "shop-qa"} { // plugin, gated {}, tenant {}, configMapGenerator
-			w.eventually(name+" paused", w.paused(name))
+			w.eventuallyRefreshing(name+" paused", w.paused(name))
 		}
 		if q := w.app("shop-qa"); len(q.Spec.Sources) != 3 || !strings.HasSuffix(q.Spec.Sources[2].Path, "/qa/configmap") {
 			t.Fatalf("shop-qa: the pause dropped the configMapGenerator source: %+v", q.Spec.Sources)
