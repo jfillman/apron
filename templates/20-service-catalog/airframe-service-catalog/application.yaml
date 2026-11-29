@@ -609,6 +609,8 @@ spec:
     # refuses namespace/__name__ matchers. Nothing else changed.
     # 2026-11-23: v0.3.176 -> v0.3.177. airframe#151: the ApplicationEnvironment XRD gains spec.clearanceGate (W-43): the
     # composition writes clearanceGate: true into the tenant's identity.yaml. Nothing else changed.
+    # 2026-11-29: v0.3.177 -> v0.3.179. airframe#153 (I-90): the postgresql composition sets CNPG max_connections by size
+    # (small 100, medium 200, large 400); v0.3.178 changed only the cluster-registry chart. Nothing else changed.
     targetRevision: @@AIRFRAME_CATALOG_VERSION@@
     path: .
     directory:
