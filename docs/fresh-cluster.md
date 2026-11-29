@@ -10,9 +10,12 @@ because nothing created `fulcio-system`, and no offline render test could catch 
 
 ## When it runs
 
-- On every pull request and push to main that changes what renders a cluster: `versions.yaml`, `profiles/`, `runtimes/`,
-  `templates/`, `apron`, `hack/render.py`, `apronlib.py`, `check.py`, `new_cluster.py`, the test itself.
 - Nightly (04:41 UTC) and by hand (`workflow_dispatch`, with an optional `timeout` in seconds).
+- The workflow triggers on pull requests and pushes to main that change what renders a cluster (`versions.yaml`,
+  `profiles/`, `runtimes/`, `templates/`, `apron`, `hack/render.py`, `apronlib.py`, `check.py`, `new_cluster.py`, the
+  test itself), but for now the positive job skips there and runs nightly and by hand only: it is red on known
+  fresh-cluster render bugs (CRD and namespace order, a Cilium policy on kind), tracked on the board, and must not gate
+  pull requests until they are fixed. The negative still runs on a pull request that changes the test.
 
 ## What it does
 

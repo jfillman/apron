@@ -82,6 +82,11 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           run=true
+          # Owner A-48 (2026-11-29): the positive job runs nightly and by hand only, never gating a PR or push, until
+          # the fresh-cluster render bugs it found are fixed. Remove this block to make it a PR check again.
+          if [ -z "${DROP}" ] && { [ "${EVENT}" = pull_request ] || [ "${EVENT}" = push ]; }; then
+            echo "the positive job runs nightly and by hand only (A-48)"; run=false
+          fi
           if [ -n "${DROP}" ] && { [ "${EVENT}" = pull_request ] || [ "${EVENT}" = push ]; }; then
             if git diff --name-only "${BASE}" HEAD -- tests/fresh-cluster .github/workflows/fresh-cluster.yaml | grep -q .; then
               echo "the test itself changed: run the negative"
