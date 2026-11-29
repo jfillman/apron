@@ -1,0 +1,206 @@
+#!/usr/bin/env bash
+# tests/fresh-cluster/run.sh - the fresh-cluster sync test (AW-5). GitHub Actions only (.github/workflows/fresh-cluster.yaml):
+# it creates a kind cluster and installs the whole dev profile, which is far too heavy for a laptop.
+#
+# What it proves: an empty cluster, given the dev profile's render and the steps docs/after-up.md gives a person, ends with
+# every Argo CD Application Synced and Healthy. It is the test bug 2 of the AWS install needed (glidepath-control-plane
+# never synced: its PreSync hooks were in fulcio-system, which nothing created): namespace-order and CRD-order mistakes
+# only show on a cluster that has never seen the render. Then, through the Gateway's clearance.<domain> route, a test
+# client registers a clearance, reads it back and reads its grant the way a remote gate's CMP and PreSync wait Job do
+# (POST /v1/clearances, GET /v1/clearances/{id}, GET /v1/clearances/{id}/wait), the routes apron#311 added.
+#
+#   tests/fresh-cluster/run.sh                       the whole test
+#   FRESH_DROP=50-glidepath/sigstore-namespace tests/fresh-cluster/run.sh
+#                                                    the negative: remove that rendered directory before the cluster
+#                                                    sees it; the test must fail, naming the app it breaks
+#
+# Steps, as a person would take them (docs/cli.md, docs/after-up.md):
+#   1. render: apron's new_cluster.py and render.py, the dev profile on the kind runtime, as cluster FRESH_NAME
+#      (default fresh-dev). The cluster repo and its tenants repo are served from this runner over git's smart HTTP on
+#      TLS (git_http.py) at the kind network's gateway address, so Argo CD in the cluster reads them as it reads GitHub.
+#      clearance.feedReaders names a remote gate agent, so the gate host routes the remote gate's calls (step 7).
+#   2. apron up: creates the kind cluster, installs Calico and Argo CD, and stops at the hand-planted Secrets.
+#   3. the hand-planted Secrets, with throwaway values made here (openssl rand) that never leave the runner, and a
+#      Repository Secret per served repo (insecure: the certificate is self-signed, made in step 1).
+#   4. apron up again: applies the root app-of-apps. apron fleet add writes the cluster's own record (cluster-registry).
+#   5. the manual syncs, in docs/after-up.md's order (apps.py manual), one `argocd app sync --core` each.
+#   6. apps.py wait: every app Synced and Healthy within FRESH_TIMEOUT seconds, else the first failing app and its last
+#      sync message.
+#   7. gate-routes.sh: the remote gate's calls on clearance.<domain>.
+#   8. the AgentRun reaper: a run started before its CRD existed (step 5a, between the root and the manual syncs)
+#      succeeded, and no reaper Job failed.
+#
+# Needs: docker, kind, kubectl, argocd, yq, jq, git, curl, openssl, python3 with PyYAML. Writes under FRESH_WORK
+# (default ${RUNNER_TEMP:-/tmp}/fresh-cluster). Exit status: 0 only when every app passed and every route call succeeded.
+set -euo pipefail
+
+APRON="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+HERE="${APRON}/tests/fresh-cluster"
+NAME="${FRESH_NAME:-fresh-dev}"
+OWNER="${FRESH_SCM_OWNER:-jfillman}"   # whose public repos and charts (airframe, glidepath, clearance) the render reads
+WORK="${FRESH_WORK:-${RUNNER_TEMP:-/tmp}/fresh-cluster}"
+TIMEOUT="${FRESH_TIMEOUT:-2700}"
+DROP="${FRESH_DROP:-}"
+PORT="${FRESH_GIT_PORT:-8443}"
+REPO="${WORK}/repo"
+SERVE="${WORK}/serve"
+CTX="${NAME}"
+
+step() { echo; echo "== $*"; }
+die() { echo "fresh-cluster: $*" >&2; exit 1; }
+kc() { kubectl --context "${CTX}" "$@"; }
+
+step "1. render ${NAME} (dev profile, kind runtime)"
+mkdir -p "${REPO}" "${SERVE}/fresh-cluster"
+# kind joins the docker network named kind when it exists; making it first gives the gateway address the render needs.
+docker network inspect kind >/dev/null 2>&1 || docker network create kind >/dev/null
+GW="$(docker network inspect kind | jq -r '[.[0].IPAM.Config[] | .Gateway // empty | select(test("^[0-9.]+$"))][0] // empty')"
+[ -n "${GW}" ] || die "the kind docker network has no IPv4 gateway"
+REPO_URL="https://${GW}:${PORT}/fresh-cluster/gitops-${NAME}"   # apron check wants https://<host>/<owner>/<repo>
+TENANTS_URL="https://${GW}:${PORT}/fresh-cluster/gitops-${NAME}-tenants"
+python3 "${APRON}/hack/new_cluster.py" --profile dev --name "${NAME}" --runtime kind \
+  --repo-url "${REPO_URL}" --tenants-repo "${TENANTS_URL}" --scm-owner "${OWNER}" --tower-cluster "${NAME}" \
+  --set "clearance.feedReaders=[{principal: fresh-remote/clearance-system/clearance-argocd-agent, cluster: fresh-remote}]" \
+  >"${REPO}/cluster.yaml"
+python3 "${APRON}/hack/render.py" --cluster "${REPO}/cluster.yaml" | head -n 1
+if [ -n "${DROP}" ]; then
+  [ -d "${REPO}/${DROP}" ] || die "FRESH_DROP=${DROP}: no such rendered directory"
+  rm -r "${REPO:?}/${DROP}"
+  echo "negative run: removed ${DROP} from the render"
+fi
+
+BARE="${SERVE}/fresh-cluster/gitops-${NAME}"
+publish() { # commit the cluster repo and update the served bare repo
+  git -C "${REPO}" add -A
+  git -C "${REPO}" -c user.name=fresh-cluster -c user.email=fresh-cluster@invalid commit -q -m "$1" || true
+  if [ -d "${BARE}" ]; then git -C "${REPO}" push -q "${BARE}" main; else git clone -q --bare "${REPO}" "${BARE}"; fi
+}
+git -C "${REPO}" init -q -b main
+publish "render ${NAME}"
+T="${WORK}/tenants"
+mkdir -p "${T}"
+git -C "${T}" init -q -b main
+echo "# ${NAME} tenants (fresh-cluster test)" >"${T}/README.md"
+git -C "${T}" add README.md
+git -C "${T}" -c user.name=fresh-cluster -c user.email=fresh-cluster@invalid commit -q -m tenants || true
+[ -d "${BARE}-tenants" ] || git clone -q --bare "${T}" "${BARE}-tenants"
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=fresh-cluster-git" -addext "subjectAltName=IP:${GW}" \
+  -keyout "${WORK}/git.key" -out "${WORK}/git.crt" 2>/dev/null
+python3 "${HERE}/git_http.py" --root "${SERVE}" --port "${PORT}" --cert "${WORK}/git.crt" --key "${WORK}/git.key" \
+  >"${WORK}/git-http.log" 2>&1 &
+echo "$!" >"${WORK}/git-http.pid"
+for _ in 1 2 3 4 5 6 7 8 9 10; do GIT_SSL_NO_VERIFY=1 git ls-remote "${REPO_URL}" >/dev/null 2>&1 && break; sleep 1; done
+GIT_SSL_NO_VERIFY=1 git ls-remote "${REPO_URL}" | head -n 1
+
+step "2. apron up (cluster, Calico, Argo CD; stops at the hand-planted Secrets)"
+"${APRON}/apron" up --out "${REPO}" --yes
+
+step "3. hand-planted Secrets (throwaway values, made here)"
+VALUES="$(python3 "${APRON}/hack/render.py" --cluster "${REPO}/cluster.yaml" --print-values)"
+DOMAIN="$(jq -r .domain <<<"${VALUES}")"
+plant() { # plant NAMESPACE NAME [--from-literal=k=v]...: create once, never print the values
+  local ns="$1" n="$2"; shift 2
+  kc get namespace "${ns}" >/dev/null 2>&1 || kc create namespace "${ns}" >/dev/null
+  if kc -n "${ns}" get secret "${n}" >/dev/null 2>&1; then echo "  exists ${ns}/${n}"; return; fi
+  kc -n "${ns}" create secret generic "${n}" "$@" >/dev/null
+  echo "  planted ${ns}/${n}"
+}
+while IFS=$'\t' read -r ns n; do
+  case "${n}" in
+    argocd-repo-creds-*)
+      # Every repo this render reads is public or served here, so the credential matches no URL Argo CD fetches.
+      plant "${ns}" "${n}" --from-literal=type=git --from-literal=url=https://fresh-cluster.invalid/ \
+        --from-literal=username=fresh-cluster --from-literal="password=$(openssl rand -hex 16)"
+      kc -n "${ns}" label secret "${n}" argocd.argoproj.io/secret-type=repo-creds --overwrite >/dev/null ;;
+    infisical-secrets)
+      plant "${ns}" "${n}" --from-literal="ENCRYPTION_KEY=$(openssl rand -hex 16)" \
+        --from-literal="AUTH_SECRET=$(openssl rand -base64 32)" --from-literal="SITE_URL=http://infisical.${DOMAIN}" ;;
+    infisical-bootstrap-credentials)
+      plant "${ns}" "${n}" --from-literal=INFISICAL_ADMIN_EMAIL=fresh-cluster@example.com \
+        --from-literal="INFISICAL_ADMIN_PASSWORD=$(openssl rand -base64 24)" --from-literal=INFISICAL_ADMIN_ORGANIZATION=hangar ;;
+    *) die "no throwaway value for bootstrap Secret ${ns}/${n}: add it to tests/fresh-cluster/run.sh" ;;
+  esac
+done < <(jq -r '.bootstrapSecrets[] | [.namespace, .name] | @tsv' <<<"${VALUES}")
+repo_secrets() { # the served repos, for one Argo CD instance's namespace
+  local ns="$1"
+  kc -n "${ns}" apply -f - >/dev/null <<EOF
+apiVersion: v1
+kind: Secret
+metadata:
+  name: fresh-cluster-repo
+  labels: {argocd.argoproj.io/secret-type: repository}
+stringData: {type: git, url: "${REPO_URL}", insecure: "true"}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: fresh-cluster-tenants-repo
+  labels: {argocd.argoproj.io/secret-type: repository}
+stringData: {type: git, url: "${TENANTS_URL}", insecure: "true"}
+EOF
+  echo "  served repos: Repository Secrets in ${ns}"
+}
+repo_secrets argocd
+
+step "4. apron up again (the root app-of-apps) and the cluster's own fleet record"
+"${APRON}/apron" up --out "${REPO}" --yes
+"${APRON}/apron" fleet add --from "${REPO}" --fleet "${REPO}/clusters.yaml"
+publish "fleet record ${NAME}"
+
+step "5a. the AgentRun reaper before its CRD exists"
+# The reaper's CronJob syncs with the root, the AgentRun CRD only once Crossplane (a manual sync, next) runs the catalog's
+# XRD. A run started now must succeed and reap nothing (templates/55-autopilot/agentrun-reaper/reaper.yaml).
+REAPER_EARLY=false
+for _ in $(seq 1 30); do kc -n autopilot-system get cronjob agentrun-reaper >/dev/null 2>&1 && break; sleep 10; done
+if kc get --raw /apis/catalog.hangar.io/v1alpha1 2>/dev/null | grep -q '"name":"agentruns"'; then
+  echo "  agentruns is already served: no early run"
+elif kc -n autopilot-system create job reaper-before-crds --from=cronjob/agentrun-reaper >/dev/null; then
+  REAPER_EARLY=true
+  echo "  started autopilot-system/reaper-before-crds (agentruns not served yet)"
+else
+  echo "  could not start a reaper run (no CronJob agentrun-reaper)"
+fi
+
+step "5. manual syncs, in docs/after-up.md's order"
+kubectl config set-context "${CTX}" --namespace argocd >/dev/null
+for _ in $(seq 1 60); do kc get namespace argocd-apps >/dev/null 2>&1 && break; sleep 10; done
+if kc get namespace argocd-apps >/dev/null 2>&1; then repo_secrets argocd-apps; else echo "  no argocd-apps namespace after 10 minutes"; fi
+for app in $(python3 "${HERE}/apps.py" manual "${REPO}"); do
+  for _ in $(seq 1 60); do kc -n argocd get application "${app}" >/dev/null 2>&1 && break; sleep 10; done
+  echo "  sync ${app}"
+  if ! argocd app sync "${app}" --core --kube-context "${CTX}" --async >/dev/null 2>"${WORK}/sync-${app}.err"; then
+    echo "    argocd app sync ${app} failed: $(head -c 400 "${WORK}/sync-${app}.err")"
+    continue
+  fi
+  argocd app wait "${app}" --core --kube-context "${CTX}" --operation --timeout 600 >/dev/null 2>&1 \
+    || echo "    ${app}: its sync did not finish in 600s (the final check reports it)"
+done
+
+step "6. every Argo CD app Synced and Healthy (up to ${TIMEOUT}s)"
+rc=0
+python3 "${HERE}/apps.py" wait --render "${REPO}" --context "${CTX}" --timeout "${TIMEOUT}" || rc=1
+
+step "7. the remote gate's routes on clearance.${DOMAIN}"
+bash "${HERE}/gate-routes.sh" "${CTX}" "${DOMAIN}" || rc=1
+
+step "8. the reaper left no failed Job"
+if [ "${REAPER_EARLY}" = true ]; then
+  if kc -n autopilot-system wait --for=condition=complete job/reaper-before-crds --timeout=300s >/dev/null 2>&1; then
+    echo "  ok   the run before the CRD succeeded: $(kc -n autopilot-system logs job/reaper-before-crds 2>/dev/null | tail -n 1)"
+  else
+    echo "  FAIL the run before the CRD did not complete: $(kc -n autopilot-system logs job/reaper-before-crds 2>/dev/null | tail -n 3)"
+    rc=1
+  fi
+else
+  echo "  FAIL no reaper run was started before the CRD existed (step 5a)"
+  rc=1
+fi
+failed="$(kc -n autopilot-system get jobs -o json | jq -r '.items[] | select(.metadata.name | test("^(agentrun-reaper|reaper-before-crds)"))
+  | select(any(.status.conditions[]?; .type == "Failed" and .status == "True")) | .metadata.name' || echo "(could not list Jobs)")"
+if [ -z "${failed}" ]; then
+  echo "  ok   no failed reaper Job ($(kc -n autopilot-system get jobs -o name | grep -c reaper || true) reaper Jobs in history)"
+else
+  echo "  FAIL failed reaper Jobs: ${failed}"
+  rc=1
+fi
+exit "${rc}"

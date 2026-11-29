@@ -7,6 +7,12 @@
 #
 # Its one permission: list and delete AgentRuns in autopilot-runs. It can end only what Clearance's Role can, and it
 # judges a run due from immutable fields alone. MAX_TTL_MINUTES matches the AgentRun Composition's max_ttl_minutes.
+#
+# Start condition (AW-5): the AgentRun CRD comes from the service catalog's XRD (20-service-catalog), which a fresh cluster
+# installs minutes after this CronJob. Until the API server serves agentruns (API discovery, which every authenticated
+# client may read), a run ends at once, successfully, and says why: no AgentRun can exist yet, so there is nothing
+# to reap. Before this, each run 404'd and the failed Jobs stayed in history looking like a live fault. That is also why
+# failedJobsHistoryLimit is 1: one failed Job is enough to see a real fault, and an old one does not linger beside it.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -51,7 +57,8 @@ data:
     (a freeze hold never outlasts expiresAt), so a reaped run has no live pod. Deleting the XR cascades to its Objects
     through their owner references, including Objects Crossplane no longer lists in resourceRefs.
 
-    Standard library only; talks to the API server with the pod's projected token. Exits 1 if any call failed.
+    Standard library only; talks to the API server with the pod's projected token. Exits 1 if any call failed. Exits 0
+    without listing when the API server does not serve agentruns yet (a fresh cluster, before the AgentRun XRD's CRD).
     """
 
     import json
@@ -67,7 +74,8 @@ data:
     NS = os.environ.get("RUNS_NAMESPACE", "autopilot-runs")
     RETENTION = timedelta(minutes=int(os.environ.get("RETENTION_MINUTES", "60")))
     MAX_TTL = timedelta(minutes=int(os.environ.get("MAX_TTL_MINUTES", "240")))
-    PATH = f"/apis/catalog.hangar.io/v1alpha1/namespaces/{NS}/agentruns"
+    GROUP_VERSION = "/apis/catalog.hangar.io/v1alpha1"
+    PATH = f"{GROUP_VERSION}/namespaces/{NS}/agentruns"
 
 
     def ts(s):
@@ -97,7 +105,22 @@ data:
             return json.load(r)
 
 
+    def served():
+        """Whether the API server serves agentruns: the group version's discovery lists it. A 404 means the group version
+        is not served at all (no catalog.hangar.io CRD yet); any other error is raised, so it fails the run."""
+        try:
+            resources = call("GET", GROUP_VERSION).get("resources") or []
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return False
+            raise
+        return any(r.get("name") == "agentruns" for r in resources)
+
+
     def main():
+        if not served():
+            print(f"agentruns not served yet ({GROUP_VERSION}): the AgentRun CRD is not installed, so there is nothing to reap")
+            return 0
         now = datetime.now(timezone.utc)
         runs = call("GET", PATH)["items"]
         failed = 0
@@ -133,7 +156,7 @@ spec:
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 300
   successfulJobsHistoryLimit: 1
-  failedJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 1
   jobTemplate:
     spec:
       backoffLimit: 2
