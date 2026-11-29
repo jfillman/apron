@@ -113,7 +113,7 @@ spec:
         (has(object.metadata.labels) && 'hangar.io/breakglass-copy' in object.metadata.labels)
   variables:
     - name: debugImage
-      expression: "'@@REGISTRY_HOST@@/@@REGISTRY_OWNER@@/tower-debug@sha256:5554edfd06b79c0bb295d4df063107016abc48334614c9e34440bc099b497b8c'"
+      expression: "'@@REGISTRY_HOST@@/@@REGISTRY_OWNER@@/tower-debug@sha256:86a9de818af7be5a4d2c5e38c333fb5ad52aa77639ecbc9e4a9e9201af497cf9'"
     - name: isEphemeral
       expression: has(request.subResource) && request.subResource == 'ephemeralcontainers'
     - name: isCopyPod
@@ -166,7 +166,7 @@ spec:
           (!has(c.volumeMounts) || c.volumeMounts.all(m, has(m.readOnly) && m.readOnly == true))
         )
       message: >-
-        A debug container runs the Tower debug image (@@REGISTRY_HOST@@/@@REGISTRY_OWNER@@/tower-debug@sha256:5554edfd06b79c0bb295d4df063107016abc48334614c9e34440bc099b497b8c),
+        A debug container runs the Tower debug image (@@REGISTRY_HOST@@/@@REGISTRY_OWNER@@/tower-debug@sha256:86a9de818af7be5a4d2c5e38c333fb5ad52aa77639ecbc9e4a9e9201af497cf9),
         non-root with a non-zero group, no privilege escalation, all capabilities dropped, a read-only root, and only
         read-only volume mounts.
     - expression: >-
