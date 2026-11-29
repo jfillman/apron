@@ -8,6 +8,8 @@ kind: Application
 metadata:
   name: argo-rollouts
   namespace: argocd
+  annotations:
+    hangar.io/sync-manual-reason: "Operator install. A version bump restarts the Rollouts controller and its CRDs, and every in-flight canary pauses its analysis; sync it when no release is mid-rollout."
   labels:
     hangar.io/component: cluster-config
     hangar.io/subcomponent: crds-operators

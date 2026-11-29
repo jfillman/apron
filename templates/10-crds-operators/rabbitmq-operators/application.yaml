@@ -9,6 +9,8 @@ kind: Application
 metadata:
   name: rabbitmq-operators
   namespace: argocd
+  annotations:
+    hangar.io/sync-manual-reason: "Operator install. An operator upgrade can roll every RabbitMQ cluster it manages, so a person picks the moment."
   labels:
     hangar.io/component: cluster-config
     hangar.io/subcomponent: crds-operators

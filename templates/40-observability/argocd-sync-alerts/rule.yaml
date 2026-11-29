@@ -1,0 +1,39 @@
+# A manual Application (no syncPolicy.automated) that has been OutOfSync with its target for more than an hour. A merge to a
+# gitops repo changes what Argo CD compares against; an automated app then syncs, a manual one waits for a person and, before
+# this rule, stayed OutOfSync with nothing saying so (kube-prometheus-stack on eks-man, 2026-11-28).
+#
+# Routing is the one every Hangar rule here uses: a PrometheusRule labelled `release: kube-prometheus-stack` (the stack's
+# ruleSelector) in the observability namespace, severity `warning`, so it reaches the stack's Alertmanager and whatever
+# receiver the owner configured there (apron renders no receiver config; see docs/sync-policies.md).
+#
+# argocd_app_info carries no revision, so the alert names the app and the repo and the description gives the command that
+# shows the commit it is behind on (`argocd app get <app>`, or the Application's status.sync.revision).
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: argocd-manual-sync
+  namespace: observability
+  labels: {release: kube-prometheus-stack, hangar.io/component: cluster-config, hangar.io/subcomponent: observability}
+spec:
+  groups:
+    - name: argocd-manual-sync
+      rules:
+        - alert: ArgoCDManualAppOutOfSync
+          expr: max by (name, project, repo, dest_namespace) (argocd_app_info{autosync_enabled="false", sync_status="OutOfSync"}) == 1
+          for: 1h
+          labels: {severity: warning}
+          annotations:
+            summary: "Argo CD app {{ $labels.name }} (manual sync) has been OutOfSync for more than an hour"
+            description: >-
+              {{ $labels.name }} (project {{ $labels.project }}, source {{ $labels.repo }}, namespace {{ $labels.dest_namespace }})
+              has no automated sync and differs from its target. Run `argocd app diff {{ $labels.name }}` (or read
+              status.sync.revision on the Application) to see the commit it is behind on, then sync it or hand it over. Why it
+              is manual: the hangar.io/sync-manual-reason annotation, and docs/sync-policies.md in apron.
+        # The rule above is silent if Argo CD's metrics stop arriving; say so instead.
+        - alert: ArgoCDAppMetricsMissing
+          expr: absent(argocd_app_info)
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: "No argocd_app_info series: the manual-sync alert cannot fire"
+            description: "Prometheus has not scraped Argo CD's application controller (Service argocd-metrics, port 8082, ServiceMonitor argocd-application-controller) for 15 minutes."

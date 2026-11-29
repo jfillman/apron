@@ -3,6 +3,8 @@ kind: Application
 metadata:
   name: cert-manager
   namespace: argocd
+  annotations:
+    hangar.io/sync-manual-reason: "Operator install every certificate depends on. A bump restarts the webhook and controllers; a bad bump stops issuance cluster-wide, so a person syncs it and watches."
   labels:
     hangar.io/component: cluster-config
     hangar.io/subcomponent: crds-operators

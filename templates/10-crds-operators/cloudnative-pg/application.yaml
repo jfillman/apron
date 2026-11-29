@@ -28,6 +28,8 @@ kind: Application
 metadata:
   name: cloudnative-pg
   namespace: argocd
+  annotations:
+    hangar.io/sync-manual-reason: "Operator install. An operator upgrade rolls the instance manager inside every PostgreSQL cluster pod it runs (a restart of each database), so a person picks the moment."
   labels:
     hangar.io/component: cluster-config
     hangar.io/subcomponent: crds-operators

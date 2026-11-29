@@ -1,0 +1,61 @@
+# Sync policies: no app left silently OutOfSync
+
+Every Argo CD Application Apron renders either syncs automatically or says, in its own template, why a person syncs it. A manual
+Application that falls behind its target raises an alert, so it is never left OutOfSync unseen (the case that prompted this:
+`kube-prometheus-stack` on eks-man stayed OutOfSync after a gitops merge, 2026-11-28).
+
+## The rule
+
+- **Automated** (`syncPolicy.automated`, with `selfHeal`): configuration, secrets, policy, routes, the observability stack, and
+  anything whose bump is a plain rollout. A gitops merge deploys it.
+- **Manual**: only where syncing changes more than the app: operators whose upgrade restarts controllers, webhooks or databases,
+  one-time installs, and the cluster registry. A manual Application carries the annotation `hangar.io/sync-manual-reason`, which
+  says what syncing it changes.
+- The inventory is `tests/fixtures/sync-inventory.yaml`: every rendered Application by name, as automated or manual.
+  `tests/cases/61-sync-policy.sh` renders the lab and EKS clusters and fails when an app the inventory marks automated renders
+  manual, when a manual app has no reason, or when an Application is not in the inventory (a new app is classified when it is added).
+
+## The manual apps
+
+| Application | Why it is manual: what syncing it changes |
+| --- | --- |
+| `airframe-service-catalog` | Manual off the control-plane cluster: a pin bump replaces XRDs and Compositions that live XRs already use, so it is synced on the control plane first (automated there) and then by a person here. |
+| `argo-rollouts` | Operator install. A version bump restarts the Rollouts controller and its CRDs, and every in-flight canary pauses its analysis; sync it when no release is mid-rollout. |
+| `cert-manager` | Operator install every certificate depends on. A bump restarts the webhook and controllers; a bad bump stops issuance cluster-wide, so a person syncs it and watches. |
+| `cloudnative-pg` | Operator install. An operator upgrade rolls the instance manager inside every PostgreSQL cluster pod it runs (a restart of each database), so a person picks the moment. |
+| `cluster-registry` | A registry change is attested by a person: syncing it rewrites the cluster-gate ConfigMaps every Composition reads, so a wrong record changes where releases may go. |
+| `crossplane` | Control-plane install. A bump restarts Crossplane and its package manager, and the chart's generated webhook certificates are ignored on purpose (see ignoreDifferences); a person syncs and watches the providers. |
+| `external-secrets` | Operator install every ExternalSecret depends on. A bump restarts the controller and webhook; a bad bump stops every secret refresh, so a person syncs it and watches. |
+| `infisical` | One-time install with a hand-made bootstrap Secret and a bootstrap Job that must run once; syncing it again re-runs the Job (see the notes above). |
+| `minio` | Stateful object store: the bucket for Thanos blocks and the break-glass evidence buckets. A chart change can restart it and its volume attaches to one zone, so a person syncs it. |
+| `mongodb-kubernetes` | Operator install. An operator upgrade can roll every MongoDB deployment it manages, so a person picks the moment. |
+| `rabbitmq-operators` | Operator install. An operator upgrade can roll every RabbitMQ cluster it manages, so a person picks the moment. |
+
+Made automated by AW-11 (they were manual): `argocd-platform-repo-creds`, `minio-secrets`, `holmesgpt-creds`, `holmesgpt`,
+`kube-prometheus-stack`, `loki`, `tempo`, `thanos`, `otel-collector` and `sloth`. `airframe-service-catalog` was already automated on
+the control-plane cluster (`isControlPlane`) and stays manual elsewhere. To move an app from one list to the other, change its
+template, its line in the inventory and this table together.
+
+## The alert
+
+`40-observability/argocd-sync-alerts/` renders, on every cluster with `components.observability`, a ServiceMonitor for Argo CD's
+application controller (`argocd-metrics`, port 8082) and a PrometheusRule `argocd-manual-sync`:
+
+- `ArgoCDManualAppOutOfSync` (severity `warning`): `argocd_app_info{autosync_enabled="false", sync_status="OutOfSync"}` for more than
+  one hour. It names the app, its project, source repo and namespace. `argocd_app_info` has no revision label, so the description
+  gives the command that shows the commit the app is behind on (`argocd app diff <app>`; the Application's `status.sync.revision`).
+- `ArgoCDAppMetricsMissing`: no `argocd_app_info` for 15 minutes, because the first rule is silent without the metric.
+
+Routing is what every Hangar PrometheusRule uses: the label `release: kube-prometheus-stack` (the stack's rule selector) in
+`observability`, severity `warning`. The rule reaches the stack's Alertmanager; Apron renders no Alertmanager receiver or route
+config, so delivery to the owner's channel is the Alertmanager configuration of each cluster (outside this repo).
+
+## After a gitops merge
+
+This is the step added to the rollout chain (hangar spec, "The release chain", after the Argo sync watch):
+
+> After a gitops merge, list the apps it made OutOfSync and sync or hand over each one:
+> `kubectl --context <cluster> get applications.argoproj.io -n argocd -o jsonpath='{range .items[?(@.status.sync.status=="OutOfSync")]}{.metadata.name}{"\t"}{.spec.syncPolicy.automated}{"\n"}{end}'`.
+> An empty second column is a manual app: sync it (or hand it to the owner with the reason from its
+> `hangar.io/sync-manual-reason` annotation). An automated app that stays OutOfSync is a different problem: read its conditions.
+> If nobody does this within the hour, `ArgoCDManualAppOutOfSync` fires.
