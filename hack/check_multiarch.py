@@ -44,7 +44,6 @@ SKIP_FILES = (".md",)
 # with the repo. Each is listed (repository name, last path part) with what to do; the check says SKIP for it, never ok, and
 # --strict (or MULTIARCH_STRICT=1) turns the skip back into a failure. Remove an entry once the package is readable.
 UNREADABLE_OK = {  # keyed by the full repository ({host} and {owner} are the registry's): another owner's image of that name is not exempt
-    "{host}/{owner}/tower-debug": "private package: grant this repo read on it (Package settings > Manage Actions access), or make it public",
 }
 
 
