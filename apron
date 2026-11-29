@@ -350,35 +350,45 @@ runtime_existing() {
 # pointer to it (the kube contexts use several profiles on one sso-session).
 AWS_EXPIRED_RE='(token has expired|sso session.*(expired|invalid)|session.*has expired|expiredtoken|error loading sso token|token for .* does not exist|unable to refresh|refresh.*(token|credentials).*fail|please reauthenticate|aws sso login)'
 aws_is_expired() { grep -Eiq "${AWS_EXPIRED_RE}" <<<"$1"; }
+# aws_cfg PROFILE KEY: one key of the profile's AWS config ("" PROFILE = the profile the CLI would pick: AWS_PROFILE or default).
+aws_cfg() {
+  if [ -n "$1" ]; then aws configure get "$2" --profile "$1" 2>/dev/null || true
+  else aws configure get "$2" 2>/dev/null || true; fi
+}
+# aws_is_sso PROFILE: the profile logs in through SSO (an sso_session, or the legacy sso_start_url). Only then is an
+# expired-token error an SSO expiry: ExpiredToken on static or temporary credentials keeps its own message.
+aws_is_sso() { [ -n "$(aws_cfg "$1" sso_session)" ] || [ -n "$(aws_cfg "$1" sso_start_url)" ]; }
 # aws_expired_die PROFILE: print the re-login command for the profile's sso-session and stop.
 aws_expired_die() {
-  local profile="$1" session=""
-  if [ -n "${profile}" ]; then session="$(aws configure get sso_session --profile "${profile}" 2>/dev/null || true)"
-  else session="$(aws configure get sso_session 2>/dev/null || true)"; fi
+  local profile="$1" session; session="$(aws_cfg "${profile}" sso_session)"
   if [ -n "${session}" ]; then die "SSO session expired: run \`aws sso login --sso-session ${session}\`"
   elif [ -n "${profile}" ]; then die "SSO session expired: run \`aws sso login --profile ${profile}\` (profile ${profile} names no sso_session)"
-  else die "SSO session expired: run \`aws sso login --sso-session <session>\` (the session your AWS profile names)"; fi
+  else die "SSO session expired: run \`aws sso login\` (your AWS profile names no sso_session)"; fi
 }
-# aws_preflight PROFILE: the first AWS call. Fails with the re-login hint on an expired session, with the raw error otherwise.
+# aws_preflight PROFILE REGION: the first AWS call. Fails with the re-login hint on an expired SSO session, with the raw
+# error otherwise. REGION is the runtime's: without one the CLI can pick the global STS endpoint, which does not serve
+# every partition.
 aws_preflight() {
-  local profile="$1" out
+  local profile="$1" region="${2:-}" out
+  local -a args=(sts get-caller-identity --output text)
+  [ -z "${profile}" ] || args+=(--profile "${profile}")
+  [ -z "${region}" ] || args+=(--region "${region}")
   require aws
-  [ "${DRY_RUN}" = false ] || { echo "  + aws sts get-caller-identity${profile:+ --profile ${profile}}"; return 0; }
-  if [ -n "${profile}" ]; then out="$(aws sts get-caller-identity --output text --profile "${profile}" 2>&1)" || out="FAILED: ${out}"
-  else out="$(aws sts get-caller-identity --output text 2>&1)" || out="FAILED: ${out}"; fi
+  [ "${DRY_RUN}" = false ] || { printf '  +%s\n' "$(printf ' %q' aws "${args[@]}")"; return 0; }
+  out="$(aws "${args[@]}" 2>&1)" || out="FAILED: ${out}"
   case "${out}" in
-    FAILED:*) aws_is_expired "${out}" && aws_expired_die "${profile}"
+    FAILED:*) if aws_is_expired "${out}" && aws_is_sso "${profile}"; then aws_expired_die "${profile}"; fi
               die "aws sts get-caller-identity failed, so AWS credentials are not usable: ${out#FAILED: }" ;;
   esac
   ok "AWS credentials work"
 }
-# aws_run PROFILE aws-ARGS...: like run, for an aws call; an expired-session error becomes the re-login hint.
+# aws_run PROFILE aws-ARGS...: like run, for an aws call; an expired-SSO-session error becomes the re-login hint.
 aws_run() {
   local profile="$1" out; shift
   printf '  +%s\n' "$(printf ' %q' aws "$@")"
   [ "${DRY_RUN}" = false ] || return 0
   if out="$(aws "$@" 2>&1)"; then [ -z "${out}" ] || echo "${out}"; return 0; fi
-  if aws_is_expired "${out}"; then aws_expired_die "${profile}"; fi
+  if aws_is_expired "${out}" && aws_is_sso "${profile}"; then aws_expired_die "${profile}"; fi
   echo "${out}" >&2; die "aws $1 $2 failed"
 }
 
@@ -390,7 +400,7 @@ runtime_eks() {
   [ -n "${region}" ] || die "runtime eks needs runtime.eks.region"
   local -a args=(eks update-kubeconfig --name "${NAME}" --region "${region}" --alias "${NAME}")
   [ -z "${profile}" ] || args+=(--profile "${profile}")
-  aws_preflight "${profile}"
+  aws_preflight "${profile}" "${region}"
   aws_run "${profile}" "${args[@]}"
 }
 
@@ -426,7 +436,7 @@ ensure_context() {
     kubectl --context "${NAME}" get --raw /readyz >/dev/null 2>&1 && break
     if [ "${i}" -ge "${wait}" ]; then
       # On EKS the kubeconfig runs `aws eks get-token`: an expired session surfaces here as "unreachable".
-      [ "${RUNTIME}" != eks ] || aws_preflight "$(rt awsProfile)"
+      [ "${RUNTIME}" != eks ] || aws_preflight "$(rt awsProfile)" "$(rt region)"
       die "context ${NAME} is not reachable after ${wait}s"
     fi
     sleep 5
