@@ -118,6 +118,8 @@ jobs:
         run: command -v docker kubectl yq jq git curl openssl kind argocd && kind version && yq --version
       - name: tests/fresh-cluster/run.sh
         if: steps.need.outputs.run == 'true'
+        # Below the job's cap, so a stuck step still leaves time for the diagnostics.
+        timeout-minutes: 125
         env:
           FRESH_DROP: ${{ matrix.drop }}
           FRESH_TIMEOUT: ${{ github.event.inputs.timeout || matrix.timeout }}

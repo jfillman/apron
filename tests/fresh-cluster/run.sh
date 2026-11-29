@@ -192,11 +192,13 @@ if kc get namespace argocd-apps >/dev/null 2>&1; then repo_secrets argocd-apps; 
 for app in $(python3 "${HERE}/apps.py" manual "${REPO}"); do
   for _ in $(seq 1 60); do kc -n argocd get application "${app}" >/dev/null 2>&1 && break; sleep 10; done
   echo "  sync ${app}"
-  if ! argocd app sync "${app}" --core --kube-context "${CTX}" --async >/dev/null 2>"${WORK}/sync-${app}.err"; then
+  # Each argocd --core call is bounded by timeout(1) as well: on run e0f7fa1 one never returned despite its own --timeout
+  # (the in-process port-forward), and the job hung for two hours.
+  if ! timeout 120 argocd app sync "${app}" --core --kube-context "${CTX}" --async >/dev/null 2>"${WORK}/sync-${app}.err"; then
     echo "    argocd app sync ${app} failed: $(head -c 400 "${WORK}/sync-${app}.err")"
     continue
   fi
-  argocd app wait "${app}" --core --kube-context "${CTX}" --operation --timeout 300 >/dev/null 2>&1 \
+  timeout 330 argocd app wait "${app}" --core --kube-context "${CTX}" --operation --timeout 300 >/dev/null 2>&1 \
     || echo "    ${app}: its sync did not finish in 300s (the final check reports it)"
 done
 
@@ -207,7 +209,7 @@ if ! python3 "${HERE}/apps.py" wait --render "${REPO}" --context "${CTX}" --time
   # Argo CD 3 keeps resource health out of the Application object, so the resources that are not Healthy come from the CLI.
   echo "resources not Healthy, per failing app:"
   while read -r app; do
-    argocd app get "${app}" --core --kube-context "${CTX}" 2>/dev/null \
+    timeout 60 argocd app get "${app}" --core --kube-context "${CTX}" 2>/dev/null \
       | awk -v a="${app}" '/Degraded|Progressing|Missing|Suspended|Unknown|SyncFailed/ && !/^(Health Status|Sync Status|Name|Project)/ {print "  " a ": " $0}' \
       | head -n 8 || true
   done <"${WORK}/failed"
