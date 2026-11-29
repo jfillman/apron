@@ -188,6 +188,56 @@ OUTPUT="$(apron fleet add --from "${WORK}/kiac-run" --fleet "${WORK}/clusters-no
   && [ "$(yq -r '.clusters[0] | has("apiServer") or has("caData")' "${WORK}/clusters-none.yaml")" = false ] \
   && pass "fleet add: no kubeconfig context, a record without apiServer or caData" || fail "fleet add without a context"
 
+# --- AWS session (AW-12): an expired SSO session gets the re-login hint, named by session -----------------------------------
+# A fake aws (scripted by $FAKE_STATE/aws-mode) stands in for the CLI. Modes: ok; expired (sts fails the way an expired
+# SSO session does); late (sts works, then update-kubeconfig reports an expired token); other (sts fails for another reason).
+cat >"${WORK}/bin/aws" <<'SH'
+#!/usr/bin/env bash
+echo "aws $*" >>"${FAKE_LOG}"
+mode="$(cat "${FAKE_STATE}/aws-mode" 2>/dev/null || echo ok)"
+args=" $* "
+case "${args}" in
+  *" configure get sso_session "*) case "${args}" in *" --profile lone "*|*" --profile static "*) exit 1 ;; *" --profile "*) echo "test-session" ;; *) exit 1 ;; esac ;;
+  *" configure get sso_start_url "*) case "${args}" in *" --profile static "*) exit 1 ;; *) echo "https://sso.example.test/start" ;; esac ;;
+  *" sts get-caller-identity "*)
+    case "${mode}" in
+      expired) echo "Error loading SSO Token: Token for test-session does not exist" >&2; exit 255 ;;
+      expiredtoken) echo "An error occurred (ExpiredToken) when calling the GetCallerIdentity operation: The security token included in the request is expired" >&2; exit 254 ;;
+      other) echo "Could not connect to the endpoint URL" >&2; exit 255 ;;
+      *) echo "arn:aws:sts::111111111111:assumed-role/test"; exit 0 ;;
+    esac ;;
+  *" eks update-kubeconfig "*)
+    [ "${mode}" != late ] || { echo "Error when retrieving token from sso: Token has expired and refresh failed" >&2; exit 255; }
+    ctx="$(sed -E 's/.*--alias ([^ ]+).*/\1/' <<<"${args}")"; echo "${ctx}" >>"${FAKE_STATE}/contexts"; echo "Added new context ${ctx}" ;;
+esac
+SH
+chmod +x "${WORK}/bin/aws"
+eks_up() { # eks_up MODE [PROFILE]: init an eks cluster with the profile and run `apron up --yes` (PROFILE "-": no awsProfile, the implicit profile)
+  reset "eks-$1${2:-}"; init_cluster "eks-$1${2:-}" dev eks ek --set runtime.eks.region=us-test-1 --set "runtime.eks.awsProfile=$([ "${2:-}" = - ] || echo "${2:-dev-admin}")" || return 1
+  echo "$1" >"${FAKE_STATE}/aws-mode"; : >"${FAKE_LOG}"
+  OUTPUT="$(APRON_API_WAIT=0 apron up --out "${WORK}/eks-$1${2:-}" --yes 2>&1)"
+}
+eks_up ok && has "${OUTPUT}" "AWS credentials work" && logged "aws sts get-caller-identity --output text --profile dev-admin --region us-test-1" \
+  && logged "aws eks update-kubeconfig --name ek --region us-test-1 --alias ek --profile dev-admin" \
+  && pass "eks: sts get-caller-identity runs first, then update-kubeconfig" || fail "eks up with a live session"
+eks_up expired && fail "eks up with an expired session should stop" || {
+  has "${OUTPUT}" "SSO session expired: run \`aws sso login --sso-session test-session\`" && ! logged "aws eks update-kubeconfig --name ek --region us-test-1 --alias ek --profile dev-admin" \
+    && pass "eks: expired session at preflight names the sso-session, before any other AWS call" || fail "eks preflight hint"; }
+eks_up late && fail "eks up with a session expiring mid-run should stop" || {
+  has "${OUTPUT}" "SSO session expired: run \`aws sso login --sso-session test-session\`" && pass "eks: an expired-session error from a later aws call gets the same hint" || fail "eks late hint"; }
+eks_up other && fail "eks up with broken credentials should stop" || {
+  has "${OUTPUT}" "AWS credentials are not usable" && ! has "${OUTPUT}" "SSO session expired" && pass "eks: any other sts failure keeps its own error" || fail "eks other sts error"; }
+eks_up expired lone && fail "eks up (profile without a session) should stop" || {
+  has "${OUTPUT}" "aws sso login --profile lone" && pass "eks: a profile with no sso_session gets the --profile form" || fail "eks lone profile hint"; }
+eks_up expiredtoken static && fail "eks up with static expired credentials should stop" || {
+  has "${OUTPUT}" "ExpiredToken" && ! has "${OUTPUT}" "SSO session expired" && pass "eks: ExpiredToken on a non-SSO profile keeps its own message" || fail "eks static ExpiredToken"; }
+eks_up expired - && fail "eks up (implicit profile) should stop" || {
+  has "${OUTPUT}" "run \`aws sso login\` (your AWS profile names no sso_session)" && ! has "${OUTPUT}" "--sso-session <" \
+    && pass "eks: implicit profile with no sso_session gets plain aws sso login" || fail "eks implicit profile hint"; }
+reset eks-dry; init_cluster eks-dry dev eks ed --set runtime.eks.region=us-test-1 --set runtime.eks.awsProfile=dev-admin && : >"${FAKE_LOG}" \
+  && OUTPUT="$(apron up --out "${WORK}/eks-dry" --dry-run 2>&1)" && has "${OUTPUT}" "+ aws sts get-caller-identity --output text --profile dev-admin --region us-test-1" \
+  && ! grep -q '^aws ' "${FAKE_LOG}" && pass "eks --dry-run prints the preflight and calls no aws" || fail "eks dry run"
+
 # --- no hardcoded cluster names or owners (pattern assembled so this file does not match itself) ---
 BANNED="jfill""man|kiac""-dev|kind""-(prod|dev)|hangar""-(dev|prod)"
 # ----------------------------------------------------------------------------

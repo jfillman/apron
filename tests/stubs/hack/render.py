@@ -19,7 +19,7 @@ dev = profile == "dev"
 owner = c["scm"]["owner"]
 domain = c.get("domain") or f"{name}.local"
 rt = {"type": rtype, "nodeExec": {"kiac": "container exec -i", "kind": "docker exec -i"}.get(rtype, ""),
-      "kiac": {}, "kind": {}, "existing": c["runtime"].get("existing") or {}}
+      "kiac": {}, "kind": {}, "existing": c["runtime"].get("existing") or {}, "eks": c["runtime"].get("eks") or {}}
 if rtype == "kiac":
     rt["kiac"] = {"cni": "cilium", "cpMemory": "32G", "cpus": 10, "kernel": "full", "workers": 0}
 if rtype == "kind":
