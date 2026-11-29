@@ -27,6 +27,10 @@ kind: Application
 metadata:
   name: airframe-service-catalog
   namespace: argocd
+#@if not isControlPlane
+  annotations:
+    hangar.io/sync-manual-reason: "Manual off the control-plane cluster: a pin bump replaces XRDs and Compositions that live XRs already use, so it is synced on the control plane first (automated there) and then by a person here."
+#@end
   labels:
     hangar.io/component: cluster-config
     hangar.io/subcomponent: service-catalog

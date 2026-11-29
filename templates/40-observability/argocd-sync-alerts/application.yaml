@@ -1,0 +1,36 @@
+# AW-11 (hangar spec, "No app left silently OutOfSync"): Prometheus scrapes Argo CD's application controller and alerts when an
+# Application with no automated sync has been OutOfSync for more than an hour (rule.yaml). The inventory of which Applications
+# are manual, and why, is docs/sync-policies.md; each manual Application carries its reason in the annotation
+# hangar.io/sync-manual-reason. Needs the Prometheus Operator CRDs (kube-prometheus-stack): SkipDryRunOnMissingResource lets the
+# first sync start before they exist, and the retry waits for them.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argocd-sync-alerts
+  namespace: argocd
+  labels:
+    hangar.io/component: cluster-config
+    hangar.io/subcomponent: observability
+spec:
+  project: default
+  source:
+    repoURL: @@REPO_URL@@
+    targetRevision: main
+    path: 40-observability/argocd-sync-alerts
+    directory:
+      exclude: "application.yaml"
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 10m
+    syncOptions:
+      - SkipDryRunOnMissingResource=true

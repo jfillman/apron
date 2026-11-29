@@ -14,6 +14,8 @@ kind: Application
 metadata:
   name: minio
   namespace: argocd
+  annotations:
+    hangar.io/sync-manual-reason: "Stateful object store: the bucket for Thanos blocks and the break-glass evidence buckets. A chart change can restart it and its volume attaches to one zone, so a person syncs it."
   labels:
     hangar.io/component: cluster-config
     hangar.io/subcomponent: observability

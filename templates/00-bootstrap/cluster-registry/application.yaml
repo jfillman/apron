@@ -11,6 +11,8 @@ kind: Application
 metadata:
   name: cluster-registry
   namespace: argocd
+  annotations:
+    hangar.io/sync-manual-reason: "A registry change is attested by a person: syncing it rewrites the cluster-gate ConfigMaps every Composition reads, so a wrong record changes where releases may go."
   labels:
     hangar.io/component: cluster-config
     hangar.io/subcomponent: cluster-registry

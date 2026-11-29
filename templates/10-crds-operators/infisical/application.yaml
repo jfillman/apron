@@ -93,6 +93,8 @@ kind: Application
 metadata:
   name: infisical
   namespace: argocd
+  annotations:
+    hangar.io/sync-manual-reason: "One-time install with a hand-made bootstrap Secret and a bootstrap Job that must run once; syncing it again re-runs the Job (see the notes above)."
   labels:
     hangar.io/component: cluster-config
     hangar.io/subcomponent: crds-operators

@@ -1,0 +1,19 @@
+# Argo CD's application controller metrics (argocd_app_info: one series per Application, with its sync status and whether
+# automated sync is on). The Service and its NetworkPolicy (any namespace, port 8082) come with Argo CD's install
+# (01-argocd-platform/install.yaml). The Prometheus here selects every ServiceMonitor (serviceMonitorSelectorNilUsesHelmValues:
+# false in kube-prometheus-stack/application.yaml), the `release` label is the same one the rules carry.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: argocd-application-controller
+  namespace: observability
+  labels: {release: kube-prometheus-stack, hangar.io/component: cluster-config, hangar.io/subcomponent: observability}
+spec:
+  namespaceSelector:
+    matchNames: [argocd]
+  selector:
+    matchLabels: {app.kubernetes.io/name: argocd-metrics}
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s

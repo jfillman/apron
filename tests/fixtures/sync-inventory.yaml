@@ -1,0 +1,69 @@
+# AW-11: every Argo CD Application Apron renders, by name, as automated or manual (docs/sync-policies.md).
+# tests/sync_policy_check.py (tests/cases/61-sync-policy.sh) renders the lab and EKS clusters and holds the templates to this:
+# an app listed under `automated` must render with syncPolicy.automated; one that renders without it must be under `manual`
+# and carry hangar.io/sync-manual-reason in its template; a new Application is added here when it is added to templates/.
+automated:
+  - agent-sandbox
+  - analysis-catalog
+  - argocd-apps-install
+  - argocd-apps-repo-creds
+  - argocd-platform-repo-creds
+  - argocd-sync-alerts
+  - autopilot-agentrun-grants
+  - autopilot-agentrun-reaper
+  - autopilot-gateway
+  - autopilot-namespaces
+  - backstage-ingestor-rbac
+  - binfmt
+  - check-rides
+  - clearance
+  - clearance-config
+  - crossplane-packages
+  - eks-dev-root
+  - eks-man-root
+  - eks-prod-root
+  - external-secrets-packages
+  - gateway-api
+  - gateway-routes
+  - glidepath-catalog
+  - glidepath-control-plane
+  - hangar-dev-root
+  - hangar-prod-root
+  - holmesgpt
+  - holmesgpt-creds
+  - infisical-shared-k8s-auth
+  - kube-prometheus-stack
+  - kyverno
+  - kyverno-policies
+  - loki
+  - metrics-server
+  - minio-secrets
+  - node-sysctls
+  - opentelemetry-operator
+  - otel-collector
+  - otel-instrumentation
+  - rekor
+  - sigstore-namespace
+  - sloth
+  - tekton-operator
+  - tempo
+  - tenant-onboarding
+  - testkube
+  - thanos
+  - thanos-receive-access
+  - tower-access
+  - tower-breakglass
+  - traefik
+  - xr-requests-appproject
+manual:   # the reason of each is hangar.io/sync-manual-reason in its template
+  - airframe-service-catalog
+  - argo-rollouts
+  - cert-manager
+  - cloudnative-pg
+  - cluster-registry
+  - crossplane
+  - external-secrets
+  - infisical
+  - minio
+  - mongodb-kubernetes
+  - rabbitmq-operators

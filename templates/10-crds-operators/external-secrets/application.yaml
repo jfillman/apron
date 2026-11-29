@@ -14,6 +14,8 @@ kind: Application
 metadata:
   name: external-secrets
   namespace: argocd
+  annotations:
+    hangar.io/sync-manual-reason: "Operator install every ExternalSecret depends on. A bump restarts the controller and webhook; a bad bump stops every secret refresh, so a person syncs it and watches."
   labels:
     hangar.io/component: cluster-config
     hangar.io/subcomponent: crds-operators
