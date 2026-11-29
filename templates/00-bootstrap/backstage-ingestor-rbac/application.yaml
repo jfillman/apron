@@ -31,3 +31,13 @@ spec:
       selfHeal: true
     syncOptions:
       - CreateNamespace=true
+    # On the control plane, the glidepath-api proxy grants (rbac.yaml, tower-actor-rbac.yaml) are in platform-system,
+    # which 50-glidepath/namespaces declares. The root waits on no child's health, so on a fresh cluster this
+    # Application can sync first (AW-5, W-81: `namespaces "platform-system" not found`); the retry (15 tries, 30s
+    # doubling to 5m) runs it again once the namespace is there.
+    retry:
+      limit: 15
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

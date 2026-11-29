@@ -31,14 +31,19 @@ spec:
   syncPolicy:
     automated:
       selfHeal: true
+    # SkipDryRunOnMissingResource (AW-5, W-82): PaC's ExternalSecret and the ServiceMonitor need CRDs from other
+    # Applications (external-secrets is a manual sync). Without it the dry run refuses the whole sync until they come,
+    # tekton-pipelines (wave -1) included, which gateway-routes' HTTPRoute there waits on.
     syncOptions:
       - CreateNamespace=true
       - ServerSideApply=true
+      - SkipDryRunOnMissingResource=true
     # A fresh cluster (AW-5): the webhook patch (wave 1) is refused until the operator has written its webhooks, and the
     # operator's own webhook answers only once it is up. Without a retry one failed automated sync stays failed until the
-    # next commit, and Triggers never installs; glidepath-control-plane waits on Triggers' CRDs.
+    # next commit, and Triggers never installs; glidepath-control-plane waits on Triggers' CRDs. 15 tries, 30s doubling to
+    # 5m (about an hour): the last wave, PaC's ExternalSecret (wave 3), turns Healthy only once its secret store answers.
     retry:
-      limit: 10
+      limit: 15
       backoff:
         duration: 30s
         factor: 2

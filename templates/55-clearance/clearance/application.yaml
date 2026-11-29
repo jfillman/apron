@@ -430,6 +430,8 @@ spec:
           # Not on eks: EKS runs the VPC CNI (its own network policy agent, which matches the API server by
           # ipBlock), and there are no cilium.io CRDs, so the CiliumNetworkPolicy made the whole Application fail
           # to sync ("failed to discover server resources for group version cilium.io/v2", eks-dev 2026-11-26).
+          # Not on kind either: it runs Calico (runtimes/kind.yaml runtime.cni), which enforces the ipBlock rule and has
+          # no cilium.io CRDs (AW-5, W-85: the same failure on the fresh-cluster test).
           kubeAPIServer:
             ciliumEntity: @@NETPOL_CILIUM_ENTITY@@
           postgres:
@@ -459,4 +461,13 @@ spec:
   syncPolicy:
     automated:
       selfHeal: true
-    syncOptions: [CreateNamespace=true]
+    # A fresh cluster (AW-5): the core needs clearance-pg (clearance-config, behind the manual cloudnative-pg sync), and
+    # the chart's ExternalSecrets and HTTPRoutes can sync before their CRDs. SkipDryRunOnMissingResource and the retry
+    # (15 tries, 30s doubling to 5m: about an hour), as clearance-config has.
+    syncOptions: [CreateNamespace=true, SkipDryRunOnMissingResource=true]
+    retry:
+      limit: 15
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

@@ -14,14 +14,16 @@ has "${K}/dev/${CA_APP}" '^            ciliumEntity: false$' "eks-dev: ciliumEnt
 for c in dev prod; do
   [ -f "${LAB}/${c}/${TC}" ] && has "${LAB}/${c}/${TC}" '^    coschedule: disabled$' "lab ${c}: coschedule disabled (from the runtime file)" || ok "lab ${c}: no Tekton to configure"
   if grep -q 'default-affinity-assistant-pod-template' "${LAB}/${c}/${TC}" 2>/dev/null; then bad "lab ${c}: the zone pin leaked from eks"; else ok "lab ${c}: no zone pin"; fi
-  [ -f "${LAB}/${c}/${CA_APP}" ] && has "${LAB}/${c}/${CA_APP}" '^            ciliumEntity: true$' "lab ${c}: ciliumEntity true (from the runtime file)" || ok "lab ${c}: no Clearance application"
 done
+# ciliumEntity: kiac (lab dev) runs Cilium; kind (lab prod) runs Calico, which enforces the ipBlock and has no cilium.io CRDs (W-85)
+[ -f "${LAB}/dev/${CA_APP}" ] && has "${LAB}/dev/${CA_APP}" '^            ciliumEntity: true$' "lab dev (kiac): ciliumEntity true (from the runtime file)" || ok "lab dev: no Clearance application"
+[ -f "${LAB}/prod/${CA_APP}" ] && has "${LAB}/prod/${CA_APP}" '^            ciliumEntity: false$' "lab prod (kind): ciliumEntity false (from the runtime file)" || ok "lab prod: no Clearance application"
 # the runtime files themselves: every runtime states every runtime-owned key
 python3 - <<'PY' && ok "every runtime file states ci.coschedule, ci.pinZone and networkPolicy.ciliumEntity" || bad "a runtime file lacks a runtime-owned key"
 import sys
 sys.path.insert(0, "hack")
 from apronlib import RUNTIME_OWNED_KEYS, get, load_yaml
-exp = {"eks": ("pipelineruns", True, False), "kind": ("disabled", False, True), "kiac": ("disabled", False, True), "existing": ("disabled", False, True)}
+exp = {"eks": ("pipelineruns", True, False), "kind": ("disabled", False, False), "kiac": ("disabled", False, True), "existing": ("disabled", False, True)}
 for rt, want in exp.items():
     d = load_yaml(f"runtimes/{rt}.yaml")
     got = tuple(get(d, k) for k in RUNTIME_OWNED_KEYS)

@@ -11,7 +11,7 @@ cluster per runtime and asserts each value.
 |---|---|---|---|
 | `ci.coschedule` | `pipelineruns` | `disabled` | Tekton `pipeline.coschedule` (`@@CI_COSCHEDULE@@`, tekton-operator/tektonconfig.yaml). EBS volumes are ReadWriteOnce: one PipelineRun's pods must share one node. |
 | `ci.pinZone` | `true` | `false` | Pins Tekton's affinity assistant to one zone (below). |
-| `networkPolicy.ciliumEntity` | `false` | `true` | Whether a chart's NetworkPolicy matches the API server as Cilium's `kube-apiserver` entity (`@@NETPOL_CILIUM_ENTITY@@`, Clearance's `kubeAPIServer.ciliumEntity`). The VPC CNI has no `cilium.io` CRDs and matches the API server by ipBlock. |
+| `networkPolicy.ciliumEntity` | `false` | `true` (kind: `false`) | Whether a chart's NetworkPolicy matches the API server as Cilium's `kube-apiserver` entity (`@@NETPOL_CILIUM_ENTITY@@`, Clearance's `kubeAPIServer.ciliumEntity`). The VPC CNI has no `cilium.io` CRDs and matches the API server by ipBlock. kind runs Calico (`runtime.cni`), which enforces the ipBlock rule and has no `cilium.io` CRDs either (W-85: the CiliumNetworkPolicy failed the fresh-cluster test's Clearance sync). |
 
 `apron check` (and `apron render`) refuse a `cluster.yaml` that sets one of these, naming the key, even when the value
 equals the runtime's own:

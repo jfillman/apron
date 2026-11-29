@@ -1,0 +1,36 @@
+# 50-glidepath/namespaces/application.yaml
+#
+# Glidepath's two namespaces, declared: platform-system (glidepath-control-plane's destination) and platform-catalog
+# (glidepath-catalog's). Each Application's CreateNamespace makes only its own destination, and only once that
+# Application's sync gets that far. On a fresh cluster (AW-5, the fresh-cluster test) neither got there in time:
+#   - glidepath-control-plane's fulcio-bootstrap Role and RoleBinding in platform-catalog are PreSync hooks, which run
+#     before anything else of that Application, and platform-catalog came only from glidepath-catalog, whose sync stops
+#     until Tekton serves tekton.dev/v1 (`namespaces "platform-catalog" not found`, W-84);
+#   - backstage-ingestor-rbac (00-bootstrap) grants Tower's identities services/proxy to glidepath-api in platform-system,
+#     long before glidepath-control-plane makes it (`namespaces "platform-system" not found`, W-81).
+# The same shape as 50-glidepath/sigstore-namespace (fulcio-system): its own Application, not a file in either chart's
+# Application, because a Namespace there would be a PreSync-hook ordering problem or a chart change. Wave -1, so the root
+# creates it first; the dependent Applications' retries cover a sync of theirs that still runs before this one.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: glidepath-namespaces
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  labels:
+    hangar.io/component: glidepath
+    hangar.io/subcomponent: namespaces
+spec:
+  project: default
+  source:
+    repoURL: @@REPO_URL@@
+    targetRevision: main
+    path: 50-glidepath/namespaces
+    directory:
+      exclude: "application.yaml"
+  destination:
+    server: https://kubernetes.default.svc
+  syncPolicy:
+    automated:
+      selfHeal: true

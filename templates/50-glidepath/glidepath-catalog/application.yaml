@@ -158,5 +158,18 @@ spec:
   syncPolicy:
     automated:
       selfHeal: true
+    # A fresh cluster (AW-5, W-83): the chart is Tekton Tasks and Pipelines (tekton.dev/v1, v1beta1), whose CRDs the
+    # Tekton operator installs only once tekton-operator's TektonConfig reconciles, minutes after this Application first
+    # syncs. Without SkipDryRunOnMissingResource the whole sync is refused at its dry run ("failed to discover server
+    # resources for group version tekton.dev/v1"); with it, each apply of those kinds fails until the CRDs are served, and
+    # the retry (15 tries, 30s doubling to 5m: about an hour) runs the sync again until they are. platform-catalog itself
+    # comes from 50-glidepath/namespaces.
     syncOptions:
       - CreateNamespace=true
+      - SkipDryRunOnMissingResource=true
+    retry:
+      limit: 15
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

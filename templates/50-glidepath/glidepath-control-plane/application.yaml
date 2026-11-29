@@ -61,11 +61,13 @@ spec:
       selfHeal: true
     syncOptions:
       - CreateNamespace=true
-    # Nothing orders this Application after 50-glidepath/sigstore-namespace (the root waits on no child's health), and
-    # its PreSync hooks fail until fulcio-system exists. Without a retry, one failed automated sync stays failed until
-    # the next commit; with it, the sync goes through once the namespace is there.
+    # Nothing orders this Application after 50-glidepath/sigstore-namespace or 50-glidepath/namespaces (the root waits on
+    # no child's health), and its PreSync hooks fail until fulcio-system and platform-catalog exist; its sync also waits
+    # on Tekton Triggers' CRDs (tekton-operator). Without a retry, one failed automated sync stays failed until the next
+    # commit; with it, the sync goes through once they are there. 15 tries, 30s doubling to 5m: about an hour on a fresh
+    # cluster (AW-5: 10 tries, about 37 minutes, ran out before Tekton installed).
     retry:
-      limit: 10
+      limit: 15
       backoff:
         duration: 30s
         factor: 2
