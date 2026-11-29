@@ -120,7 +120,9 @@ spec:
   # 2026-11-29: v0.1.10 -> v0.1.11 (airframe#154). The Dex server pod runs as 1001 (runAsUser/runAsGroup/fsGroup,
   # runAsNonRoot, RuntimeDefault seccomp, hardened container, emptyDir /tmp), so Dex can write its sqlite db on an EBS
   # volume. First tag published by CI (airframe function-dex-ci, airframe#155); multi-arch (amd64 + arm64).
-  package: @@REGISTRY_HOST@@/@@REGISTRY_OWNER@@/function-dex:v0.1.11
+  # 2026-11-29: v0.1.11 -> v0.1.12 (airframe#156): Recreate strategy for a server pod on a ReadWriteOnce claim, so a
+  # Dex rollout on EBS can't deadlock on the volume. Published by CI (function-dex-ci); multi-arch (amd64 + arm64).
+  package: @@REGISTRY_HOST@@/@@REGISTRY_OWNER@@/function-dex:v0.1.12
 
 #@end
 #@if components.autopilot
