@@ -154,16 +154,29 @@ def strict_safe_load(text, name="<string>"):
     class _Strict(yaml.SafeLoader):
         pass
 
-    def construct_mapping(loader, node, deep=False):
+    def check_node(loader, node, seen_nodes):
+        """Refuse a duplicate key in this mapping node and in every mapping it merges (`<<:`), and a merge source that is not a
+        mapping (or a list of mappings). PyYAML flattens merge sources without calling construct_mapping on them."""
+        if id(node) in seen_nodes:
+            return
+        seen_nodes.add(id(node))
         seen = {}
-        for knode, _ in node.value:
-            if knode.tag == "tag:yaml.org,2002:merge":  # `<<: *defaults` is not a key: the parent constructor flattens it
+        for knode, vnode in node.value:
+            line = knode.start_mark.line + 1
+            if knode.tag == "tag:yaml.org,2002:merge":
+                sources = vnode.value if isinstance(vnode, yaml.SequenceNode) else [vnode]
+                for src in sources:
+                    if not isinstance(src, yaml.MappingNode):
+                        raise ApronError(f"{name}:{line}: a merge key (<<) takes a mapping or a list of mappings")
+                    check_node(loader, src, seen_nodes)
                 continue
             key = loader.construct_object(knode, deep=True)
-            line = knode.start_mark.line + 1
             if key in seen:
                 raise ApronError(duplicate_key_message(name, key, seen[key], line))
             seen[key] = line
+
+    def construct_mapping(loader, node, deep=False):
+        check_node(loader, node, set())
         return yaml.SafeLoader.construct_mapping(loader, node, deep)
 
     _Strict.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, construct_mapping)

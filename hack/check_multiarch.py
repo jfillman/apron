@@ -43,16 +43,22 @@ SKIP_FILES = (".md",)
 # Images whose registry package this job's token cannot read: ghcr.io answers "not found" for a private package that was not shared
 # with the repo. Each is listed (repository name, last path part) with what to do; the check says SKIP for it, never ok, and
 # --strict (or MULTIARCH_STRICT=1) turns the skip back into a failure. Remove an entry once the package is readable.
-UNREADABLE_OK = {
-    "tower-debug": "private package: grant this repo read on it (Package settings > Manage Actions access), or make it public",
+UNREADABLE_OK = {  # keyed by the full repository ({host} and {owner} are the registry's): another owner's image of that name is not exempt
+    "{host}/{owner}/tower-debug": "private package: grant this repo read on it (Package settings > Manage Actions access), or make it public",
 }
+
+
+def _code(line):
+    """The line without its comment: from a # that starts the line or follows a space."""
+    return re.split(r"(?:^|\s)#", line, maxsplit=1)[0]
 
 
 def default_owner(root, host="ghcr.io"):
     """The registry owner Apron's own products are pinned under: the owner of the first `<host>/<owner>/...@sha256:` in versions.yaml."""
     try:
         with open(os.path.join(root, "versions.yaml")) as f:
-            m = re.search(re.escape(host) + r"/([A-Za-z0-9-]+)/[A-Za-z0-9_./-]+(?::[A-Za-z0-9_.-]+)?@sha256:", f.read())
+            m = re.search(re.escape(host) + r"/([A-Za-z0-9-]+)/[A-Za-z0-9_./-]+(?::[A-Za-z0-9_.-]+)?@sha256:",
+                          "\n".join(_code(l) for l in f.read().split("\n")))
     except OSError:
         return None
     return m.group(1) if m else None
@@ -82,9 +88,7 @@ def collect(root, host="ghcr.io", owner=None):
         except UnicodeDecodeError:
             continue
         for n, line in enumerate(lines, 1):
-            if line.lstrip().startswith("#"):
-                continue
-            for m in REF.finditer(line):
+            for m in REF.finditer(_code(line)):
                 add(m.group(1), m.group(2), f"{rel}:{n}")
     vpath = os.path.join(root, "versions.yaml")
     if os.path.isfile(vpath):
@@ -154,6 +158,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     try:
         pins = collect(a.root, a.registry_host, a.registry_owner)
+        owner = a.registry_owner or default_owner(a.root, a.registry_host) or "OWNER-UNKNOWN"
     except ApronError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
@@ -166,9 +171,10 @@ def main(argv=None):
             why = verdict(ref, fetch(ref, a.fixtures))
         except (ApronError, OSError, ValueError) as e:
             why = f"{ref}: cannot read its manifest ({e})"
-            name = ref.split("@")[0].rsplit("/", 1)[-1]
-            if name in UNREADABLE_OK and not a.strict and re.search(r"not found|denied|unauthorized", str(e), re.I):
-                print(f"SKIP {ref}\n       not checked: {UNREADABLE_OK[name]}")
+            allowed = {k.format(host=a.registry_host, owner=owner): v for k, v in UNREADABLE_OK.items()}
+            name = ref.split("@")[0]
+            if name in allowed and not a.strict and re.search(r"not found|denied|unauthorized", str(e), re.I):
+                print(f"SKIP {ref}\n       not checked: {allowed[name]}")
                 skipped.append(ref)
                 continue
         print(("FAIL " if why else "ok   ") + ref + ("" if not why else "\n       " + why + "\n       pinned at " + ", ".join(pins[ref][:3])))

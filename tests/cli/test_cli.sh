@@ -146,7 +146,14 @@ reset drspace
 OUTPUT="$(apron init prod --name drs --runtime kind --out "${WORK}/my dr" --repo-url "https://example.test/${OWNER}/gitops-drs.git" \
   --scm-owner "${OWNER}" "${FLEET[@]}" --push --dry-run 2>&1)" \
   && has "${OUTPUT}" "+ git -C ${WORK}/my\\ dr push -u origin HEAD:main" \
-  && pass "init --dry-run --push: the printed command escapes a directory with a space" || fail "init --dry-run quoting"
+  && has "${OUTPUT}" "+ git -C ${WORK}/my\\ dr add -A" && has "${OUTPUT}" "+ git -C ${WORK}/my\\ dr commit -q -m apron:\\ render\\ cluster\\ repo" \
+  && pass "init --dry-run --push: prints add, commit and push, each escaped (a directory with a space)" || fail "init --dry-run quoting"
+# a repo URL carrying shell metacharacters is printed inert (CWE-78 thread): the line, pasted, runs nothing
+reset drinj
+OUTPUT="$(apron init prod --name dri --runtime kind --out "${WORK}/dri" --repo-url 'https://example.test/'"${OWNER}"'/r;touch${IFS}pwn' \
+  --scm-owner "${OWNER}" "${FLEET[@]}" --create-repos --dry-run 2>&1)" \
+  && has "${OUTPUT}" '+ gh repo create '"${OWNER}"'/r\;touch\$\{IFS\}pwn --private' \
+  && pass "init --dry-run: a repo name with shell metacharacters is printed escaped" || fail "init --dry-run injection quoting"
 OUTPUT="$(apron render --out "${WORK}/pr" 2>&1)" && has "${OUTPUT}" "no changes" && pass "render: re-render is clean" || fail "render"
 
 # --- fleet ---------------------------------------------------------------------------------------------------------

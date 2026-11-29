@@ -79,3 +79,22 @@ except ApronError as e:
 else:
     raise SystemExit("accepted a duplicate beside a merge key")' && ok "dup keys: a merge key (<<: *defaults) still works; a real duplicate beside it is refused" || bad "dup keys: merge-key handling is wrong"
 fi
+# 9. merge sources are validated: a duplicate inside a merged mapping, a merge source that is no mapping, nested merges
+if python3 -c 'import yaml' 2>/dev/null; then
+  python3 -c '
+import sys; sys.path.insert(0, "hack")
+from apronlib import ApronError, strict_safe_load
+def refused(text, want):
+    try:
+        strict_safe_load(text, "v.yaml")
+    except ApronError as e:
+        assert want in str(e), (text, e)
+    else:
+        raise SystemExit("accepted: " + text)
+refused("f: {<<: {n: 1, n: 2}}\n", "duplicate key '"'"'n'"'"'")
+refused("d: &d {<<: {n: 1, n: 2}}\ng: {<<: *d}\n", "duplicate key '"'"'n'"'"'")
+refused("f: {<<: 5}\n", "takes a mapping or a list of mappings")
+refused("f: {<<: [{a: 1}, 3]}\n", "takes a mapping or a list of mappings")
+d = strict_safe_load("a: &a {x: 1}\nb: &b {y: 2}\nf: {<<: [*a, *b], z: 3}\n", "v.yaml")
+assert d["f"] == {"x": 1, "y": 2, "z": 3}, d' && ok "dup keys: merge sources are validated (duplicates inside them, non-mapping sources); a list of mappings still merges" || bad "dup keys: merge-source validation is wrong"
+fi

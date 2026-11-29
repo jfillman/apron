@@ -119,8 +119,8 @@ class MultiArch(unittest.TestCase):
     def test_a_listed_unreadable_image_is_skipped_loudly_and_strict_fails_it(self):
         t = Tree(self, [MULTI])
         os.remove(os.path.join(t.fix, MULTI + ".json"))
-        cm.UNREADABLE_OK["img0"] = "private (test)"
-        self.addCleanup(cm.UNREADABLE_OK.pop, "img0")
+        cm.UNREADABLE_OK["{host}/{owner}/img0"] = "private (test)"
+        self.addCleanup(cm.UNREADABLE_OK.pop, "{host}/{owner}/img0")
         orig = cm.fetch
 
         def denied(ref, fixtures=None, tries=3):
@@ -155,6 +155,32 @@ class MultiArch(unittest.TestCase):
         t = Tree(self, [MULTI], versions=f"  clearance:\n    cmp: ghcr.io/acme/clearance-cmp:1.0@sha256:{MULTI}\n    slackImageDigest: sha256:{MULTI}\n")
         self.assertEqual(cm.default_owner(t.root), "acme")
         self.assertIn("ghcr.io/acme/clearance-slack@sha256:" + MULTI, cm.collect(t.root))
+
+    def test_an_exemption_names_the_full_repository(self):
+        # the same image name under another owner is not exempt
+        t = Tree(self, [MULTI])
+        os.remove(os.path.join(t.fix, MULTI + ".json"))
+        cm.UNREADABLE_OK["{host}/{owner}/img0"] = "private (test)"
+        self.addCleanup(cm.UNREADABLE_OK.pop, "{host}/{owner}/img0")
+        orig = cm.fetch
+        cm.fetch = lambda ref, fixtures=None, tries=3: (_ for _ in ()).throw(ApronError(f"{ref}: not found"))
+        self.addCleanup(setattr, cm, "fetch", orig)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            rc = cm.main(["--root", t.root, "--fixtures", t.fix, "--registry-owner", "someone-else"])
+        self.assertEqual(rc, 0)  # owner someone-else: ghcr.io/someone-else/img0 is the exempt one (tokens resolve to it)
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            with open(os.path.join(t.root, "templates", "x", "app.yaml"), "w") as f:
+                f.write(f"        image: ghcr.io/other/img0:v1@sha256:{MULTI}\n")
+            rc = cm.main(["--root", t.root, "--fixtures", t.fix, "--registry-owner", "someone-else"])
+        self.assertEqual(rc, 1)  # ghcr.io/other/img0 is not ghcr.io/someone-else/img0
+
+    def test_inline_and_leading_comments_are_not_pins_and_do_not_set_the_owner(self):
+        t = Tree(self, [MULTI], versions=f"  # ghcr.io/other/old@sha256:{AMD}\n  clearance:\n    cmp: ghcr.io/acme/cmp@sha256:{MULTI} # was ghcr.io/other/cmp@sha256:{AMD}\n")
+        pins = cm.collect(t.root)
+        self.assertNotIn("ghcr.io/other/old@sha256:" + AMD, pins)
+        self.assertNotIn("ghcr.io/other/cmp@sha256:" + AMD, pins)
+        self.assertEqual(cm.default_owner(t.root), "acme")
 
     def test_a_comment_is_not_a_pin(self):
         t = Tree(self, [MULTI])
