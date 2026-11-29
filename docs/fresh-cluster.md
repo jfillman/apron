@@ -38,7 +38,8 @@ because nothing created `fulcio-system`, and no offline render test could catch 
 ## The negative
 
 A second job removes `50-glidepath/sigstore-namespace` (bug 2's fix) from the render. It passes only when the test fails
-and names `glidepath-control-plane`. It runs nightly, by hand, and on a pull request or push that changes the test itself.
+and names `glidepath-control-plane` with `fulcio-system` in its reason, so an unrelated failure of that app does not
+pass it. It runs nightly, by hand, and on a pull request or push that changes the test itself.
 Otherwise it stops at its first step.
 
 ## CronJobs that start before their CRDs

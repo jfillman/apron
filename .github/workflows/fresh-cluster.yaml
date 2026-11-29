@@ -6,8 +6,9 @@
 #
 # Runs on pull requests that change what renders a cluster, on main, nightly, and by hand. Beside it runs the negative:
 # FRESH_DROP removes 50-glidepath/sigstore-namespace (bug 2's fix, apron#300) from the render, and that job passes only
-# when the test fails and names glidepath-control-plane as a failing app. The negative runs nightly, by hand, and on a
-# pull request or push that changes the test itself (tests/fresh-cluster/, this file); otherwise it ends at its first step.
+# when the test fails and names glidepath-control-plane as a failing app, with fulcio-system in its reason. The negative
+# runs nightly, by hand, and on a pull request or push that changes the test itself (tests/fresh-cluster/, this file);
+# otherwise it ends at its first step.
 #
 # GitHub Actions only: never run it on a laptop. It installs the whole dev profile.
 name: fresh-cluster
@@ -61,8 +62,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: fresh cluster syncs (dev profile on kind), drop: "", expect: "", timeout: "2700"}
-          - {name: negative (sigstore-namespace removed), drop: 50-glidepath/sigstore-namespace, expect: glidepath-control-plane, timeout: "1800"}
+          - {name: fresh cluster syncs (dev profile on kind), drop: "", expect: "", cause: "", timeout: "2700"}
+          - {name: negative (sigstore-namespace removed), drop: 50-glidepath/sigstore-namespace, expect: glidepath-control-plane, cause: fulcio-system, timeout: "1800"}
     env:
       KIND_VERSION: v0.32.0
       KIND_SHA256: 50030de23cf40a18505f20426f6a8506bedf13c6e509244bd1fa9463721b0f54
@@ -120,18 +121,20 @@ jobs:
           FRESH_DROP: ${{ matrix.drop }}
           FRESH_TIMEOUT: ${{ github.event.inputs.timeout || matrix.timeout }}
           EXPECT: ${{ matrix.expect }}
+          CAUSE: ${{ matrix.cause }}
         run: |
           set +e -uo pipefail
           bash tests/fresh-cluster/run.sh 2>&1 | tee "${RUNNER_TEMP}/fresh-cluster.log"
           rc=${PIPESTATUS[0]}
           if [ -z "${FRESH_DROP}" ]; then exit "${rc}"; fi
-          # The negative: the test must fail, and name the app the dropped directory breaks.
+          # The negative: the test must fail, naming the app the dropped directory breaks, for that reason (the cause), so
+          # an unrelated failure of the same app cannot pass it.
           if [ "${rc}" -eq 0 ]; then echo "::error::negative run: the test passed with ${FRESH_DROP} removed"; exit 1; fi
-          if ! grep -Eq "^  ${EXPECT}: " "${RUNNER_TEMP}/fresh-cluster.log"; then
-            echo "::error::negative run: the failure does not name ${EXPECT}"; exit 1
+          if ! grep -E "^  ${EXPECT}: " "${RUNNER_TEMP}/fresh-cluster.log" | grep -Fq "${CAUSE}"; then
+            echo "::error::negative run: the failure does not name ${EXPECT} with ${CAUSE}"; exit 1
           fi
-          echo "negative run: failed as expected, naming ${EXPECT}:"
-          grep -E "^  ${EXPECT}: " "${RUNNER_TEMP}/fresh-cluster.log" | tail -n 1
+          echo "negative run: failed as expected, naming ${EXPECT} (${CAUSE}):"
+          grep -E "^  ${EXPECT}: " "${RUNNER_TEMP}/fresh-cluster.log" | grep -F "${CAUSE}" | head -n 1
       - name: diagnostics
         if: always() && steps.need.outputs.run == 'true'
         run: |
