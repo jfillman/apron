@@ -48,10 +48,16 @@
 # past whatever release fixes upstream getHubCatalogs, then delete this file and that
 # one, and flip platforms.kubernetes.pipelinesAsCode.enable back to true in
 # tektonconfig.yaml.
+#
+# Sync wave 1 (AW-5): a partial object, valid only as a server-side patch of the webhook the operator creates when it
+# starts. On a fresh cluster that is after wave 0 (the operator's Deployment) is Healthy; earlier, the API server refuses
+# it as an incomplete webhook (no clientConfig), and the Application's retry covers the gap before the operator writes it.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingWebhookConfiguration
 metadata:
   name: validation.webhook.operator.tekton.dev
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
 webhooks:
   - name: validation.webhook.operator.tekton.dev
     failurePolicy: Ignore
@@ -60,6 +66,8 @@ apiVersion: admissionregistration.k8s.io/v1
 kind: MutatingWebhookConfiguration
 metadata:
   name: webhook.operator.tekton.dev
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
 webhooks:
   - name: webhook.operator.tekton.dev
     failurePolicy: Ignore

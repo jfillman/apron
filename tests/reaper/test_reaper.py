@@ -76,6 +76,8 @@ class Main(unittest.TestCase):
 
         def call(method, path, body=None):
             calls.append((method, path, body))
+            if method == "GET" and path == m["GROUP_VERSION"]:
+                return SERVED
             if method == "GET":
                 return {"items": items}
             name = path.rsplit("/", 1)[1]
@@ -93,8 +95,48 @@ class Main(unittest.TestCase):
 
     def test_nothing_due_exits_zero(self):
         m = load()
-        m["call"] = lambda method, path, body=None: {"items": []}
+        m["call"] = lambda method, path, body=None: SERVED if path == m["GROUP_VERSION"] else {"items": []}
         self.assertEqual(m["main"](), 0)
+
+
+SERVED = {"kind": "APIResourceList", "groupVersion": "catalog.hangar.io/v1alpha1",
+          "resources": [{"name": "agentruns", "namespaced": True, "kind": "AgentRun"}]}
+
+
+class StartCondition(unittest.TestCase):
+    """AW-5: before the AgentRun CRD exists (a fresh cluster) a run lists nothing, deletes nothing and succeeds."""
+
+    def run_main(self, discovery):
+        m = load()
+        calls = []
+
+        def call(method, path, body=None):
+            calls.append((method, path))
+            if path == m["GROUP_VERSION"]:
+                if isinstance(discovery, Exception):
+                    raise discovery
+                return discovery
+            raise AssertionError(f"called {method} {path} before agentruns was served")
+
+        m["call"] = call
+        return m, calls
+
+    def test_group_version_not_served_exits_zero_without_listing(self):
+        m, calls = self.run_main(urllib.error.HTTPError("x", 404, "not found", {}, None))
+        self.assertEqual(m["main"](), 0)
+        self.assertEqual(calls, [("GET", "/apis/catalog.hangar.io/v1alpha1")])
+
+    def test_group_served_without_agentruns_exits_zero_without_listing(self):
+        # Other catalog.hangar.io XRDs can be served before AgentRun's.
+        m, calls = self.run_main({"resources": [{"name": "applicationenvironments"}]})
+        self.assertEqual(m["main"](), 0)
+        self.assertEqual(len(calls), 1)
+
+    def test_discovery_refused_is_a_failure(self):
+        # Anything but "not served" is a real fault: it fails the run instead of hiding behind the start condition.
+        m, _ = self.run_main(urllib.error.HTTPError("x", 403, "forbidden", {}, None))
+        with self.assertRaises(urllib.error.HTTPError):
+            m["main"]()
 
 
 class Manifest(unittest.TestCase):
@@ -103,6 +145,11 @@ class Manifest(unittest.TestCase):
         self.assertEqual(role["metadata"]["namespace"], "autopilot-runs")
         self.assertEqual(role["rules"], [{"apiGroups": ["catalog.hangar.io"], "resources": ["agentruns"],
                                           "verbs": ["list", "delete"]}])
+
+    def test_failed_jobs_history_is_one(self):
+        spec = next(d for d in DOCS if d["kind"] == "CronJob")["spec"]
+        self.assertEqual(spec["failedJobsHistoryLimit"], 1)
+        self.assertEqual(spec["concurrencyPolicy"], "Forbid")
 
     def test_image_is_digest_pinned_and_pod_is_restricted(self):
         pod = next(d for d in DOCS if d["kind"] == "CronJob")["spec"]["jobTemplate"]["spec"]["template"]["spec"]

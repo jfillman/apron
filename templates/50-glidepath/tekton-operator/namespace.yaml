@@ -1,0 +1,14 @@
+# tekton-pipelines, where the operator installs every component (tektonconfig.yaml targetNamespace) and where this
+# directory's own Pipelines-as-Code, NetworkPolicy, Secret and ConfigMap files live. The operator creates it only once it
+# reconciles the TektonConfig, so on a fresh cluster those files had no namespace and the first sync failed (AW-5, the
+# fresh-cluster test: `namespaces "tekton-pipelines" not found`), leaving Triggers uninstalled and glidepath-control-plane
+# unable to sync. Declared here in wave -1, first. Never pruned or deleted with the Application: every PipelineRun lives
+# here. On a cluster that already has it, the Application adopts it; the operator's own labels stay its own (server-side
+# apply owns only what this file sets).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tekton-pipelines
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false

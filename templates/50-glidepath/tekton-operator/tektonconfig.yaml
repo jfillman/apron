@@ -92,10 +92,17 @@
 # through the simpler from-scratch install path once. Both disabled - this platform
 # already has its own pipelinerun-pruner-cronjob (platform-cicd's own chart) and has no
 # multi-cluster Tekton scheduling need.
+#
+# Sync wave 2 (AW-5, the fresh-cluster test): after the operator and its CRD (wave 0) and the webhook failurePolicy patch
+# (wave 1, webhook-failurepolicy-patch.yaml). SkipDryRunOnMissingResource: on a fresh cluster the TektonConfig CRD comes
+# in the same sync, so the dry run cannot know the kind yet.
 apiVersion: operator.tekton.dev/v1alpha1
 kind: TektonConfig
 metadata:
   name: config
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
 spec:
   targetNamespace: tekton-pipelines
   profile: all
