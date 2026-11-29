@@ -121,7 +121,7 @@ jobs:
           FRESH_TIMEOUT: ${{ github.event.inputs.timeout || matrix.timeout }}
           EXPECT: ${{ matrix.expect }}
         run: |
-          set -uo pipefail
+          set +e -uo pipefail
           bash tests/fresh-cluster/run.sh 2>&1 | tee "${RUNNER_TEMP}/fresh-cluster.log"
           rc=${PIPESTATUS[0]}
           if [ -z "${FRESH_DROP}" ]; then exit "${rc}"; fi

@@ -17,6 +17,7 @@ nav:
   - Lab-only networking: lab-networking.md
   - The EKS runtime file (AW-1): eks-runtime.md
   - glidepath-api PipelineRun policies: glidepath-run-policies.md
+  - The fresh-cluster sync test (AW-5): fresh-cluster.md
 
 plugins:
   - techdocs-core

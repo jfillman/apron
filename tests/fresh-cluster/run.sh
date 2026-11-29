@@ -62,7 +62,8 @@ python3 "${APRON}/hack/new_cluster.py" --profile dev --name "${NAME}" --runtime 
   --repo-url "${REPO_URL}" --tenants-repo "${TENANTS_URL}" --scm-owner "${OWNER}" --tower-cluster "${NAME}" \
   --set "clearance.feedReaders=[{principal: fresh-remote/clearance-system/clearance-argocd-agent, cluster: fresh-remote}]" \
   >"${REPO}/cluster.yaml"
-python3 "${APRON}/hack/render.py" --cluster "${REPO}/cluster.yaml" | head -n 1
+python3 "${APRON}/hack/render.py" --cluster "${REPO}/cluster.yaml" >"${WORK}/render.log"
+sed -n 1p "${WORK}/render.log"
 if [ -n "${DROP}" ]; then
   [ -d "${REPO}/${DROP}" ] || die "FRESH_DROP=${DROP}: no such rendered directory"
   rm -r "${REPO:?}/${DROP}"
@@ -90,7 +91,7 @@ python3 "${HERE}/git_http.py" --root "${SERVE}" --port "${PORT}" --cert "${WORK}
   >"${WORK}/git-http.log" 2>&1 &
 echo "$!" >"${WORK}/git-http.pid"
 for _ in 1 2 3 4 5 6 7 8 9 10; do GIT_SSL_NO_VERIFY=1 git ls-remote "${REPO_URL}" >/dev/null 2>&1 && break; sleep 1; done
-GIT_SSL_NO_VERIFY=1 git ls-remote "${REPO_URL}" | head -n 1
+GIT_SSL_NO_VERIFY=1 git ls-remote "${REPO_URL}" refs/heads/main
 
 step "2. apron up (cluster, Calico, Argo CD; stops at the hand-planted Secrets)"
 "${APRON}/apron" up --out "${REPO}" --yes
