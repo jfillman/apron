@@ -193,7 +193,7 @@ create_repos() {
 push_repo() {
   local dir="$1" url="$2"
   step "push"
-  if [ "${DRY_RUN}" = true ]; then run git -C "${dir}" push -u origin HEAD:main; return 0; fi
+  if [ "${DRY_RUN}" = true ]; then printf '  + git -C %q push -u origin HEAD:main\n' "${dir}"; return 0; fi
   [ "$(git -C "${dir}" config --get remote.origin.url)" = "${url}" ] || die "origin of ${dir} is not ${url}; not pushing"
   git -C "${dir}" add -A
   if git -C "${dir}" diff --cached --quiet; then ok "nothing new to commit"

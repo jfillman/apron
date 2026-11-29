@@ -115,7 +115,7 @@ def scalar(s):
             if kv is None:
                 raise ApronError(f"cannot parse flow mapping entry {p!r}")
             if kv[0] in d:
-                raise DuplicateKey(f"duplicate key '{kv[0]}' in the flow mapping {s}")
+                raise DuplicateKey(kv[0])
             d[kv[0]] = scalar(kv[1] or "")
         return d
     if s[0] == '"' and s[-1] == '"':
@@ -136,6 +136,10 @@ def scalar(s):
 class DuplicateKey(ApronError):
     """A mapping names one key twice (the YAML spec forbids it; most parsers keep the last silently)."""
 
+    def __init__(self, key):
+        super().__init__(f"duplicate key '{key}'")
+        self.key = key
+
 
 def duplicate_key_message(name, key, first_line, second_line):
     return (f"{name}:{second_line}: duplicate key '{key}' (first set at line {first_line}, again at line {second_line}); "
@@ -153,6 +157,8 @@ def strict_safe_load(text, name="<string>"):
     def construct_mapping(loader, node, deep=False):
         seen = {}
         for knode, _ in node.value:
+            if knode.tag == "tag:yaml.org,2002:merge":  # `<<: *defaults` is not a key: the parent constructor flattens it
+                continue
             key = loader.construct_object(knode, deep=True)
             line = knode.start_mark.line + 1
             if key in seen:
@@ -189,6 +195,12 @@ def loads_yaml(text, name="<string>"):
             return parse_list(ind)
         return parse_map(ind)
 
+    def _scalar_at(text, n):
+        try:
+            return scalar(text)
+        except DuplicateKey as e:
+            raise ApronError(duplicate_key_message(name, e.key, n, n))
+
     def parse_map(indent):
         d = {}
         first_line = {}  # key -> the line that set it: a second one is refused (AW-4)
@@ -215,10 +227,7 @@ def loads_yaml(text, name="<string>"):
                 else:
                     d[k] = None
             else:
-                try:
-                    d[k] = scalar(v)
-                except DuplicateKey as e:
-                    raise ApronError(f"{name}:{n}: {e}")
+                d[k] = _scalar_at(v, n)
         return d
 
     def parse_list(indent):
@@ -236,7 +245,7 @@ def loads_yaml(text, name="<string>"):
                 continue
             kv = _split_key(item) if not item.startswith(("[", "{", '"', "'")) else None
             if kv is None:
-                out.append(scalar(item))
+                out.append(_scalar_at(item, n))
                 pos[0] += 1
                 continue
             # "- key: value" starts a mapping whose keys sit at indent+2

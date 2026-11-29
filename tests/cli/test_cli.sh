@@ -141,6 +141,12 @@ OUTPUT="$(apron init prod --name dr --runtime kind --out "${WORK}/dr" --repo-url
   && has "${OUTPUT}" "+ git -C ${WORK}/dr push -u origin HEAD:main" && ! grep -q "repo create" "${FAKE_LOG}" \
   && [ -f "${WORK}/dr/cluster.yaml" ] \
   && pass "init --dry-run --create-repos --push: prints the gh and push commands, runs none" || fail "init --dry-run --create-repos"
+# the printed push command quotes a directory with a space, so it can be pasted
+reset drspace
+OUTPUT="$(apron init prod --name drs --runtime kind --out "${WORK}/my dr" --repo-url "https://example.test/${OWNER}/gitops-drs.git" \
+  --scm-owner "${OWNER}" "${FLEET[@]}" --push --dry-run 2>&1)" \
+  && has "${OUTPUT}" "+ git -C ${WORK}/my\\ dr push -u origin HEAD:main" \
+  && pass "init --dry-run --push: the printed command escapes a directory with a space" || fail "init --dry-run quoting"
 OUTPUT="$(apron render --out "${WORK}/pr" 2>&1)" && has "${OUTPUT}" "no changes" && pass "render: re-render is clean" || fail "render"
 
 # --- fleet ---------------------------------------------------------------------------------------------------------

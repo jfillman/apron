@@ -44,7 +44,7 @@ assert d == {"a": {"b": 1}, "b": 2, "l": [{"n": 1}, {"n": 2}, {"n": 3}]}, d' && 
 # 6. the fleet file (PyYAML path of apron_fleet.py) and Glidepath's values file are read the same way
 printf 'scm: {owner: acme}\nclusters: []\nclusters: []\n' >"${DK}/fleet.yaml"
 if python3 -c 'import yaml' 2>/dev/null; then
-  python3 -I -c '
+  python3 -c '
 import sys; sys.path.insert(0, "hack")
 from apronlib import ApronError, strict_safe_load
 try:
@@ -53,4 +53,29 @@ except ApronError as e:
     assert "clusters.yaml:3: duplicate key '"'"'clusters'"'"' (first set at line 2" in str(e), e
 else:
     raise SystemExit("accepted")' "${DK}/fleet.yaml" && ok "dup keys: the PyYAML readers refuse a duplicate key too (fleet file, Glidepath's values)" || bad "dup keys: strict_safe_load accepted a duplicate key"
+fi
+# 7. a flow duplicate inside a list item names the file and the line too
+python3 -c '
+import sys; sys.path.insert(0, "hack")
+from apronlib import ApronError, loads_yaml
+try:
+    loads_yaml("items:\n  - {n: 1, n: 2}\n", "cluster.yaml")
+except ApronError as e:
+    assert str(e).startswith("cluster.yaml:2: duplicate key '"'"'n'"'"'"), e
+else:
+    raise SystemExit("accepted")' && ok "dup keys: a flow duplicate in a list item names the file and the line" || bad "dup keys: a flow duplicate in a list item lost its location"
+# 8. a YAML merge key is not a duplicate (PyYAML readers): <<: *defaults still works, and an explicit key may override a merged one;
+#    a real duplicate next to a merge key is still refused
+if python3 -c 'import yaml' 2>/dev/null; then
+  python3 -c '
+import sys; sys.path.insert(0, "hack")
+from apronlib import ApronError, strict_safe_load
+d = strict_safe_load("defaults: &d {enabled: true, n: 1}\nfeature:\n  <<: *d\n  n: 2\n", "v.yaml")
+assert d["feature"] == {"enabled": True, "n": 2}, d
+try:
+    strict_safe_load("defaults: &d {a: 1}\nf:\n  <<: *d\n  x: 1\n  x: 2\n", "v.yaml")
+except ApronError as e:
+    assert "duplicate key '"'"'x'"'"'" in str(e), e
+else:
+    raise SystemExit("accepted a duplicate beside a merge key")' && ok "dup keys: a merge key (<<: *defaults) still works; a real duplicate beside it is refused" || bad "dup keys: merge-key handling is wrong"
 fi

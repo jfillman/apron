@@ -38,7 +38,7 @@ DIGEST_KEYS = {
     "versions.clearance.vantaMockImageDigest": "{host}/{owner}/clearance-vanta-mock",
     "versions.trustManager.imageDigest": "quay.io/jetstack/trust-manager",
 }
-REF = re.compile(r"(?<![A-Za-z0-9_./@-])((?:[a-z0-9-]+(?:\.[a-z0-9-]+)+|@@REGISTRY_HOST@@)(?::[0-9]+)?/[A-Za-z0-9_@./-]+?(?::[A-Za-z0-9_.-]+)?)@(sha256:[0-9a-f]{64})")
+REF = re.compile(r"(?<![A-Za-z0-9_./@-])((?:[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::[0-9]+)?|[a-z0-9-]+:[0-9]+|@@REGISTRY_HOST@@(?::[0-9]+)?)/[A-Za-z0-9_@./-]+?(?::[A-Za-z0-9_.-]+)?)@(sha256:[0-9a-f]{64})")
 SKIP_FILES = (".md",)
 # Images whose registry package this job's token cannot read: ghcr.io answers "not found" for a private package that was not shared
 # with the repo. Each is listed (repository name, last path part) with what to do; the check says SKIP for it, never ok, and
@@ -52,7 +52,7 @@ def default_owner(root, host="ghcr.io"):
     """The registry owner Apron's own products are pinned under: the owner of the first `<host>/<owner>/...@sha256:` in versions.yaml."""
     try:
         with open(os.path.join(root, "versions.yaml")) as f:
-            m = re.search(re.escape(host) + r"/([A-Za-z0-9-]+)/[A-Za-z0-9_./-]+@sha256:", f.read())
+            m = re.search(re.escape(host) + r"/([A-Za-z0-9-]+)/[A-Za-z0-9_./-]+(?::[A-Za-z0-9_.-]+)?@sha256:", f.read())
     except OSError:
         return None
     return m.group(1) if m else None

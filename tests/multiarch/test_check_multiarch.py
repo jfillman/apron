@@ -143,6 +143,19 @@ class MultiArch(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertNotIn("SKIP", out)
 
+    def test_a_single_label_registry_host_with_a_port_is_collected(self):
+        t = Tree(self, [MULTI])
+        with open(os.path.join(t.root, "templates", "x", "app.yaml"), "a") as f:
+            f.write(f"        image: registry:5000/team/app:v2@sha256:{AMD}\n        image: localhost:5001/x@sha256:{AMD}\n")
+        pins = cm.collect(t.root, owner="acme")
+        self.assertIn("registry:5000/team/app@sha256:" + AMD, pins)
+        self.assertIn("localhost:5001/x@sha256:" + AMD, pins)
+
+    def test_owner_is_inferred_from_a_tag_plus_digest_pin(self):
+        t = Tree(self, [MULTI], versions=f"  clearance:\n    cmp: ghcr.io/acme/clearance-cmp:1.0@sha256:{MULTI}\n    slackImageDigest: sha256:{MULTI}\n")
+        self.assertEqual(cm.default_owner(t.root), "acme")
+        self.assertIn("ghcr.io/acme/clearance-slack@sha256:" + MULTI, cm.collect(t.root))
+
     def test_a_comment_is_not_a_pin(self):
         t = Tree(self, [MULTI])
         with open(os.path.join(t.root, "templates", "x", "app.yaml"), "a") as f:
