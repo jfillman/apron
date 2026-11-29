@@ -157,11 +157,16 @@ spec:
   # ("Volume is already used by pod(s) ...", Backstage's build on eks-dev, 2026-11-26). Each run's pods now share one
   # node, at the cost of the placeholder pod's start.
   pipeline:
-#@if runtime.type == 'eks'
-    coschedule: pipelineruns
-#@end
-#@if runtime.type != 'eks'
-    coschedule: disabled
+    coschedule: @@CI_COSCHEDULE@@
+#@if ci.pinZone
+    # Every EBS volume of a run binds to the zone of its first consumer and cannot move (I-92, eks-dev 2026-11-29). The
+    # per-app build-cache PVC is a plain volume (not a workspace: glidepath's build-source.yaml), so the affinity assistant
+    # does not see it: one PipelineRun's `source` PVC bound in us-east-1a while the long-lived cache sat in us-east-1b, and
+    # build-source and unit-test (which need both) fit no node. Pinning the assistant to one zone puts every run's PVC,
+    # and every cache's first consumer (a pod that follows the assistant), in that zone.
+    default-affinity-assistant-pod-template: |
+      nodeSelector:
+        topology.kubernetes.io/zone: @@CI_ZONE@@
 #@end
     # Default requests for every Tekton container that sets none (2026-10-09, glidepath
     # docs/admin/pipeline-performance.md "Step resources"). Without any request a step pod is BestEffort: the

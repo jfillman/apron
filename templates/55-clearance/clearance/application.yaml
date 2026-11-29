@@ -431,12 +431,7 @@ spec:
           # ipBlock), and there are no cilium.io CRDs, so the CiliumNetworkPolicy made the whole Application fail
           # to sync ("failed to discover server resources for group version cilium.io/v2", eks-dev 2026-11-26).
           kubeAPIServer:
-#@if runtime.type != 'eks'
-            ciliumEntity: true
-#@end
-#@if runtime.type == 'eks'
-            ciliumEntity: false
-#@end
+            ciliumEntity: @@NETPOL_CILIUM_ENTITY@@
           postgres:
             to:
               - podSelector: {matchLabels: {cnpg.io/cluster: clearance-pg}}

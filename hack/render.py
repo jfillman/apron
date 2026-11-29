@@ -30,7 +30,7 @@ STATE = ".apron-rendered"
 KEEP = {"cluster.yaml", ".git", STATE, "clusters.yaml", "signing-pki"}
 NEVER_RENDER = {"MANIFEST", "TOKENS.md"}
 # Tokens that may legitimately render empty (an optional value the chart treats as "not set").
-MAY_BE_EMPTY = {"CLEARANCE_LEDGER_TOWER_HOSTNAMES_MORE", "CLEARANCE_GITHUB_APP_ID", "CLEARANCE_GATE_HOST_ALIAS", "GLIDEPATH_PROMOTER_REPO", "FLIGHT_PREFIX", "FLIGHT_PROMOTER_SUBJECT_RE", "TOWER_HOST_ALIAS_IP", "TOWER_BASE_URL", "ITSM_PROVIDER", "ITSM_WEBHOOK_URL", "CLEARANCE_GATE_WAIT_IMAGE", "CLEARANCE_LEDGER_HOST_ALIASES_MORE", "AUTOPILOT_GO_IMAGE", "AUTOPILOT_GO_BROKER_URL", "AUTOPILOT_GO_GITHUB_OWNERS", "AUTOPILOT_GO_AIRFRAME_OWNER", "AUTOPILOT_GO_UPPER_CLUSTERS", "AUTOPILOT_GO_XR_NAMESPACES", "AUTOPILOT_GO_XR_NAMES", "AUTOPILOT_GO_DELEGATES", "AUTOPILOT_GO_NOTIFIERS", "AUTOPILOT_GO_AUDITORS"}
+MAY_BE_EMPTY = {"CI_ZONE", "CLEARANCE_LEDGER_TOWER_HOSTNAMES_MORE", "CLEARANCE_GITHUB_APP_ID", "CLEARANCE_GATE_HOST_ALIAS", "GLIDEPATH_PROMOTER_REPO", "FLIGHT_PREFIX", "FLIGHT_PROMOTER_SUBJECT_RE", "TOWER_HOST_ALIAS_IP", "TOWER_BASE_URL", "ITSM_PROVIDER", "ITSM_WEBHOOK_URL", "CLEARANCE_GATE_WAIT_IMAGE", "CLEARANCE_LEDGER_HOST_ALIASES_MORE", "AUTOPILOT_GO_IMAGE", "AUTOPILOT_GO_BROKER_URL", "AUTOPILOT_GO_GITHUB_OWNERS", "AUTOPILOT_GO_AIRFRAME_OWNER", "AUTOPILOT_GO_UPPER_CLUSTERS", "AUTOPILOT_GO_XR_NAMESPACES", "AUTOPILOT_GO_XR_NAMES", "AUTOPILOT_GO_DELEGATES", "AUTOPILOT_GO_NOTIFIERS", "AUTOPILOT_GO_AUDITORS"}
 
 
 def signing_file(v, name):
@@ -168,6 +168,7 @@ def tokens(v):
         "TOWER_CATALOG_RULES": catalog_rules(),
         **autopilot_go_tokens(g),
         **traefik_lb_tokens(g),
+        **ci_tokens(g),
         "AWS_ACCOUNT_ID": g("aws.accountId", ""),
         # Who may sign in to Clearance as a person (D19 interim: people-dex's GitHub logins), comma-separated; empty
         # lets nobody in.
@@ -347,6 +348,14 @@ def tower_user_tokens(g):
         "TOWER_USER_ACTOR": user(ns, "tower-actor"),
         "TOWER_USER_PROMETHEUS": user("observability", "kube-prometheus-stack-prometheus"),
     }
+
+
+def ci_tokens(g):
+    """AW-1: the CI values runtimes/<type>.yaml owns. The affinity assistant's zone is <runtime.eks.region><ci.zoneSuffix>
+    and is only used under `#@if ci.pinZone`; the token is empty for a runtime that does not pin."""
+    zone = (str(g("runtime.eks.region", "") or "") + str(g("ci.zoneSuffix", "") or "")) if g("ci.pinZone", False) is True else ""
+    return {"CI_COSCHEDULE": str(g("ci.coschedule", "disabled")), "CI_ZONE": zone,
+            "NETPOL_CILIUM_ENTITY": "true" if g("networkPolicy.ciliumEntity", True) is not False else "false"}
 
 
 def traefik_lb_tokens(g):
@@ -1684,6 +1693,7 @@ def cli_values(v):
     rt = get(v, "runtime.type")
     out = json.loads(json.dumps(v))
     out["context"] = v["name"]
+    out.pop("_runtimeOwnedSet", None)
     out["runtime"] = {
         "type": rt,
         "nodeExec": get(v, "runtime.nodeExec", ""),

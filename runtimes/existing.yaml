@@ -12,3 +12,8 @@ traefik:
   fixedNodePorts: false
 components:
   metricsServer: false          # managed clusters usually bring their own; set true if yours lacks metrics.k8s.io
+ci:
+  coschedule: disabled         # runtime-owned (docs/eks-runtime.md): node-pinned local storage already puts a run on one node
+  pinZone: false
+networkPolicy:
+  ciliumEntity: true           # runtime-owned: Cilium's kube-apiserver entity in chart NetworkPolicies
