@@ -169,6 +169,7 @@ def main():
     w.add_argument("--context", required=True)
     w.add_argument("--timeout", type=int, default=2700)
     w.add_argument("--interval", type=int, default=30)
+    w.add_argument("--failed-out", help="on a timeout, write the failing apps' names here, one per line")
     a = ap.parse_args()
     decl = declared(a.render)
     if a.cmd == "expected":
@@ -199,6 +200,9 @@ def main():
         if time.time() >= deadline:
             print(f"timed out after {a.timeout}s", flush=True)
             report(failures, passed)
+            if a.failed_out:
+                with open(a.failed_out, "w") as f:
+                    f.write("".join(f"{n}\n" for n, _, _ in failures))
             return 1
         time.sleep(a.interval)
 

@@ -20,6 +20,9 @@ because nothing created `fulcio-system`, and no offline render test could catch 
    Clearance repos and charts). It serves the cluster repo and its tenants repo from the runner over git's smart HTTP on
    TLS (`git_http.py`, a self-signed certificate) at the kind network's gateway address. `clearance.feedReaders` names a
    remote gate agent, so the gate host routes the remote gate's calls.
+   Capacity, not the render: the dev profile requests about 11 CPUs and a runner has 4. The test adds `FRESH_WORKERS`
+   (default 3) worker nodes to the kind config. Each one reports the runner's CPUs, so the scheduler can place what the
+   render asks for. Nothing Argo CD syncs changes.
 2. Runs `apron up`, which creates the cluster, installs Calico and Argo CD, and stops at the hand-planted Secrets.
 3. Plants those Secrets with throwaway values made on the runner. Each served repo gets a Repository Secret.
 4. Runs `apron up` again, which applies the root app-of-apps, then `apron fleet add` writes the cluster's own record.

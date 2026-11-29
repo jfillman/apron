@@ -93,6 +93,16 @@ echo "$!" >"${WORK}/git-http.pid"
 for _ in 1 2 3 4 5 6 7 8 9 10; do GIT_SSL_NO_VERIFY=1 git ls-remote "${REPO_URL}" >/dev/null 2>&1 && break; sleep 1; done
 GIT_SSL_NO_VERIFY=1 git ls-remote "${REPO_URL}" refs/heads/main
 
+# Capacity, not the render: the dev profile requests about 11 CPUs (one 11-CPU lab node ran at 99%), and a GitHub runner has
+# 4. Each kind node reports the runner's CPUs, so FRESH_WORKERS worker nodes (default 3) let the scheduler place what the
+# render asks for. Only the kind config's node list changes; nothing Argo CD syncs does.
+WORKERS="${FRESH_WORKERS:-3}"
+if [ "${WORKERS}" -gt 0 ]; then
+  for _ in $(seq 1 "${WORKERS}"); do yq -i '.nodes += [{"role": "worker"}]' "${REPO}/hack/kind-config.yaml"; done
+  publish "${WORKERS} kind workers (CI capacity)"
+  echo "kind config: $(yq '.nodes | length' "${REPO}/hack/kind-config.yaml") nodes"
+fi
+
 step "2. apron up (cluster, Calico, Argo CD; stops at the hand-planted Secrets)"
 "${APRON}/apron" up --out "${REPO}" --yes
 
@@ -151,13 +161,19 @@ publish "fleet record ${NAME}"
 step "5a. the AgentRun reaper before its CRD exists"
 # The reaper's CronJob syncs with the root, the AgentRun CRD only once Crossplane (a manual sync, next) runs the catalog's
 # XRD. A run started now must succeed and reap nothing (templates/55-autopilot/agentrun-reaper/reaper.yaml).
-REAPER_EARLY=false
+REAPER_EARLY="no run was started before the CRD existed"
 for _ in $(seq 1 30); do kc -n autopilot-system get cronjob agentrun-reaper >/dev/null 2>&1 && break; sleep 10; done
 if kc get --raw /apis/catalog.hangar.io/v1alpha1 2>/dev/null | grep -q '"name":"agentruns"'; then
   echo "  agentruns is already served: no early run"
 elif kc -n autopilot-system create job reaper-before-crds --from=cronjob/agentrun-reaper >/dev/null; then
-  REAPER_EARLY=true
-  echo "  started autopilot-system/reaper-before-crds (agentruns not served yet)"
+  # Judged now: the Job is the CronJob's (an owner reference), so its history limit prunes it at the next scheduled run.
+  if kc -n autopilot-system wait --for=condition=complete job/reaper-before-crds --timeout=240s >/dev/null 2>&1; then
+    REAPER_EARLY=ok
+    echo "  ok   reaper-before-crds succeeded: $(kc -n autopilot-system logs job/reaper-before-crds 2>/dev/null | tail -n 1)"
+  else
+    REAPER_EARLY="reaper-before-crds did not complete in 240s: $(kc -n autopilot-system logs job/reaper-before-crds 2>/dev/null | tail -n 3)"
+    echo "  FAIL ${REAPER_EARLY}"
+  fi
 else
   echo "  could not start a reaper run (no CronJob agentrun-reaper)"
 fi
@@ -179,21 +195,25 @@ done
 
 step "6. every Argo CD app Synced and Healthy (up to ${TIMEOUT}s)"
 rc=0
-python3 "${HERE}/apps.py" wait --render "${REPO}" --context "${CTX}" --timeout "${TIMEOUT}" || rc=1
+if ! python3 "${HERE}/apps.py" wait --render "${REPO}" --context "${CTX}" --timeout "${TIMEOUT}" --failed-out "${WORK}/failed"; then
+  rc=1
+  # Argo CD 3 keeps resource health out of the Application object, so the resources that are not Healthy come from the CLI.
+  echo "resources not Healthy, per failing app:"
+  while read -r app; do
+    argocd app get "${app}" --core --kube-context "${CTX}" 2>/dev/null \
+      | awk -v a="${app}" '/Degraded|Progressing|Missing|Suspended|Unknown|SyncFailed/ && !/^(Health Status|Sync Status|Name|Project)/ {print "  " a ": " $0}' \
+      | head -n 8 || true
+  done <"${WORK}/failed"
+fi
 
 step "7. the remote gate's routes on clearance.${DOMAIN}"
 bash "${HERE}/gate-routes.sh" "${CTX}" "${DOMAIN}" || rc=1
 
 step "8. the reaper left no failed Job"
-if [ "${REAPER_EARLY}" = true ]; then
-  if kc -n autopilot-system wait --for=condition=complete job/reaper-before-crds --timeout=300s >/dev/null 2>&1; then
-    echo "  ok   the run before the CRD succeeded: $(kc -n autopilot-system logs job/reaper-before-crds 2>/dev/null | tail -n 1)"
-  else
-    echo "  FAIL the run before the CRD did not complete: $(kc -n autopilot-system logs job/reaper-before-crds 2>/dev/null | tail -n 3)"
-    rc=1
-  fi
+if [ "${REAPER_EARLY}" = ok ]; then
+  echo "  ok   the run before the CRD succeeded (step 5a)"
 else
-  echo "  FAIL no reaper run was started before the CRD existed (step 5a)"
+  echo "  FAIL step 5a: ${REAPER_EARLY}"
   rc=1
 fi
 failed="$(kc -n autopilot-system get jobs -o json | jq -r '.items[] | select(.metadata.name | test("^(agentrun-reaper|reaper-before-crds)"))
