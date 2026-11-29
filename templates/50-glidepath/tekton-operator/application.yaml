@@ -34,3 +34,12 @@ spec:
     syncOptions:
       - CreateNamespace=true
       - ServerSideApply=true
+    # A fresh cluster (AW-5): the webhook patch (wave 1) is refused until the operator has written its webhooks, and the
+    # operator's own webhook answers only once it is up. Without a retry one failed automated sync stays failed until the
+    # next commit, and Triggers never installs; glidepath-control-plane waits on Triggers' CRDs.
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m
