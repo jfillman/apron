@@ -116,6 +116,33 @@ class MultiArch(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("ghcr.io/acme/clearance-slack@sha256:" + AMD, out)
 
+    def test_a_listed_unreadable_image_is_skipped_loudly_and_strict_fails_it(self):
+        t = Tree(self, [MULTI])
+        os.remove(os.path.join(t.fix, MULTI + ".json"))
+        cm.UNREADABLE_OK["img0"] = "private (test)"
+        self.addCleanup(cm.UNREADABLE_OK.pop, "img0")
+        orig = cm.fetch
+
+        def denied(ref, fixtures=None, tries=3):
+            raise ApronError(f"{ref}: not found")
+        cm.fetch = denied
+        self.addCleanup(setattr, cm, "fetch", orig)
+        rc, out, _ = t.run()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("SKIP ghcr.io/acme/img0", out)
+        self.assertIn("1 skipped", out)
+        out2, err2 = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out2), contextlib.redirect_stderr(err2):
+            rc2 = cm.main(["--root", t.root, "--fixtures", t.fix, "--registry-owner", "acme", "--strict"])
+        self.assertEqual(rc2, 1)
+
+    def test_an_unlisted_unreadable_image_still_fails(self):
+        t = Tree(self, [MULTI])
+        os.remove(os.path.join(t.fix, MULTI + ".json"))
+        rc, out, _ = t.run()
+        self.assertEqual(rc, 1)
+        self.assertNotIn("SKIP", out)
+
     def test_a_comment_is_not_a_pin(self):
         t = Tree(self, [MULTI])
         with open(os.path.join(t.root, "templates", "x", "app.yaml"), "a") as f:

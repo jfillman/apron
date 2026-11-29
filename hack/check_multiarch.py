@@ -40,6 +40,12 @@ DIGEST_KEYS = {
 }
 REF = re.compile(r"(?<![A-Za-z0-9_./@-])((?:[a-z0-9-]+(?:\.[a-z0-9-]+)+|@@REGISTRY_HOST@@)(?::[0-9]+)?/[A-Za-z0-9_@./-]+?(?::[A-Za-z0-9_.-]+)?)@(sha256:[0-9a-f]{64})")
 SKIP_FILES = (".md",)
+# Images whose registry package this job's token cannot read: ghcr.io answers "not found" for a private package that was not shared
+# with the repo. Each is listed (repository name, last path part) with what to do; the check says SKIP for it, never ok, and
+# --strict (or MULTIARCH_STRICT=1) turns the skip back into a failure. Remove an entry once the package is readable.
+UNREADABLE_OK = {
+    "tower-debug": "private package: grant this repo read on it (Package settings > Manage Actions access), or make it public",
+}
 
 
 def default_owner(root, host="ghcr.io"):
@@ -142,6 +148,8 @@ def main(argv=None):
     ap.add_argument("--root", default=ROOT)
     ap.add_argument("--registry-host", default="ghcr.io")
     ap.add_argument("--registry-owner", help="what @@REGISTRY_OWNER@@ and the bare digests resolve to (default: the owner of the first ghcr.io pin in versions.yaml)")
+    ap.add_argument("--strict", action="store_true", default=bool(os.environ.get("MULTIARCH_STRICT")),
+                    help="an image in UNREADABLE_OK that cannot be read fails like any other")
     ap.add_argument("--fixtures", help="read DIR/<digest hex>.json instead of the registries (tests)")
     a = ap.parse_args(argv)
     try:
@@ -152,16 +160,21 @@ def main(argv=None):
     if not pins:
         print("error: found no digest-pinned image: the scan is looking at nothing", file=sys.stderr)
         return 1
-    bad = []
+    bad, skipped = [], []
     for ref in sorted(pins):
         try:
             why = verdict(ref, fetch(ref, a.fixtures))
         except (ApronError, OSError, ValueError) as e:
             why = f"{ref}: cannot read its manifest ({e})"
+            name = ref.split("@")[0].rsplit("/", 1)[-1]
+            if name in UNREADABLE_OK and not a.strict and re.search(r"not found|denied|unauthorized", str(e), re.I):
+                print(f"SKIP {ref}\n       not checked: {UNREADABLE_OK[name]}")
+                skipped.append(ref)
+                continue
         print(("FAIL " if why else "ok   ") + ref + ("" if not why else "\n       " + why + "\n       pinned at " + ", ".join(pins[ref][:3])))
         if why:
             bad.append(why)
-    print(f"{len(pins)} pinned images, {len(bad)} failing")
+    print(f"{len(pins)} pinned images, {len(bad)} failing, {len(skipped)} skipped (unreadable, listed in UNREADABLE_OK)")
     return 1 if bad else 0
 
 
