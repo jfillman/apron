@@ -50,6 +50,13 @@ step() { echo; echo "== $*"; }
 die() { echo "fresh-cluster: $*" >&2; exit 1; }
 kc() { kubectl --context "${CTX}" "$@"; }
 
+# The test owns its cluster: it runs only on a GitHub runner, and refuses a kind cluster or kubectl context of its name that
+# it did not create, so it can never install into, or plant Secrets in, a cluster someone else's kubeconfig points at.
+[ "${GITHUB_ACTIONS:-}" = true ] || die "GitHub Actions only (.github/workflows/fresh-cluster.yaml): it installs the whole dev profile"
+if kind get clusters 2>/dev/null | grep -qx "${NAME}" || kubectl config get-contexts -o name 2>/dev/null | grep -qx "${NAME}"; then
+  die "a kind cluster or kubectl context named ${NAME} already exists: this test only uses a cluster it creates"
+fi
+
 step "1. render ${NAME} (dev profile, kind runtime)"
 mkdir -p "${REPO}" "${SERVE}/fresh-cluster"
 # kind joins the docker network named kind when it exists; making it first gives the gateway address the render needs.
