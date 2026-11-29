@@ -1062,9 +1062,12 @@ func withPausedRegex(t *testing.T, as *argov1alpha1.ApplicationSet, from, to str
 // {shop: [dev, prod, qa], pay: [prod]}.
 func TestMigrationWindow(t *testing.T) {
 	w := startWith(t, "APRON_WINDOW_RENDER", false)
-	seed(w)
-	// shop-qa: tenant-onboarding's configMapGenerator branch (not protected, so not on the plugin).
+	// shop-qa: tenant-onboarding's configMapGenerator branch (not protected, so not on the plugin). It is in the repo before
+	// the sets are applied, so the first generation sees it. Adding it after seed() and relying on one refresh annotation
+	// raced the controller's first reconcile: a refresh that lands while that reconcile is running can be consumed by it
+	// (the annotation is cleared) without a second generation, and nothing else re-reads the repo (I-93: "shop-qa is gone").
 	w.repo.set("tenants/shop/qa/identity.yaml", identity("shop", "qa", "configMapGenerator: true\n"))
+	seed(w)
 	w.refresh()
 	want := map[string]string{"shop-dev": tenantSet, "shop-qa": tenantSet, "pay-dev": tenantSet, "shop-prod": gatedSet, "pay-prod": tenantSet}
 
