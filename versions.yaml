@@ -12,8 +12,8 @@ versions:
   # Clearance (55-clearance): the chart from oci://ghcr.io/jfillman/charts, and the image index it runs (the chart's
   # default tag pinned by digest). Cut by the clearance release workflow; bump both together.
   clearance:
-    chart: 0.58.0
-    imageDigest: sha256:40b3bb260da777b1f2295dff8347dafe284ac904e9c5eb4b74203fb50608caac
+    chart: 0.59.0
+    imageDigest: sha256:7793efa733482bec02ba994bcaced9876c9cc4cb34867e899d4c1c0c9155ce25
     # The Argo CD gate's images (clearance.gate.enabled; G-ARGO-4/5): ghcr.io/<owner>/clearance-cmp and clearance-wait
     # by digest, first published by clearance v0.33.0. Used only where clearance.gate.enabled.
     cmpImage: ghcr.io/jfillman/clearance-cmp@sha256:14258cafa506de72709e9bf3c04aaa6838cd95574359a102c443eaff54c73b89
@@ -28,10 +28,10 @@ versions:
     # digest (v0.58.0's index). Needs versions.clearance.chart 0.47.1 or later, which `apron check` says.
     slackImageDigest: sha256:028cb06ecd880f44e1e48fad1dc4f127f98832b61e2e99b336c9b7cdbb14939a
     # The Vanta test double and clearance-grc (clearance.vantaMock.enabled; docs/clearance-vanta-mock.md): the INDEX digests of
-    # ghcr.io/<owner>/clearance-grc and clearance-vanta-mock from the clearance release that first ships the double (0.59.0).
-    # Unset until that release exists; `apron check` refuses an enabled cluster without them.
-    # grcImageDigest: sha256:<64 hex>
-    # vantaMockImageDigest: sha256:<64 hex>
+    # ghcr.io/<owner>/clearance-grc and clearance-vanta-mock from clearance v0.59.0, the release that first ships the double.
+    # `apron check` refuses an enabled cluster without them.
+    grcImageDigest: sha256:94f4c2d4c2738dbaaea549a1a57806dcb26cd25d335e3ad476617832b31273bc
+    vantaMockImageDigest: sha256:16c75a8817034cc394f7c95688d1ad539688fce9bf018b6b4f3534450cd4bd2d
     # The Kubernetes audit collector (O-3; clearance.observe.enabled), first published by clearance v0.38.0.
     observeK8sImage: ghcr.io/jfillman/clearance-observe-k8s@sha256:3bced71f3a0f7d81e3348a7dd09c5f31e32463d0e6cf45b897a02e64169e7af4
     observeK8sChart: 0.58.0
