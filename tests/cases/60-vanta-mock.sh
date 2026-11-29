@@ -54,7 +54,8 @@ err="$(python3 hack/check.py --cluster "${TMP}/vm-old/cluster.yaml" 2>&1 >/dev/n
 grep -q "needs versions.clearance.chart 0.59.0" <<<"${err}" && ok "vanta mock: refused on an older chart" || bad "vanta mock: old chart accepted (${err})"
 rm -rf "${TMP}/vm-nodigest"
 new "${TMP}/vm-nodigest" dev eks-vm eks "${VM_COMMON[@]}" --set clearance.vantaMock.enabled=true --set clearance.vantaMock.clientId=c \
-  --set clearance.vantaMock.evidenceResourceId=e --set clearance.vantaMock.reportResourceId=r --set 'clearance.vantaMock.envs=[dev]'
+  --set clearance.vantaMock.evidenceResourceId=e --set clearance.vantaMock.reportResourceId=r --set 'clearance.vantaMock.envs=[dev]' \
+  --set versions.clearance.grcImageDigest= --set versions.clearance.vantaMockImageDigest=   # versions.yaml pins both since 0.59.0: unset them here
 err="$(python3 hack/check.py --cluster "${TMP}/vm-nodigest/cluster.yaml" 2>&1 >/dev/null)"
 grep -q "vantaMockImageDigest" <<<"${err}" && ok "vanta mock: refused without the image digests" || bad "vanta mock: no digest accepted (${err})"
 for bad_lb in 'https://:443' 'https://clearance.example.com:bad' 'https://clearance.example.com/path' 'http://clearance.example.com' 'https://a b.example.com'; do
