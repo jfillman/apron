@@ -38,6 +38,12 @@ DIGEST_KEYS = {
     "versions.clearance.vantaMockImageDigest": "{host}/{owner}/clearance-vanta-mock",
     "versions.trustManager.imageDigest": "quay.io/jetstack/trust-manager",
 }
+# Digests of images that no longer exist, kept in an admission allow-list only so objects that already carry them stay updatable (an
+# ephemeral container cannot be removed from a pod). Exact digest, never a repository: a retired digest is not pulled or checked, and
+# nothing else of that repository is exempt. Each says why; remove the entry when the digest leaves the templates.
+RETIRED_DIGESTS = {
+    "sha256:5554edfd06b79c0bb295d4df063107016abc48334614c9e34440bc099b497b8c": "tower-debug, deleted with its package; breakglass/policies.yaml keeps it admitted for pods that already run it",
+}
 REF = re.compile(r"(?<![A-Za-z0-9_./@-])((?:[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::[0-9]+)?|[a-z0-9-]+:[0-9]+|localhost|@@REGISTRY_HOST@@(?::[0-9]+)?)/[A-Za-z0-9_@./-]+?(?::[A-Za-z0-9_.-]+)?)@(sha256:[0-9a-f]{64})")
 SKIP_FILES = (".md",)
 # Images whose registry package this job's token cannot read: ghcr.io answers "not found" for a private package that was not shared
@@ -78,6 +84,8 @@ def collect(root, host="ghcr.io", owner=None):
     owner = owner or default_owner(root, host) or "OWNER-UNKNOWN"
 
     def add(repo, digest, where):
+        if digest in RETIRED_DIGESTS:
+            return
         repo = repo.replace("@@REGISTRY_HOST@@", host).replace("@@REGISTRY_OWNER@@", owner)
         repo = re.sub(r":[A-Za-z0-9_.-]+$", "", repo) if ":" in repo.rsplit("/", 1)[-1] else repo
         pins.setdefault(f"{repo}@{digest}", []).append(where)

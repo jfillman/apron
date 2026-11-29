@@ -136,6 +136,16 @@ class MultiArch(unittest.TestCase):
             rc2 = cm.main(["--root", t.root, "--fixtures", t.fix, "--registry-owner", "acme", "--strict"])
         self.assertEqual(rc2, 1)
 
+    def test_a_retired_digest_is_not_collected_but_the_same_repo_at_another_digest_is(self):
+        t = Tree(self, [MULTI])
+        cm.RETIRED_DIGESTS["sha256:" + AMD] = "gone (test)"
+        self.addCleanup(cm.RETIRED_DIGESTS.pop, "sha256:" + AMD)
+        with open(os.path.join(t.root, "templates", "x", "app.yaml"), "a") as f:
+            f.write(f"        image: ghcr.io/acme/img0@sha256:{AMD}\n")
+        pins = cm.collect(t.root, owner="acme")
+        self.assertNotIn("ghcr.io/acme/img0@sha256:" + AMD, pins)
+        self.assertIn("ghcr.io/acme/img0@sha256:" + MULTI, pins)
+
     def test_an_unlisted_unreadable_image_still_fails(self):
         t = Tree(self, [MULTI])
         os.remove(os.path.join(t.fix, MULTI + ".json"))
