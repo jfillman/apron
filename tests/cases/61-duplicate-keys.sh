@@ -93,6 +93,7 @@ def refused(text, want):
         raise SystemExit("accepted: " + text)
 refused("f: {<<: {n: 1, n: 2}}\n", "duplicate key '"'"'n'"'"'")
 refused("d: &d {<<: {n: 1, n: 2}}\ng: {<<: *d}\n", "duplicate key '"'"'n'"'"'")
+refused("a: &a {x: 1}\nb: &b {y: 2}\nf: {<<: *a, <<: *b}\n", "duplicate key '"'"'<<'"'"'")
 refused("f: {<<: 5}\n", "takes a mapping or a list of mappings")
 refused("f: {<<: [{a: 1}, 3]}\n", "takes a mapping or a list of mappings")
 d = strict_safe_load("a: &a {x: 1}\nb: &b {y: 2}\nf: {<<: [*a, *b], z: 3}\n", "v.yaml")

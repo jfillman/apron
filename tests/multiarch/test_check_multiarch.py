@@ -182,6 +182,18 @@ class MultiArch(unittest.TestCase):
         self.assertNotIn("ghcr.io/other/cmp@sha256:" + AMD, pins)
         self.assertEqual(cm.default_owner(t.root), "acme")
 
+    def test_a_hash_inside_a_quoted_string_is_not_a_comment(self):
+        t = Tree(self, [MULTI])
+        with open(os.path.join(t.root, "templates", "x", "app.yaml"), "a") as f:
+            f.write(f'        c: [{{name: app, args: [" # diag"], image: ghcr.io/acme/q@sha256:{AMD}}}]\n')
+        self.assertIn("ghcr.io/acme/q@sha256:" + AMD, cm.collect(t.root, owner="acme"))
+
+    def test_localhost_without_a_port_is_collected(self):
+        t = Tree(self, [MULTI])
+        with open(os.path.join(t.root, "templates", "x", "app.yaml"), "a") as f:
+            f.write(f"        image: localhost/team/app@sha256:{AMD}\n")
+        self.assertIn("localhost/team/app@sha256:" + AMD, cm.collect(t.root, owner="acme"))
+
     def test_a_comment_is_not_a_pin(self):
         t = Tree(self, [MULTI])
         with open(os.path.join(t.root, "templates", "x", "app.yaml"), "a") as f:

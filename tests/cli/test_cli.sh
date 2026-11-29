@@ -146,7 +146,7 @@ reset drspace
 OUTPUT="$(apron init prod --name drs --runtime kind --out "${WORK}/my dr" --repo-url "https://example.test/${OWNER}/gitops-drs.git" \
   --scm-owner "${OWNER}" "${FLEET[@]}" --push --dry-run 2>&1)" \
   && has "${OUTPUT}" "+ git -C ${WORK}/my\\ dr push -u origin HEAD:main" \
-  && has "${OUTPUT}" "+ git -C ${WORK}/my\\ dr add -A" && has "${OUTPUT}" "+ git -C ${WORK}/my\\ dr commit -q -m apron:\\ render\\ cluster\\ repo" \
+  && has "${OUTPUT}" "+ git -C ${WORK}/my\\ dr add -A" && has "${OUTPUT}" "+ git -C ${WORK}/my\\ dr diff --cached --quiet || git -C ${WORK}/my\\ dr commit -q -m apron:\\ render\\ cluster\\ repo" \
   && pass "init --dry-run --push: prints add, commit and push, each escaped (a directory with a space)" || fail "init --dry-run quoting"
 # a repo URL carrying shell metacharacters is printed inert (CWE-78 thread): the line, pasted, runs nothing
 reset drinj

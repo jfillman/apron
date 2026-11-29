@@ -195,7 +195,7 @@ push_repo() {
   step "push"
   if [ "${DRY_RUN}" = true ]; then
     run git -C "${dir}" add -A
-    run git -C "${dir}" commit -q -m "apron: render cluster repo"
+    printf '  + git -C %q diff --cached --quiet || git -C %q commit -q -m %q\n' "${dir}" "${dir}" "apron: render cluster repo"
     run git -C "${dir}" push -u origin HEAD:main
     return 0
   fi

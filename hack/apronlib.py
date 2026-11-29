@@ -161,9 +161,13 @@ def strict_safe_load(text, name="<string>"):
             return
         seen_nodes.add(id(node))
         seen = {}
+        merge_line = None
         for knode, vnode in node.value:
             line = knode.start_mark.line + 1
             if knode.tag == "tag:yaml.org,2002:merge":
+                if merge_line is not None:  # one `<<:` per mapping (several sources go in a list: <<: [*a, *b])
+                    raise ApronError(duplicate_key_message(name, "<<", merge_line, line))
+                merge_line = line
                 sources = vnode.value if isinstance(vnode, yaml.SequenceNode) else [vnode]
                 for src in sources:
                     if not isinstance(src, yaml.MappingNode):

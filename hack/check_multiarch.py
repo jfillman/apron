@@ -38,7 +38,7 @@ DIGEST_KEYS = {
     "versions.clearance.vantaMockImageDigest": "{host}/{owner}/clearance-vanta-mock",
     "versions.trustManager.imageDigest": "quay.io/jetstack/trust-manager",
 }
-REF = re.compile(r"(?<![A-Za-z0-9_./@-])((?:[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::[0-9]+)?|[a-z0-9-]+:[0-9]+|@@REGISTRY_HOST@@(?::[0-9]+)?)/[A-Za-z0-9_@./-]+?(?::[A-Za-z0-9_.-]+)?)@(sha256:[0-9a-f]{64})")
+REF = re.compile(r"(?<![A-Za-z0-9_./@-])((?:[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::[0-9]+)?|[a-z0-9-]+:[0-9]+|localhost|@@REGISTRY_HOST@@(?::[0-9]+)?)/[A-Za-z0-9_@./-]+?(?::[A-Za-z0-9_.-]+)?)@(sha256:[0-9a-f]{64})")
 SKIP_FILES = (".md",)
 # Images whose registry package this job's token cannot read: ghcr.io answers "not found" for a private package that was not shared
 # with the repo. Each is listed (repository name, last path part) with what to do; the check says SKIP for it, never ok, and
@@ -49,8 +49,17 @@ UNREADABLE_OK = {  # keyed by the full repository ({host} and {owner} are the re
 
 
 def _code(line):
-    """The line without its comment: from a # that starts the line or follows a space."""
-    return re.split(r"(?:^|\s)#", line, maxsplit=1)[0]
+    """The line without its comment: from a # that starts the line or follows a space, outside a quoted string."""
+    quote = None
+    for i, ch in enumerate(line):
+        if quote:
+            if ch == quote:
+                quote = None
+        elif ch in "\"'" and (i == 0 or not line[i - 1].isalnum()):
+            quote = ch
+        elif ch == "#" and (i == 0 or line[i - 1] in " \t"):
+            return line[:i]
+    return line
 
 
 def default_owner(root, host="ghcr.io"):
