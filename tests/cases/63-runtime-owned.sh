@@ -42,6 +42,9 @@ refuse "pinZone set by hand on eks" "${K}/dev" 'ci: {pinZone: false}'
 refuse "ciliumEntity set to null on eks" "${K}/dev" 'networkPolicy: {ciliumEntity: null}'
 refuse "coschedule set to null on eks" "${K}/dev" 'ci: {coschedule: null}'
 refuse "pinZone set to null on eks" "${K}/dev" 'ci: {pinZone: null}'
+refuse "ci set to null on eks (a parent that is not a mapping)" "${K}/dev" 'ci: null'
+refuse "networkPolicy set to null on eks" "${K}/dev" 'networkPolicy: null'
+refuse "ci set to a string on eks" "${K}/dev" 'ci: pipelineruns'
 refuse "coschedule set by hand on a lab" "${LAB}/dev" 'ci: {coschedule: pipelineruns}'
 for k in networkPolicy.ciliumEntity ci.coschedule ci.pinZone; do
   d="$(mktemp -d "${TMP}/refuse-named-XXXXXX")"

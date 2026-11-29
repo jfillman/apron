@@ -476,11 +476,14 @@ RUNTIME_OWNED_KEYS = ("ci.coschedule", "ci.pinZone", "networkPolicy.ciliumEntity
 
 def runtime_owned_set(raw):
     """The runtime-owned keys a cluster.yaml sets (whatever the value): the raw file, before the layers merge in."""
-    def present(d, dotted):  # key presence, so an explicit `key: null` counts as set
-        for part in dotted.split("."):
+    def present(d, dotted):  # key presence: an explicit `key: null`, or a parent that is not a mapping (`ci: null`), counts as set
+        parts = dotted.split(".")
+        for i, part in enumerate(parts):
             if not isinstance(d, dict) or part not in d:
                 return False
             d = d[part]
+            if i < len(parts) - 1 and not isinstance(d, dict):
+                return True
         return True
     return [k for k in RUNTIME_OWNED_KEYS if present(raw, k)]
 
