@@ -29,6 +29,19 @@ spec:
               has no automated sync and differs from its target. Run `argocd app diff {{ $labels.name }}` (or read
               status.sync.revision on the Application) to see the commit it is behind on, then sync it or hand it over. Why it
               is manual: the hangar.io/sync-manual-reason annotation, and docs/sync-policies.md in apron.
+        # An automated app that stays OutOfSync is stuck, not waiting for a person: a failed sync that is not retried, a manifest
+        # removed from git while `prune` is off (the object stays), or a resource another controller keeps changing.
+        - alert: ArgoCDAutomatedAppOutOfSync
+          expr: max by (name, project, repo, dest_namespace) (argocd_app_info{autosync_enabled="true", sync_status="OutOfSync"}) == 1
+          for: 2h
+          labels: {severity: warning}
+          annotations:
+            summary: "Argo CD app {{ $labels.name }} (automated sync) has stayed OutOfSync for more than two hours"
+            description: >-
+              {{ $labels.name }} (project {{ $labels.project }}, source {{ $labels.repo }}, namespace {{ $labels.dest_namespace }})
+              syncs automatically but still differs from its target. Read its conditions and last operation
+              (`argocd app get {{ $labels.name }}`): a failed sync is not retried for the same commit, and with `prune` off a
+              manifest removed from git leaves its object behind. Pruning is the owner's call, not this alert's.
         # The rule above is silent if Argo CD's metrics stop arriving; say so instead.
         - alert: ArgoCDAppMetricsMissing
           expr: absent(argocd_app_info)

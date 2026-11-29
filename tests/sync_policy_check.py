@@ -48,7 +48,9 @@ def main(inv_path, roots):
             seen.add(name)
             where = f"{os.path.basename(root.rstrip('/'))}:{rel}"
             sp = (doc.get("spec") or {}).get("syncPolicy") or {}
-            is_auto = bool(sp.get("automated"))
+            auto = sp.get("automated")
+            # Argo CD: automated sync is on when the block is present and `enabled` is absent or true (not merely non-empty).
+            is_auto = isinstance(auto, dict) and auto.get("enabled") is not False
             reason = ((doc["metadata"].get("annotations") or {}).get(REASON) or "").strip()
             if name not in automated and name not in manual:
                 problems.append(f"{where}: {name} is not in the inventory (add it to automated or manual)")

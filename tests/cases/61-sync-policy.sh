@@ -37,6 +37,7 @@ fi
 for d in "${LAB}/dev" "${K}/dev" "${K}/man"; do
   R="${d}/40-observability/argocd-sync-alerts/rule.yaml"
   has "${R}" 'argocd_app_info\{autosync_enabled="false", sync_status="OutOfSync"\}' "sync alert (${d##*/}): selects manual apps that are OutOfSync"
+  has "${R}" 'alert: ArgoCDAutomatedAppOutOfSync' "sync alert (${d##*/}): also covers automated apps that stay OutOfSync"
   has "${R}" '^          for: 1h$' "sync alert (${d##*/}): for more than an hour"
   has "${R}" 'release: kube-prometheus-stack' "sync alert (${d##*/}): carries the stack's ruleSelector label"
   has "${d}/40-observability/argocd-sync-alerts/servicemonitor.yaml" 'app.kubernetes.io/name: argocd-metrics' "sync alert (${d##*/}): scrapes Argo CD's metrics Service"

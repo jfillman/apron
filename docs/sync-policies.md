@@ -44,6 +44,7 @@ application controller (`argocd-metrics`, port 8082) and a PrometheusRule `argoc
 - `ArgoCDManualAppOutOfSync` (severity `warning`): `argocd_app_info{autosync_enabled="false", sync_status="OutOfSync"}` for more than
   one hour. It names the app, its project, source repo and namespace. `argocd_app_info` has no revision label, so the description
   gives the command that shows the commit the app is behind on (`argocd app diff <app>`; the Application's `status.sync.revision`).
+- `ArgoCDAutomatedAppOutOfSync` (warning): the same for an automated app (`autosync_enabled="true"`) that stays OutOfSync for more than two hours, which means it is stuck: a failed sync is not retried for the same commit, or a manifest was removed from git while `prune` is off. Pruning stays the owner's decision.
 - `ArgoCDAppMetricsMissing`: no `argocd_app_info` for 15 minutes, because the first rule is silent without the metric.
 
 Routing is what every Hangar PrometheusRule uses: the label `release: kube-prometheus-stack` (the stack's rule selector) in
@@ -57,5 +58,5 @@ This is the step added to the rollout chain (hangar spec, "The release chain", a
 > After a gitops merge, list the apps it made OutOfSync and sync or hand over each one:
 > `kubectl --context <cluster> get applications.argoproj.io -n argocd -o jsonpath='{range .items[?(@.status.sync.status=="OutOfSync")]}{.metadata.name}{"\t"}{.spec.syncPolicy.automated}{"\n"}{end}'`.
 > An empty second column is a manual app: sync it (or hand it to the owner with the reason from its
-> `hangar.io/sync-manual-reason` annotation). An automated app that stays OutOfSync is a different problem: read its conditions.
+> `hangar.io/sync-manual-reason` annotation). An automated app that stays OutOfSync for two hours raises `ArgoCDAutomatedAppOutOfSync`: read its conditions.
 > If nobody does this within the hour, `ArgoCDManualAppOutOfSync` fires.

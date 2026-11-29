@@ -197,5 +197,10 @@ spec:
   syncPolicy:
     automated:
       selfHeal: true
+    # Renders a ServiceMonitor: the first sync can run before kube-prometheus-stack has installed its CRD, and an automated
+    # sync is not retried for the same commit unless a retry block says so.
+    retry:
+      limit: 5
+      backoff: {duration: 1m, factor: 2, maxDuration: 10m}
     syncOptions:
       - CreateNamespace=true
