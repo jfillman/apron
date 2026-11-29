@@ -25,3 +25,11 @@ tower:
   trust: eks-oidc               # Tower's users are hangar:<tower>:system:serviceaccount:<ns>:<sa> (EKS username prefix)
 components:
   metricsServer: false          # Terraform installs the EKS metrics-server add-on
+ci:
+  # Runtime-owned (docs/eks-runtime.md): a cluster.yaml may not set coschedule or pinZone (apron check refuses it).
+  coschedule: pipelineruns     # EBS volumes are ReadWriteOnce: one PipelineRun's pods share one node
+  pinZone: true                # a build runs in ONE zone: EBS volumes (workspace PVCs and the per-app build-cache PVC) bind to
+                               # the zone of their first consumer and cannot move; the affinity assistant is pinned to the zone below
+  zoneSuffix: b                # the pinned zone is <runtime.eks.region><zoneSuffix>; a cluster may set this one (its CI nodes' zone)
+networkPolicy:
+  ciliumEntity: false          # runtime-owned: the VPC CNI matches the API server by ipBlock; there are no cilium.io CRDs

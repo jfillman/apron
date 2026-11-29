@@ -31,3 +31,8 @@ traefik:
   httpsNodePort: 30443
 components:
   metricsServer: true          # kind ships no metrics-server
+ci:
+  coschedule: disabled         # runtime-owned (docs/eks-runtime.md): node-pinned local storage already puts a run on one node
+  pinZone: false
+networkPolicy:
+  ciliumEntity: true           # runtime-owned: Cilium's kube-apiserver entity in chart NetworkPolicies

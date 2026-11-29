@@ -13,7 +13,7 @@ import sys
 from urllib.parse import urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from apronlib import (EKS_ISSUER, LAB_ONLY_KEYS, ApronError, product_domain_problems, clearance_slack_problems, clearance_vanta_mock_problems, endpoint_problems, gate_migration_window, gate_rule, gate_rule_problems, get,  # noqa: E402
+from apronlib import (RUNTIME_OWNED_KEYS, EKS_ISSUER, LAB_ONLY_KEYS, ApronError, product_domain_problems, clearance_slack_problems, clearance_vanta_mock_problems, endpoint_problems, gate_migration_window, gate_rule, gate_rule_problems, get,  # noqa: E402
                       jwks_url, lab_networking, load_yaml, parse_vkey, resolve, tenant_sync_paused)
 
 DEFAULT_ISSUER = "https://kubernetes.default.svc.cluster.local"
@@ -152,6 +152,15 @@ def violations(v, fleet=None):
     eks = get(v, "runtime.type") == "eks"
     if get(v, "runtime.type") not in ("kiac", "kind", "existing", "eks"):
         add(f"runtime must be kiac, kind, existing or eks (got {get(v, 'runtime.type')!r})")
+    # AW-1: a value the runtime file owns is the runtime's, not the cluster's (docs/eks-runtime.md).
+    for key in v.get("_runtimeOwnedSet") or []:
+        add(f"{key} is owned by runtimes/{get(v, 'runtime.type')}.yaml: remove it from cluster.yaml (it differs by runtime, not by "
+            "cluster; docs/eks-runtime.md)")
+    if get(v, "ci.pinZone") is True:
+        sfx = get(v, "ci.zoneSuffix")
+        if not (isinstance(sfx, str) and re.fullmatch(r"[a-z]", sfx)) or not get(v, "runtime.eks.region"):
+            add(f"ci.zoneSuffix must be one letter (b for us-east-1b) on a runtime that pins CI to a zone, and "
+                f"runtime.eks.region must be set (got {sfx!r})")
     for key in ("scm.owner", "registry.owner"):
         if not get(v, key):
             add(f"{key} is required (no default owner): pass --scm-owner (and --registry-owner if it differs)")

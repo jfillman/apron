@@ -468,6 +468,26 @@ LAB_ONLY_KEYS = ("tower.hostAliasIP", "fleet.hubAddress", "clearance.gate.hostAl
                 "clearance.slack.idp.hostAlias")
 
 
+# AW-1: values the runtime file owns (runtimes/<type>.yaml). A cluster.yaml never sets them: they differ because of the
+# runtime (EKS's EBS volumes and VPC CNI), not because of the cluster. `apron check` refuses one set by hand. The zone
+# suffix is not here: which zone a cluster's CI nodes are in is the cluster's own fact (docs/eks-runtime.md).
+RUNTIME_OWNED_KEYS = ("ci.coschedule", "ci.pinZone", "networkPolicy.ciliumEntity")
+
+
+def runtime_owned_set(raw):
+    """The runtime-owned keys a cluster.yaml sets (whatever the value): the raw file, before the layers merge in."""
+    def present(d, dotted):  # key presence: an explicit `key: null`, or a parent that is not a mapping (`ci: null`), counts as set
+        parts = dotted.split(".")
+        for i, part in enumerate(parts):
+            if not isinstance(d, dict) or part not in d:
+                return False
+            d = d[part]
+            if i < len(parts) - 1 and not isinstance(d, dict):
+                return True
+        return True
+    return [k for k in RUNTIME_OWNED_KEYS if present(raw, k)]
+
+
 def lab_networking(v):
     return get(v, "runtime.labNetworking") is True
 
@@ -636,6 +656,7 @@ def fleet_foreign_clusters(v, fleet_path):
 def resolve(cluster_path, root=ROOT):
     raw = load_yaml(cluster_path)
     v = fold_legacy_provenance(raw, derive(layered(raw, root)))
+    v["_runtimeOwnedSet"] = runtime_owned_set(raw)  # for apron check; dropped from the CLI's values
     # The fleet file beside cluster.yaml (the hub's repo carries it). Derived, never set in cluster.yaml.
     v["fleetForeignClusters"] = fleet_foreign_clusters(v, os.path.join(os.path.dirname(os.path.abspath(cluster_path)), "clusters.yaml"))
     return v
