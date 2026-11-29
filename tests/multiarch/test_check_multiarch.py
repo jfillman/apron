@@ -136,15 +136,29 @@ class MultiArch(unittest.TestCase):
             rc2 = cm.main(["--root", t.root, "--fixtures", t.fix, "--registry-owner", "acme", "--strict"])
         self.assertEqual(rc2, 1)
 
-    def test_a_retired_digest_is_not_collected_but_the_same_repo_at_another_digest_is(self):
+    def test_a_retired_digest_is_skipped_only_in_its_allow_list_file(self):
         t = Tree(self, [MULTI])
-        cm.RETIRED_DIGESTS["sha256:" + AMD] = "gone (test)"
+        allow = "templates/30-policy/breakglass/policies.yaml"
+        cm.RETIRED_DIGESTS["sha256:" + AMD] = (allow, "gone (test)")
         self.addCleanup(cm.RETIRED_DIGESTS.pop, "sha256:" + AMD)
-        with open(os.path.join(t.root, "templates", "x", "app.yaml"), "a") as f:
-            f.write(f"        image: ghcr.io/acme/img0@sha256:{AMD}\n")
+        os.makedirs(os.path.dirname(os.path.join(t.root, allow)), exist_ok=True)
+        with open(os.path.join(t.root, allow), "w") as f:
+            f.write(f"      expression: \"['ghcr.io/acme/img0@sha256:{AMD}']\"\n")
         pins = cm.collect(t.root, owner="acme")
         self.assertNotIn("ghcr.io/acme/img0@sha256:" + AMD, pins)
         self.assertIn("ghcr.io/acme/img0@sha256:" + MULTI, pins)
+
+    def test_a_retired_digest_pinned_in_a_workload_template_is_still_checked_and_fails(self):
+        t = Tree(self, [MULTI])
+        cm.RETIRED_DIGESTS["sha256:" + AMD] = ("templates/30-policy/breakglass/policies.yaml", "gone (test)")
+        self.addCleanup(cm.RETIRED_DIGESTS.pop, "sha256:" + AMD)
+        with open(os.path.join(t.root, "templates", "x", "app.yaml"), "a") as f:
+            f.write(f"        image: ghcr.io/acme/img0@sha256:{AMD}\n")
+        self.assertIn("ghcr.io/acme/img0@sha256:" + AMD, cm.collect(t.root, owner="acme"))
+        os.remove(os.path.join(t.fix, AMD + ".json")) if os.path.exists(os.path.join(t.fix, AMD + ".json")) else None
+        rc, out, _ = t.run()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("FAIL ghcr.io/acme/img0@sha256:" + AMD, out)
 
     def test_an_unlisted_unreadable_image_still_fails(self):
         t = Tree(self, [MULTI])
