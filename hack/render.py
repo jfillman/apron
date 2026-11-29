@@ -21,7 +21,7 @@ import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tower_reads import catalog_rules  # noqa: E402
-from apronlib import (FOREIGN_CLUSTERS_MIN_CHART, LAB_ONLY_KEYS, ROOT, ApronError, clearance_slack_problems, clearance_slack_url, clearance_vanta_mock_problems, evaluate, gate_agent_ceiling,  # noqa: E402
+from apronlib import (FOREIGN_CLUSTERS_MIN_CHART, LAB_ONLY_KEYS, ROOT, ApronError, product_domain_problems, clearance_slack_problems, clearance_slack_url, clearance_vanta_mock_problems, evaluate, gate_agent_ceiling,  # noqa: E402
                       gate_migration_window, gate_rule, get, jwks_url, lab_networking, parse_vkey, resolve, tenant_sync_paused)
 
 TOKEN = re.compile(r"@@([A-Z0-9_]+)@@")
@@ -227,6 +227,7 @@ def tokens(v):
         "AGENTRUN_REAPER_SCHEDULE": cron_schedule(g("autopilot.reaperSchedule", "") or "7-59/10 * * * *", "autopilot.reaperSchedule"),
         **signing_tokens(v, g),
         **clearance_tokens(g),
+        **clearance_product_domain_tokens(g),
         **clearance_tls_tokens(g),
         **clearance_slack_tokens(v, g),
         **clearance_vanta_mock_tokens(v, g),
@@ -485,6 +486,20 @@ def clearance_tokens(g):
         "CLEARANCE_CORE_STARTUP_SECONDS": str(int((c("core", {}) or {}).get("startupSeconds", 0) or 0)),
         # The Clearance GitHub App's id (public; its key and webhook secret stay in Infisical).
         "CLEARANCE_GITHUB_APP_ID": str(c("githubAppId", "") or ""),
+    }
+
+
+def clearance_product_domain_tokens(g):
+    """The product domain (clearance N-7): the core's and the agent's productDomain, the agent's domainMigration.step and
+    the plugin sidecars' CLEARANCE_PRODUCT_DOMAIN and CLEARANCE_DOMAIN_STEP. Only read under `#@if clearance.productDomain`;
+    unset, nothing renders. The product domain's admission policies (`clearance product-domain policy`) are the cutover's,
+    not rendered yet (clearance docs/product-domain.md, "The cutover")."""
+    problems = product_domain_problems(g)
+    if problems:
+        raise ApronError(problems[0])
+    return {
+        "CLEARANCE_PRODUCT_DOMAIN": str(g("clearance.productDomain", "") or ""),
+        "CLEARANCE_DOMAIN_STEP": str(g("clearance.gate.domainStep", None) or 1),
     }
 
 

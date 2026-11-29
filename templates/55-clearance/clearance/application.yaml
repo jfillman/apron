@@ -39,6 +39,11 @@ spec:
         delegates: @@CLEARANCE_DELEGATES_LIST@@
         admins: @@CLEARANCE_ADMINS_LIST@@
         audience: clearance
+#@if clearance.productDomain
+        # The product domain (clearance.productDomain; clearance N-7, docs/product-domain.md): attestations are signed with
+        # https://<domain>/change-attestation/v1, and the api accepts it beside the legacy type. Unset: the legacy names.
+        productDomain: "@@CLEARANCE_PRODUCT_DOMAIN@@"
+#@end
         # Hangar's policy bundle (clearance-config's bundle-hangar.yaml, vendored from autopilot at
         # versions.autopilot.gateway) and its source: Glidepath's contract from glidepath-api, read with the core's
         # service-account token. If glidepath-api does not answer at start the bundle is degraded (its tools denied
