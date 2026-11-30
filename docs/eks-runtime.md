@@ -38,6 +38,11 @@ a different allow-list: `cluster.yaml`, from Terraform's `apron_values`). Storag
 are Terraform's (hangar-infra: the `gp3` StorageClass, `WaitForFirstConsumer`); Apron renders no StorageClass or spread
 rule, so there is no Apron value to move.
 
+**Other runtimes with an NLB.** `traefik.loadBalancer.targetType` and `alpnPolicy` are owned only where a runtime file
+states them (eks). On a runtime that does not, a `cluster.yaml` that sets `traefik.loadBalancer.certificateArn` must now
+also set both, and `apron check` refuses it otherwise, naming the missing key. Before upgrading such a cluster, add them,
+for example `targetType: ip` and `alpnPolicy: HTTP2Preferred`; a cluster without `certificateArn` needs neither.
+
 ## One build, one zone (I-92)
 
 EBS volumes bind to the zone of their first consumer (`gp3` is `WaitForFirstConsumer`) and cannot move. A build uses two
