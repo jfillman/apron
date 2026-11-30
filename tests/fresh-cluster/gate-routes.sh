@@ -12,7 +12,10 @@
 set -euo pipefail
 CTX="$1"; DOMAIN="$2"
 HOST="clearance.${DOMAIN}"
-NS=app-fresh-cicd
+# The verifier-app binding (DG-VERIFIER-APP) lets app-<app>-cicd/pipeline-runner register changes for <app> only, so the
+# namespace's app and the registered app below must be the same.
+APP=fresh
+NS=app-${APP}-cicd
 kc() { kubectl --context "${CTX}" "$@"; }
 kc get namespace "${NS}" >/dev/null 2>&1 || kc create namespace "${NS}" >/dev/null
 kc -n "${NS}" get serviceaccount pipeline-runner >/dev/null 2>&1 || kc -n "${NS}" create serviceaccount pipeline-runner >/dev/null
@@ -27,7 +30,7 @@ call() { # call METHOD PATH [BODY]: prints the HTTP status; the body lands in ${
 }
 
 head="$(openssl rand -hex 20)"
-body="$(jq -nc --arg head "${head}" --arg tree "sha256:$(openssl rand -hex 32)" '{app: "fresh-cluster-app", env: "prod",
+body="$(jq -nc --arg app "${APP}" --arg head "${head}" --arg tree "sha256:$(openssl rand -hex 32)" '{app: $app, env: "prod",
   cluster: "fresh-remote", repo: "fresh-cluster/gitops", pr: 1, head: $head, proposer: "user:fresh-cluster",
   proposerKind: "person", owner: "group:default/fresh-cluster", protected: true, treeDigest: $tree,
   paths: ["docs/README.md"], linesChanged: 1, checks: {ci: "pass", provenance: "not-agent", render: "ok"}}')"
