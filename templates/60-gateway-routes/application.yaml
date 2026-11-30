@@ -27,5 +27,18 @@ spec:
   syncPolicy:
     automated:
       selfHeal: true
+    # Each route lives in its backend's namespace, which another Application owns: tekton-pipelines (tekton-operator,
+    # wave -1 there), observability, infisical, rekor-system, argocd-apps, some of them manual syncs. On a fresh cluster
+    # (AW-5, W-82) this Application synced first, its sync gave up (retried 5 times, no retry policy set here) before
+    # tekton-operator's sync made tekton-pipelines, and the routes stayed unapplied. The retry (15 tries, 30s doubling to
+    # 5m: about an hour) covers the other Applications' first syncs, and SkipDryRunOnMissingResource the Gateway API
+    # CRDs (10-crds-operators/gateway-api) arriving in the same window.
     syncOptions:
       - CreateNamespace=true
+      - SkipDryRunOnMissingResource=true
+    retry:
+      limit: 15
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

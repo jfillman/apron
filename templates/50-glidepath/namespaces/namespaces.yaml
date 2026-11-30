@@ -1,0 +1,16 @@
+# platform-system and platform-catalog (application.yaml says why they are declared here). Never pruned or deleted with
+# the Application: glidepath-control-plane, glidepath-api and every release Pipeline live in them. On a cluster that
+# already has them (made by CreateNamespace), this Application adopts them and sets nothing but what is here.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: platform-system
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: platform-catalog
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false

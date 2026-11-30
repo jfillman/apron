@@ -27,6 +27,7 @@ automated:
   - gateway-routes
   - glidepath-catalog
   - glidepath-control-plane
+  - glidepath-namespaces
   - hangar-dev-root
   - hangar-prod-root
   - holmesgpt

@@ -45,6 +45,32 @@ and names `glidepath-control-plane` with `fulcio-system` in its reason, so an un
 pass it. It runs nightly, by hand, and on a pull request or push that changes the test itself.
 Otherwise it stops at its first step.
 
+## Ordering on a fresh cluster
+
+The root app-of-apps waits on no child Application's health, so each Application must reach Synced and Healthy on its
+own, whatever order its dependencies arrive in. The test found six places where one did not (board strips W-80 to W-85).
+The rules the fixes follow:
+
+- **A namespace another Application needs is declared, early and never pruned.** `50-glidepath/namespaces`
+  (`glidepath-namespaces`, wave -1) declares `platform-system` and `platform-catalog`, as `50-glidepath/sigstore-namespace`
+  declares `fulcio-system` and `tekton-operator/namespace.yaml` declares `tekton-pipelines`. Each carries
+  `Prune=false,Delete=false`. `glidepath-control-plane`'s PreSync hooks need `platform-catalog` (W-84), and
+  `backstage-ingestor-rbac`'s glidepath-api grants need `platform-system` (W-81).
+- **An Application whose kinds come from another Application's CRDs skips the dry run for them**
+  (`SkipDryRunOnMissingResource=true`), so the dry run does not refuse the whole sync. These are `autopilot-gateway` and
+  `clearance-config` (CloudNativePG's `Cluster`: W-80), `clearance`, `glidepath-catalog` (Tekton's `Task` and `Pipeline`: W-83),
+  `gateway-routes` and `tekton-operator`.
+- **Each of those, and each one that waits on another's namespace, retries for about an hour** (15 tries, 30s doubling to
+  5m). That covers the manual syncs a person makes in after-up.md's order, and the Tekton operator's install. When the
+  retries run out, a person syncs the Application by hand once its dependency is there. `gateway-routes` gave up after 5
+  tries before `tekton-operator` made `tekton-pipelines` (W-82). The namespace #324 added in `tekton-operator` was
+  necessary for that fix, but it did not fix it alone.
+- **No wave blocks on a resource whose source comes later.** PaC's ExternalSecret (`pipelines-as-code-secret`) reads
+  `platform-secret-store`, which `glidepath-control-plane` makes, and `glidepath-control-plane` waits on Tekton. That
+  ExternalSecret is now `tekton-operator`'s last wave (3), after the TektonConfig, so Tekton installs first.
+- **A policy is one the runtime's CNI enforces.** kind runs Calico, so `runtimes/kind.yaml` sets
+  `networkPolicy.ciliumEntity: false`: Clearance's API-server rule is an ipBlock, and there is no CiliumNetworkPolicy (W-85).
+
 ## CronJobs that start before their CRDs
 
 The AgentRun reaper's CronJob (`55-autopilot/agentrun-reaper`) syncs with the root. Its CRD only arrives once Crossplane

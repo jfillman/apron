@@ -40,3 +40,16 @@ spec:
   syncPolicy:
     automated:
       selfHeal: true
+    # A fresh cluster (AW-5, W-80): autopilot-pg (postgres.yaml) is a CloudNativePG Cluster, and cloudnative-pg is a
+    # manual sync (docs/after-up.md), so this Application syncs before postgresql.cnpg.io/v1 is served (the ExternalSecret
+    # and ServiceMonitor CRDs can be later too). SkipDryRunOnMissingResource: the dry run no longer refuses the whole
+    # sync, so the waves before autopilot-pg apply; the retry (15 tries, 30s doubling to 5m: about an hour) runs it again
+    # until the operator is installed. After that, a person syncs it (the retries are used up).
+    syncOptions:
+      - SkipDryRunOnMissingResource=true
+    retry:
+      limit: 15
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

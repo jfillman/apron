@@ -313,7 +313,8 @@ subjects:
     apiGroup: rbac.authorization.k8s.io
     name: @@TOWER_USER_INGESTOR@@
 ---
-#@if isControlPlane
+#@if isControlPlane and components.glidepath
+# Only with Glidepath: glidepath-api and its namespace, platform-system (50-glidepath/namespaces), come with it.
 # glidepath-api through the API server's services/proxy (2026-10-25, glidepath docs/admin/api.md): Tower's every CI/CD
 # read (runs, live runs and logs, release state, image evidence, tests). glidepath-api checks the token again itself
 # (sent in X-Glidepath-Authorization, since the proxy drops Authorization) and authorizes every read, so this grant
@@ -335,7 +336,7 @@ rules:
     verbs: ["get"]
 #@end
 ---
-#@if isControlPlane
+#@if isControlPlane and components.glidepath
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
