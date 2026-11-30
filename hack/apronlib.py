@@ -471,11 +471,16 @@ LAB_ONLY_KEYS = ("tower.hostAliasIP", "fleet.hubAddress", "clearance.gate.hostAl
 # AW-1: values the runtime file owns (runtimes/<type>.yaml). A cluster.yaml never sets them: they differ because of the
 # runtime (EKS's EBS volumes and VPC CNI), not because of the cluster. `apron check` refuses one set by hand. The zone
 # suffix is not here: which zone a cluster's CI nodes are in is the cluster's own fact (docs/eks-runtime.md).
-RUNTIME_OWNED_KEYS = ("ci.coschedule", "ci.pinZone", "networkPolicy.ciliumEntity")
+RUNTIME_OWNED_KEYS = ("ci.coschedule", "ci.pinZone", "ci.workspaceFsGroup", "networkPolicy.ciliumEntity")
+# Owned only by a runtime whose file states them (a lab hand-sets tower.issuerType; only eks fixes it): the key a cluster.yaml
+# may not set on such a runtime. eks: the NLB's target type and ALPN policy, and the OIDC issuer type (AW-3's jwks_url then
+# gives <issuer>/keys from the runtime file, not from a guess).
+RUNTIME_OWNED_WHEN_STATED = ("traefik.loadBalancer.targetType", "traefik.loadBalancer.alpnPolicy", "tower.issuerType")
 
 
-def runtime_owned_set(raw):
-    """The runtime-owned keys a cluster.yaml sets (whatever the value): the raw file, before the layers merge in."""
+def runtime_owned_set(raw, runtime_file=None):
+    """The runtime-owned keys a cluster.yaml sets (whatever the value): the raw file, before the layers merge in. The
+    WHEN_STATED keys count only when runtime_file (the runtime's own yaml, as loaded) states them."""
     def present(d, dotted):  # key presence: an explicit `key: null`, or a parent that is not a mapping (`ci: null`), counts as set
         parts = dotted.split(".")
         for i, part in enumerate(parts):
@@ -485,7 +490,8 @@ def runtime_owned_set(raw):
             if i < len(parts) - 1 and not isinstance(d, dict):
                 return True
         return True
-    return [k for k in RUNTIME_OWNED_KEYS if present(raw, k)]
+    keys = list(RUNTIME_OWNED_KEYS) + [k for k in RUNTIME_OWNED_WHEN_STATED if runtime_file and present(runtime_file, k)]
+    return [k for k in keys if present(raw, k)]
 
 
 def lab_networking(v):
@@ -656,7 +662,9 @@ def fleet_foreign_clusters(v, fleet_path):
 def resolve(cluster_path, root=ROOT):
     raw = load_yaml(cluster_path)
     v = fold_legacy_provenance(raw, derive(layered(raw, root)))
-    v["_runtimeOwnedSet"] = runtime_owned_set(raw)  # for apron check; dropped from the CLI's values
+    rt_name = runtime_name(raw)
+    rt_file = os.path.join(root, "runtimes", f"{rt_name}.yaml")
+    v["_runtimeOwnedSet"] = runtime_owned_set(raw, load_yaml(rt_file) if rt_name and os.path.exists(rt_file) else None)  # for apron check; dropped from the CLI's values
     # The fleet file beside cluster.yaml (the hub's repo carries it). Derived, never set in cluster.yaml.
     v["fleetForeignClusters"] = fleet_foreign_clusters(v, os.path.join(os.path.dirname(os.path.abspath(cluster_path)), "clusters.yaml"))
     return v

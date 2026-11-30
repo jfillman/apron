@@ -75,6 +75,9 @@ the render with `file:line`.
 | `@@TRAEFIK_LB_CLASS@@` | `traefik.loadBalancer.class` - the Service's `loadBalancerClass` (runtime eks: `service.k8s.aws/nlb`) |
 | `@@CI_COSCHEDULE@@` | `ci.coschedule`, owned by `runtimes/<type>.yaml` (`pipelineruns` on eks, `disabled` elsewhere): Tekton's `pipeline.coschedule`. A cluster.yaml that sets it is refused (docs/eks-runtime.md) |
 | `@@CI_ZONE@@` | `<runtime.eks.region><ci.zoneSuffix>` (`us-east-1b`) when the runtime sets `ci.pinZone` (eks), the zone Tekton's affinity assistant is pinned to; empty otherwise (optional; only used under `#@if ci.pinZone`) |
+| `@@CI_FSGROUP@@` | `ci.workspaceFsGroup`, owned by `runtimes/<type>.yaml` (65532 on every runtime): the fsGroup the tekton-workspace-fsgroup MutatingPolicy sets on TaskRun pods (EBS volumes mount root-owned) |
+| `@@TRAEFIK_LB_TARGET_TYPE@@` | `traefik.loadBalancer.targetType`, owned by `runtimes/eks.yaml` (`ip`): the NLB's `nlb-target-type` annotation; empty on a runtime without one (only used under `#@if traefik.loadBalancer.certificateArn`) |
+| `@@TRAEFIK_LB_ALPN_POLICY@@` | `traefik.loadBalancer.alpnPolicy`, owned by `runtimes/eks.yaml` (`HTTP2Preferred`): the NLB's `alpn-policy` annotation; empty on a runtime without one (same `#@if`) |
 | `@@NETPOL_CILIUM_ENTITY@@` | `networkPolicy.ciliumEntity`, owned by `runtimes/<type>.yaml` (`false` on eks, `true` elsewhere): whether a chart's NetworkPolicy matches the API server as Cilium's `kube-apiserver` entity |
 | `@@TRAEFIK_LB_SCHEME@@` | `traefik.loadBalancer.scheme`, default `internet-facing` |
 | `@@TRAEFIK_LB_CERT_ARN@@` | `traefik.loadBalancer.certificateArn` - ACM certificate; TLS ends at the NLB and 443 forwards to Traefik's `web` entrypoint |

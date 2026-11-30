@@ -106,10 +106,10 @@ metadata:
 #@if traefik.loadBalancer.certificateArn
   annotations:
     service.beta.kubernetes.io/aws-load-balancer-scheme: @@TRAEFIK_LB_SCHEME@@
-    service.beta.kubernetes.io/aws-load-balancer-nlb-target-type: ip
+    service.beta.kubernetes.io/aws-load-balancer-nlb-target-type: @@TRAEFIK_LB_TARGET_TYPE@@
     service.beta.kubernetes.io/aws-load-balancer-ssl-cert: @@TRAEFIK_LB_CERT_ARN@@
     service.beta.kubernetes.io/aws-load-balancer-ssl-ports: "443"
-    service.beta.kubernetes.io/aws-load-balancer-alpn-policy: HTTP2Preferred
+    service.beta.kubernetes.io/aws-load-balancer-alpn-policy: @@TRAEFIK_LB_ALPN_POLICY@@
 #@end
 spec:
 #@if traefik.loadBalancer.class

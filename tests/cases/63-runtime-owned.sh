@@ -23,7 +23,7 @@ python3 - <<'PY' && ok "every runtime file states ci.coschedule, ci.pinZone and 
 import sys
 sys.path.insert(0, "hack")
 from apronlib import RUNTIME_OWNED_KEYS, get, load_yaml
-exp = {"eks": ("pipelineruns", True, False), "kind": ("disabled", False, False), "kiac": ("disabled", False, True), "existing": ("disabled", False, True)}
+exp = {"eks": ("pipelineruns", True, 65532, False), "kind": ("disabled", False, 65532, False), "kiac": ("disabled", False, 65532, True), "existing": ("disabled", False, 65532, True)}
 for rt, want in exp.items():
     d = load_yaml(f"runtimes/{rt}.yaml")
     got = tuple(get(d, k) for k in RUNTIME_OWNED_KEYS)
@@ -55,4 +55,50 @@ for k in networkPolicy.ciliumEntity ci.coschedule ci.pinZone; do
   python3 hack/check.py --cluster "${d}/cluster.yaml" >/dev/null 2>"${d}/err"
   grep -q "${k} is owned by runtimes/eks.yaml" "${d}/err" && ok "the refusal names ${k}" || bad "refusal does not name ${k}: $(head -1 "${d}/err")"
   if python3 hack/render.py --cluster "${d}/cluster.yaml" --out "${d}" >/dev/null 2>&1; then bad "render accepted ${k} set by hand"; else ok "render refuses ${k} set by hand too"; fi
+done
+# AW-1 (rest): the fsGroup policy, the NLB annotations and the JWKS path come from the runtime file too
+FSG="30-policy/kyverno-policies/tekton-workspace-fsgroup.yaml"
+TRF="10-crds-operators/traefik/traefik.yaml"
+has "${K}/dev/${FSG}" '^                fsGroup: 65532,$' "eks-dev: the TaskRun-pod fsGroup comes from ci.workspaceFsGroup"
+has "${K}/dev/${FSG}" 'kind: MutatingPolicy' "eks-dev: the fsGroup rule is a MutatingPolicy on the Pod"
+has "${K}/dev/${TRF}" 'aws-load-balancer-alpn-policy: HTTP2Preferred$' "eks-dev: the NLB's ALPN policy (from runtimes/eks.yaml)"
+has "${K}/dev/${TRF}" 'aws-load-balancer-nlb-target-type: ip$' "eks-dev: the NLB's target type (from runtimes/eks.yaml)"
+has "${K}/dev/${TRF}" 'aws-load-balancer-ssl-ports: "443"$' "eks-dev: the NLB's TLS port"
+has "${K}/dev/${TRF}" 'loadBalancerSourceRanges: \["203\.0\.113\.7/32"' "eks-dev: the source ranges (the cluster's own allow-list)"
+for c in dev prod; do
+  [ -f "${LAB}/${c}/${FSG}" ] && has "${LAB}/${c}/${FSG}" '^                fsGroup: 65532,$' "lab ${c}: the fsGroup policy is unchanged" || ok "lab ${c}: no Glidepath, so no fsGroup policy (as before)"
+  if grep -q 'aws-load-balancer' "${LAB}/${c}/${TRF}"; then bad "lab ${c}: NLB annotations leaked"; else ok "lab ${c}: no NLB annotations"; fi
+done
+python3 - <<'PY' && ok "the runtime files state the fsGroup, the NLB annotations and the EKS issuer type" || bad "a runtime file's AW-1 (rest) values are wrong"
+import sys
+sys.path.insert(0, "hack")
+from apronlib import get, load_yaml, jwks_url
+e = load_yaml("runtimes/eks.yaml")
+assert get(e, "traefik.loadBalancer.alpnPolicy") == "HTTP2Preferred" and get(e, "traefik.loadBalancer.targetType") == "ip"
+assert get(e, "tower.issuerType") == "eks"
+for rt in ("eks", "kind", "kiac", "existing"):
+    assert get(load_yaml(f"runtimes/{rt}.yaml"), "ci.workspaceFsGroup") == 65532, rt
+for rt in ("kind", "kiac", "existing"):
+    d = load_yaml(f"runtimes/{rt}.yaml")
+    assert get(d, "traefik.loadBalancer.alpnPolicy") is None and get(d, "tower.issuerType") is None, rt
+assert jwks_url("https://oidc.eks.us-east-1.amazonaws.com/id/AB12", get(e, "tower.issuerType")).endswith("/id/AB12/keys")
+PY
+# the JWKS URL an eks cluster renders is <issuer>/keys, with the type from the runtime file (the cluster sets none)
+if grep -q 'issuerType' "${K}/dev/cluster.yaml"; then bad "eks-dev: the test cluster sets tower.issuerType by hand"; else ok "eks-dev: no tower.issuerType in cluster.yaml"; fi
+if grep -rqE 'jwksURL: .*/id/[0-9A-Za-z]+/keys|TOWER_JWKS_URL.*/keys|https://[^ ]*/id/[0-9A-Za-z]+/keys' "${K}/dev"; then ok "eks-dev: a rendered JWKS URL ends in /keys"; else bad "eks-dev: no <issuer>/keys JWKS URL rendered"; fi
+refuse "alpnPolicy set by hand on eks" "${K}/dev" 'traefik: {loadBalancer: {alpnPolicy: None}}'
+refuse "targetType set by hand on eks" "${K}/dev" 'traefik: {loadBalancer: {targetType: instance}}'
+refuse "tower.issuerType set by hand on eks" "${K}/dev" 'tower: {issuerType: oidc}'
+refuse "ci.workspaceFsGroup set by hand on eks" "${K}/dev" 'ci: {workspaceFsGroup: 1000}'
+refuse "ci.workspaceFsGroup set by hand on a lab" "${LAB}/dev" 'ci: {workspaceFsGroup: 1000}'
+# a lab hand-sets tower.issuerType legitimately (the runtime file does not own it there)
+Lq="${TMP}/lab-issuertype"; mkdir -p "${Lq}"
+python3 tests/merge_yaml.py "${LAB}/dev/cluster.yaml" 'tower: {issuerType: oidc}' >"${Lq}/cluster.yaml"
+if python3 hack/check.py --cluster "${Lq}/cluster.yaml" >/dev/null 2>"${Lq}/err" || ! grep -q 'owned by' "${Lq}/err"; then ok "a lab may set tower.issuerType (not owned there)"; else bad "lab tower.issuerType refused as owned: $(head -1 "${Lq}/err")"; fi
+for k in traefik.loadBalancer.alpnPolicy tower.issuerType ci.workspaceFsGroup; do
+  d="$(mktemp -d "${TMP}/refuse-named2-XXXXXX")"
+  case "${k}" in traefik.*) y='traefik: {loadBalancer: {alpnPolicy: None}}';; tower.*) y='tower: {issuerType: oidc}';; *) y='ci: {workspaceFsGroup: 1000}';; esac
+  python3 tests/merge_yaml.py "${K}/dev/cluster.yaml" "${y}" >"${d}/cluster.yaml"
+  python3 hack/check.py --cluster "${d}/cluster.yaml" >/dev/null 2>"${d}/err"
+  grep -q "${k} is owned by runtimes/eks.yaml" "${d}/err" && ok "the refusal names ${k}" || bad "refusal does not name ${k}: $(head -1 "${d}/err")"
 done

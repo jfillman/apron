@@ -355,7 +355,8 @@ def ci_tokens(g):
     and is only used under `#@if ci.pinZone`; the token is empty for a runtime that does not pin."""
     zone = (str(g("runtime.eks.region", "") or "") + str(g("ci.zoneSuffix", "") or "")) if g("ci.pinZone", False) is True else ""
     return {"CI_COSCHEDULE": str(g("ci.coschedule", "disabled")), "CI_ZONE": zone,
-            "NETPOL_CILIUM_ENTITY": "true" if g("networkPolicy.ciliumEntity", True) is not False else "false"}
+            "NETPOL_CILIUM_ENTITY": "true" if g("networkPolicy.ciliumEntity", True) is not False else "false",
+            "CI_FSGROUP": str(g("ci.workspaceFsGroup", 65532))}
 
 
 def traefik_lb_tokens(g):
@@ -364,6 +365,10 @@ def traefik_lb_tokens(g):
     return {
         "TRAEFIK_LB_CLASS": g("traefik.loadBalancer.class", "") or "",
         "TRAEFIK_LB_SCHEME": g("traefik.loadBalancer.scheme", "") or "internet-facing",
+        # AW-1: runtime-owned (runtimes/eks.yaml); empty for a runtime that does not state them, where they are never used
+        # (a certificateArn without them is refused by apron check).
+        "TRAEFIK_LB_TARGET_TYPE": g("traefik.loadBalancer.targetType", "") or "",
+        "TRAEFIK_LB_ALPN_POLICY": g("traefik.loadBalancer.alpnPolicy", "") or "",
         "TRAEFIK_LB_CERT_ARN": g("traefik.loadBalancer.certificateArn", "") or "",
         "TRAEFIK_LB_SOURCE_RANGES": json.dumps(list(g("traefik.loadBalancer.sourceRanges", None) or [])),
     }
