@@ -1,6 +1,7 @@
 """Unit tests for tests/fresh-cluster/apps.py, the fresh-cluster test's judge (AW-5). No cluster needed: a small render and
 the Applications a cluster would report."""
 
+import contextlib
 import io
 import os
 import pathlib
@@ -101,6 +102,17 @@ class Judge(unittest.TestCase):
         failures, _ = apps.judge(self.decl, {"items": items})
         self.assertEqual(failures[0][0], "crossplane")
         self.assertIn("boom", failures[0][2])
+
+    def test_ci_unsyncable_app_is_skipped_but_must_exist(self):
+        decl = {**self.decl, "check-rides": {"wave": 0, "manual": False, "path": "50-glidepath/check-rides/application.yaml",
+                                             "kind": "Application"}}
+        items = self.healthy()["items"] + [live("check-rides", sync="Unknown", health="Unknown", op="Failed")]
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            failures, _ = apps.judge(decl, {"items": items})
+        self.assertEqual(failures, [])
+        self.assertIn("skip check-rides", out.getvalue())
+        failures, _ = apps.judge(decl, self.healthy())
+        self.assertEqual([f[0] for f in failures], ["check-rides"])
 
     def test_a_generated_app_is_judged_too(self):
         items = self.healthy()["items"] + [live("tenant-shop-dev", sync="OutOfSync",
