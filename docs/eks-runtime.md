@@ -11,7 +11,16 @@ cluster per runtime and asserts each value.
 |---|---|---|---|
 | `ci.coschedule` | `pipelineruns` | `disabled` | Tekton `pipeline.coschedule` (`@@CI_COSCHEDULE@@`, tekton-operator/tektonconfig.yaml). EBS volumes are ReadWriteOnce: one PipelineRun's pods must share one node. |
 | `ci.pinZone` | `true` | `false` | Pins Tekton's affinity assistant to one zone (below). |
+| `ci.workspaceFsGroup` | `65532` | `65532` | The fsGroup the `tekton-workspace-fsgroup` MutatingPolicy sets on Tekton TaskRun pods (`@@CI_FSGROUP@@`). A fresh EBS volume's root is `root:root 0755`, so steps (uid 65532) could not write it. It is a Pod mutation, never Tekton's default pod template (`cicd-run-shape` refuses that). The labs state the same value only because the policy has always rendered there. |
 | `networkPolicy.ciliumEntity` | `false` | `true` (kind: `false`) | Whether a chart's NetworkPolicy matches the API server as Cilium's `kube-apiserver` entity (`@@NETPOL_CILIUM_ENTITY@@`, Clearance's `kubeAPIServer.ciliumEntity`). The VPC CNI has no `cilium.io` CRDs and matches the API server by ipBlock. kind runs Calico (`runtime.cni`), which enforces the ipBlock rule and has no `cilium.io` CRDs either (W-85: the CiliumNetworkPolicy failed the fresh-cluster test's Clearance sync). |
+
+Owned only by a runtime whose file states them (a lab sets `tower.issuerType` by hand; eks fixes it):
+
+| Key | eks | What reads it |
+|---|---|---|
+| `traefik.loadBalancer.targetType` | `ip` | The NLB's `nlb-target-type` annotation (`@@TRAEFIK_LB_TARGET_TYPE@@`). |
+| `traefik.loadBalancer.alpnPolicy` | `HTTP2Preferred` | The NLB's `alpn-policy` annotation (`@@TRAEFIK_LB_ALPN_POLICY@@`): without it a browser holds 6 HTTP/1.1 connections and Tower's live views starve the rest. |
+| `tower.issuerType` | `eks` | `apronlib.jwks_url` (AW-3): an EKS issuer serves its keys at `<issuer>/keys`. |
 
 `apron check` (and `apron render`) refuse a `cluster.yaml` that sets one of these, naming the key, even when the value
 equals the runtime's own:
@@ -23,8 +32,16 @@ error: networkPolicy.ciliumEntity is owned by runtimes/eks.yaml: remove it from 
 One related value is the cluster's own fact and may be set: `ci.zoneSuffix` (default `b` on eks, the zone letter of the
 nodes that run CI; the zone is `<runtime.eks.region><zoneSuffix>`, for example `us-east-1b`).
 
-Already runtime values before AW-1 (set in `runtimes/eks.yaml` under `traefik.loadBalancer`): the NLB class, scheme, ACM
-certificate and source ranges. The JWKS path comes from `apronlib.jwks_url` (AW-3).
+Already runtime values before AW-1 (set in `runtimes/eks.yaml` under `traefik.loadBalancer`): the NLB class, scheme and the
+`ssl-ports` annotation. The ACM certificate and the source ranges are each cluster's own (a different account's certificate,
+a different allow-list: `cluster.yaml`, from Terraform's `apron_values`). Storage class, volume binding mode and zone spread
+are Terraform's (hangar-infra: the `gp3` StorageClass, `WaitForFirstConsumer`); Apron renders no StorageClass or spread
+rule, so there is no Apron value to move.
+
+**Other runtimes with an NLB.** `traefik.loadBalancer.targetType` and `alpnPolicy` are owned only where a runtime file
+states them (eks). On a runtime that does not, a `cluster.yaml` that sets `traefik.loadBalancer.certificateArn` must now
+also set both, and `apron check` refuses it otherwise, naming the missing key. Before upgrading such a cluster, add them,
+for example `targetType: ip` and `alpnPolicy: HTTP2Preferred`; a cluster without `certificateArn` needs neither.
 
 ## One build, one zone (I-92)
 

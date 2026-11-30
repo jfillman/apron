@@ -161,6 +161,16 @@ def violations(v, fleet=None):
         if not (isinstance(sfx, str) and re.fullmatch(r"[a-z]", sfx)) or not get(v, "runtime.eks.region"):
             add(f"ci.zoneSuffix must be one letter (b for us-east-1b) on a runtime that pins CI to a zone, and "
                 f"runtime.eks.region must be set (got {sfx!r})")
+    fsg = get(v, "ci.workspaceFsGroup")
+    if not (isinstance(fsg, int) and not isinstance(fsg, bool) and 1 <= fsg <= 2147483647):
+        add(f"ci.workspaceFsGroup must be a group id, 1 to 2147483647 (runtimes/<type>.yaml; got {fsg!r})")
+    if get(v, "traefik.loadBalancer.certificateArn"):
+        if get(v, "traefik.loadBalancer.targetType") not in ("ip", "instance"):
+            add(f"traefik.loadBalancer.targetType must be ip or instance when traefik.loadBalancer.certificateArn is set (the runtime "
+                f"file states it; got {get(v, 'traefik.loadBalancer.targetType')!r})")
+        if get(v, "traefik.loadBalancer.alpnPolicy") not in ("HTTP1Only", "HTTP2Only", "HTTP2Optional", "HTTP2Preferred", "None"):
+            add(f"traefik.loadBalancer.alpnPolicy must be an NLB ALPN policy (HTTP2Preferred, ...) when traefik.loadBalancer.certificateArn "
+                f"is set (the runtime file states it; got {get(v, 'traefik.loadBalancer.alpnPolicy')!r})")
     for key in ("scm.owner", "registry.owner"):
         if not get(v, key):
             add(f"{key} is required (no default owner): pass --scm-owner (and --registry-owner if it differs)")

@@ -18,7 +18,7 @@ metadata:
   name: tekton-workspace-fsgroup
   annotations:
     policies.kyverno.io/title: Tekton workspace fsGroup
-    policies.kyverno.io/description: Sets fsGroup 65532 on Tekton TaskRun pods in app-*-cicd namespaces that set none.
+    policies.kyverno.io/description: Sets fsGroup @@CI_FSGROUP@@ on Tekton TaskRun pods in app-*-cicd namespaces that set none.
 spec:
   failurePolicy: Ignore
   evaluation:
@@ -47,7 +47,7 @@ spec:
           Object{
             spec: Object.spec{
               securityContext: Object.spec.securityContext{
-                fsGroup: 65532,
+                fsGroup: @@CI_FSGROUP@@,
                 fsGroupChangePolicy: "OnRootMismatch"
               }
             }

@@ -17,11 +17,14 @@ traefik:
     class: service.k8s.aws/nlb  # the AWS Load Balancer Controller (Terraform installs it); never the in-tree CLB
     scheme: internet-facing
     certificateArn: ""          # ACM wildcard cert for *.<domain>: TLS ends at the NLB, Traefik serves plain HTTP
+    targetType: ip              # runtime-owned: NLB targets are pod IPs (the LBC registers them directly)
+    alpnPolicy: HTTP2Preferred  # runtime-owned: the NLB offers h2, else a browser's 6 HTTP/1.1 connections starve Tower's live views
     sourceRanges: []            # who may reach the gateway: admin CIDRs, every cluster's NAT IPs, GitHub hooks (hub)
 gateway:
   scheme: https                 # URLs on <service>.<domain> (Clearance, people-dex): TLS ends at the NLB
   fleetRoutes: true             # relay.<domain> and pac.<domain> on the hub's gateway (no NodePorts between VPCs)
 tower:
+  issuerType: eks               # runtime-owned: an EKS issuer serves its keys at <issuer>/keys (apronlib.jwks_url, AW-3)
   trust: eks-oidc               # Tower's users are hangar:<tower>:system:serviceaccount:<ns>:<sa> (EKS username prefix)
 components:
   metricsServer: false          # Terraform installs the EKS metrics-server add-on
@@ -30,6 +33,8 @@ ci:
   coschedule: pipelineruns     # EBS volumes are ReadWriteOnce: one PipelineRun's pods share one node
   pinZone: true                # a build runs in ONE zone: EBS volumes (workspace PVCs and the per-app build-cache PVC) bind to
                                # the zone of their first consumer and cannot move; the affinity assistant is pinned to the zone below
+  workspaceFsGroup: 65532      # EBS volumes mount root:root 0755; the Tekton TaskRun-pod MutatingPolicy (30-policy tekton-workspace-fsgroup) sets this fsGroup so
+                               # steps (uid 65532) can write them. On the pod, never on Tekton's default pod template (cicd-run-shape refuses it)
   zoneSuffix: b                # the pinned zone is <runtime.eks.region><zoneSuffix>; a cluster may set this one (its CI nodes' zone)
 networkPolicy:
   ciliumEntity: false          # runtime-owned: the VPC CNI matches the API server by ipBlock; there are no cilium.io CRDs
