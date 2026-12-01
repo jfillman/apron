@@ -7,8 +7,9 @@ versions:
   airframe:
     catalog: v0.3.179 # 20-service-catalog/airframe-service-catalog: XRDs + Compositions. v0.3.172..v0.3.173 adds xrds/agentrepository.yaml + compositions/agentrepository (Autopilot M4) and a comment in xrds/agentrun.yaml; v0.3.173..v0.3.174 (airframe#145): the AgentRun Composition names the gateway autopilot-gateway (gateway_service, clearance_selector, model_proxy_selector); v0.3.174..v0.3.175 (airframe#150): the Dex XRD gains spec.checkRide; v0.3.175..v0.3.176 (airframe#149): the SLO composition scopes every query to the SLO's own namespace and refuses namespace/__name__ matchers; v0.3.176..v0.3.177 (airframe#151): ApplicationEnvironment gains spec.clearanceGate (writes clearanceGate: true into the tenant identity.yaml; W-43); v0.3.177..v0.3.179 (airframe#153): the postgresql composition sets CNPG max_connections by size (small 100, medium 200, large 400)
     clusterRegistry: v0.3.179 # 00-bootstrap/cluster-registry: charts/cluster-registry
-    analysisCatalog: v0.3.135 # 20-service-catalog/analysis-catalog: ClusterAnalysisTemplates
-    defaultChart: v0.3.173 # cluster-defaults.yaml defaultChart: the app chart every environment renders
+    analysisCatalog: v0.3.179 # 20-service-catalog/analysis-catalog: ClusterAnalysisTemplates
+    defaultChart: v0.3.179 # cluster-defaults.yaml defaultChart: the app chart every environment renders. v0.3.173..v0.3.179: the
+    # SLO indicator's metric, totalFilter and goodFilter gain schema patterns (a bare metric name; label="value" matchers only)
   # Clearance (55-clearance): the chart from oci://ghcr.io/jfillman/charts, and the image index it runs (the chart's
   # default tag pinned by digest). Cut by the clearance release workflow; bump both together.
   clearance:
@@ -43,7 +44,7 @@ versions:
     witnessImage: ghcr.io/jfillman/clearance-witness@sha256:4879cf9bb1117622d3d187ffadfec112677cdecbeb85913c1bca24e998e57f29
   # Autopilot: the gateway image's tag, named as the registered provider's version in Clearance's providers list.
   autopilot:
-    gateway: gateway-v0.8.0
+    gateway: gateway-v0.9.2
   glidepath: main # 50-glidepath: control plane, catalog, Rekor values (a tag once one is cut)
   # The per-task accounts of Glidepath's run admission (glidepath-control-plane values cicdRunAdmission.sourceTasks, pusherTasks,
   # cloudDeployerTasks), which glidepath-api's PipelineRun policy (30-policy/kyverno-policies/tower-identity-writes.yaml) must
