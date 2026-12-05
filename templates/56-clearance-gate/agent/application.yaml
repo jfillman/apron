@@ -50,6 +50,13 @@ spec:
           projects: @@CLEARANCE_AGENT_PROJECTS@@
         protectedNamespaces: @@CLEARANCE_AGENT_PROTECTED_NAMESPACES@@
         hostAliases: @@CLEARANCE_AGENT_HOST_ALIASES@@
+        # The Kubernetes metadata keys the agent reads and writes. They keep today's names; the agent chart reads them from the
+        # release that carries OS-12 (Clearance spec package), and earlier charts ignore them.
+        labels:
+          app: hangar.io/app
+          env: hangar.io/env
+        annotations:
+          releaseId: hangar.io/release-id
 #@if clearance.gate.agentServiceAccount
         # The account the admission policy and the core's provider entry name (clearance.gate.agentServiceAccount): the chart's default otherwise.
         serviceAccount:
