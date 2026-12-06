@@ -605,6 +605,12 @@ start (chart `core.startupSeconds`, the startup probe's budget). The core verifi
 listens, so a long chain on a slow node needs more than the default or the probe restarts it in a loop. Setting or changing it
 restarts the core once. Only the cluster whose `cluster.yaml` sets it gets the value.
 
+`clearance.core.resources` (`requests` and `limits`, each with `cpu` and `memory` as Kubernetes quantities) sets the core's
+resources (chart `core.resources`). Each value replaces only Apron's default for that key: requests 50m CPU and 64Mi memory,
+memory limit 256Mi, no CPU limit. The core's start is CPU-bound (it re-verifies every record), so a long chain starts much
+faster with a larger CPU request; Clearance suggests 500m and 256Mi requested, 512Mi limit, as a starting point. `apron check`
+refuses other keys, malformed quantities and a request above its limit. Setting or changing it restarts the core once.
+
 ## Clearance's evidence ledger and its witness (`clearance.ledger`, `clearance.witness`, off by default)
 
 Clearance C-3 (clearance `docs/core.md`, "The evidence ledger (C-3)") keeps a transparency log of the evidence chain's
