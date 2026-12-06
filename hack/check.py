@@ -27,6 +27,20 @@ HEARTBEAT = re.compile(r"[1-9][0-9]*[smh]")
 CHECKED_AT_STALE_AFTER_S = 15 * 60
 
 
+
+def quantity(q, kind):
+    """A Kubernetes quantity as a number (millicores for cpu, bytes for memory), or None if it is not one Apron accepts."""
+    if isinstance(q, bool) or q is None:
+        return None
+    m = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)(m|k|M|G|T|Ki|Mi|Gi|Ti)?", str(q))
+    if not m:
+        return None
+    n, unit = float(m.group(1)), m.group(2) or ""
+    if kind == "cpu":
+        return n if unit == "m" else (n * 1000 if unit == "" else None)
+    scale = {"": 1, "k": 1e3, "M": 1e6, "G": 1e9, "T": 1e12, "Ki": 2**10, "Mi": 2**20, "Gi": 2**30, "Ti": 2**40}
+    return n * scale[unit] if unit in scale else None
+
 def _agent_chart(v):
     try:
         return tuple(int(x) for x in re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", str(get(v, "versions.clearance.argocdAgentChart") or "")).groups())
@@ -505,6 +519,27 @@ def violations(v, fleet=None):
     sus = get(v, "clearance.core.startupSeconds")
     if sus is not None and (isinstance(sus, bool) or not isinstance(sus, int) or not 1 <= sus <= 3600):
         add("clearance.core.startupSeconds is whole seconds, 1 to 3600 (unset is the chart's 300)")
+    # the core's resources (chart core.resources), merged over Apron's defaults by render.py (core_resources)
+    res = get(v, "clearance.core.resources")
+    if res is not None:
+        if not isinstance(res, dict) or set(res) - {"requests", "limits"}:
+            add("clearance.core.resources takes only requests and limits")
+        else:
+            merged = {"requests": {"cpu": "50m", "memory": "64Mi"}, "limits": {"memory": "256Mi"}}
+            for section, values in res.items():
+                if not isinstance(values, dict) or set(values) - {"cpu", "memory"}:
+                    add(f"clearance.core.resources.{section} takes only cpu and memory")
+                    continue
+                for k, q in values.items():
+                    if quantity(q, k) is None:
+                        add(f"clearance.core.resources.{section}.{k} is not a Kubernetes quantity (like 500m or 1 for cpu, 256Mi for memory)")
+                    else:
+                        merged[section][k] = q
+            for k in ("cpu", "memory"):
+                r, l = quantity(merged["requests"].get(k), k), quantity(merged["limits"].get(k), k)
+                if r is not None and l is not None and r > l:
+                    add(f"clearance.core.resources: the {k} request is above the {k} limit (Apron's default memory limit is 256Mi; "
+                        f"raise limits.{k} with it)")
     # the standalone web UI (clearance web, clearance chart web.enabled): signs people in at people-dex, so it needs the same
     if get(v, "clearance.web.enabled") is not None and not isinstance(get(v, "clearance.web.enabled"), bool):
         add("clearance.web.enabled must be true or false")
