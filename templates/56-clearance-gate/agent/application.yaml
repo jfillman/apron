@@ -50,8 +50,8 @@ spec:
           projects: @@CLEARANCE_AGENT_PROJECTS@@
         protectedNamespaces: @@CLEARANCE_AGENT_PROTECTED_NAMESPACES@@
         hostAliases: @@CLEARANCE_AGENT_HOST_ALIASES@@
-        # The Kubernetes metadata keys the agent reads and writes. They keep today's names; the agent chart reads them from the
-        # release that carries OS-12 (Clearance spec package), and earlier charts ignore them.
+        # The Kubernetes metadata keys the agent reads and writes (clearance OS-12, 0.64.0+): Hangar's names. The plugin sidecars
+        # get the same three as CLEARANCE_APP_LABEL, CLEARANCE_ENV_LABEL and CLEARANCE_RELEASE_ANNOTATION (argocd-apps-install).
         labels:
           app: hangar.io/app
           env: hangar.io/env

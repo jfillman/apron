@@ -601,15 +601,16 @@ coverage statement shown to a person can be up to that many seconds old (the res
 restarts clearance-api once. Only the cluster whose `cluster.yaml` sets it gets the cache; nothing is decided by cluster name.
 
 `clearance.core.startupSeconds` (whole seconds, 1 to 3600; unset is the chart's default, 300) sets how long the core may take to
-start (chart `core.startupSeconds`, the startup probe's budget). The core verifies the whole chain from genesis before it
-listens, so a long chain on a slow node needs more than the default or the probe restarts it in a loop. Setting or changing it
+start listening (chart `core.startupSeconds`, the startup probe's budget). From clearance 0.64.0 the core listens before it
+verifies the chain and holds readiness (`/readyz` 503 with its progress) until it has, so the default is enough for a long
+chain; clusters that set this for older releases can drop it. Setting or changing it
 restarts the core once. Only the cluster whose `cluster.yaml` sets it gets the value.
 
 `clearance.core.resources` (`requests` and `limits`, each with `cpu` and `memory` as Kubernetes quantities) sets the core's
-resources (chart `core.resources`). Each value replaces only Apron's default for that key: requests 50m CPU and 64Mi memory,
-memory limit 256Mi, no CPU limit. The core's start is CPU-bound (it re-verifies every record), so a long chain starts much
-faster with a larger CPU request; Clearance suggests 500m and 256Mi requested, 512Mi limit, as a starting point. `apron check`
-refuses other keys, malformed quantities and a request above its limit. Setting or changing it restarts the core once.
+resources (chart `core.resources`). Apron renders only the keys you set, and Helm merges them over the chart's defaults, so
+each value replaces only that key; unset, the chart's defaults apply (clearance 0.64.0: requests 500m CPU and 128Mi memory,
+memory limit 512Mi, no CPU limit). The core re-verifies its chain at start, so a long chain starts faster with more CPU.
+`apron check` refuses other keys, malformed quantities and a request above the limit that will apply. Setting or changing it restarts the core once.
 
 ## Clearance's evidence ledger and its witness (`clearance.ledger`, `clearance.witness`, off by default)
 

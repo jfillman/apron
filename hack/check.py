@@ -25,6 +25,18 @@ ROLES = ("control-plane", "workloads", "platform-services")
 HEARTBEAT = re.compile(r"[1-9][0-9]*[smh]")
 # The agent chart's alerts.checkedAtStaleAfter (Apron keeps the chart's default): a heartbeat must stay below it.
 CHECKED_AT_STALE_AFTER_S = 15 * 60
+# The clearance chart's core.resources defaults, which clearance.core.resources keys merge over: 0.64.0 raised them.
+CHART_CORE_RESOURCES = {"requests": {"cpu": "500m", "memory": "128Mi"}, "limits": {"memory": "512Mi"}}
+CHART_CORE_RESOURCES_BEFORE_0_64 = {"requests": {"cpu": "50m", "memory": "64Mi"}, "limits": {"memory": "256Mi"}}
+
+
+def chart_core_resources(chart_version):
+    """The core.resources defaults of the clearance chart version in use (versions.clearance.chart)."""
+    try:
+        parts = tuple(int(x) for x in str(chart_version).lstrip("v").split(".")[:2])
+    except ValueError:
+        return CHART_CORE_RESOURCES
+    return CHART_CORE_RESOURCES_BEFORE_0_64 if parts < (0, 64) else CHART_CORE_RESOURCES
 
 
 
@@ -519,13 +531,14 @@ def violations(v, fleet=None):
     sus = get(v, "clearance.core.startupSeconds")
     if sus is not None and (isinstance(sus, bool) or not isinstance(sus, int) or not 1 <= sus <= 3600):
         add("clearance.core.startupSeconds is whole seconds, 1 to 3600 (unset is the chart's 300)")
-    # the core's resources (chart core.resources), merged over Apron's defaults by render.py (core_resources)
+    # the core's resources (chart core.resources): render.py passes only the set keys, and Helm merges them over the chart's
+    # defaults (CHART_CORE_RESOURCES, clearance 0.64.0), so a request is compared with the limit that will apply
     res = get(v, "clearance.core.resources")
     if res is not None:
         if not isinstance(res, dict) or set(res) - {"requests", "limits"}:
             add("clearance.core.resources takes only requests and limits")
         else:
-            merged = {"requests": {"cpu": "50m", "memory": "64Mi"}, "limits": {"memory": "256Mi"}}
+            merged = {k: dict(d) for k, d in chart_core_resources(get(v, "versions.clearance.chart")).items()}
             for section, values in res.items():
                 if not isinstance(values, dict) or set(values) - {"cpu", "memory"}:
                     add(f"clearance.core.resources.{section} takes only cpu and memory")
@@ -538,7 +551,7 @@ def violations(v, fleet=None):
             for k in ("cpu", "memory"):
                 r, l = quantity(merged["requests"].get(k), k), quantity(merged["limits"].get(k), k)
                 if r is not None and l is not None and r > l:
-                    add(f"clearance.core.resources: the {k} request is above the {k} limit (Apron's default memory limit is 256Mi; "
+                    add(f"clearance.core.resources: the {k} request is above the {k} limit (the chart's default memory limit is 512Mi from 0.64.0, 256Mi before; "
                         f"raise limits.{k} with it)")
     # the standalone web UI (clearance web, clearance chart web.enabled): signs people in at people-dex, so it needs the same
     if get(v, "clearance.web.enabled") is not None and not isinstance(get(v, "clearance.web.enabled"), bool):

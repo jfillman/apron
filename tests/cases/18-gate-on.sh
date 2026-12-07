@@ -15,6 +15,9 @@ has "${TMP}/gate/01-argocd-platform/argocd-apps-install/application.yaml" 'name:
 has "${AS}" 'regexMatch "\^\.\*\$" .appName' "gate on without gate.apps: every app in a protected environment"
 CMPENV="${TMP}/gate/01-argocd-platform/argocd-apps-install/application.yaml"
 has "${CMPENV}" 'name: CLEARANCE_CHART_REPOS, value: "https://github.com/acme/airframe.git"' "gate on: the sidecar's chart allow list is the cluster's airframe repository, set by the platform"
+for kv in "CLEARANCE_APP_LABEL, value: hangar.io/app" "CLEARANCE_ENV_LABEL, value: hangar.io/env" "CLEARANCE_RELEASE_ANNOTATION, value: hangar.io/release-id"; do
+  has "${CMPENV}" "name: ${kv}" "gate on: the sidecar reads Hangar's metadata key (${kv%%,*}), the same as the agent's (OS-12)"
+done
 new "${TMP}/gate-more" prod hangar-prod kind --repo-url https://github.com/acme/gitops-cluster-hangar-prod --scm-owner acme \
   --fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev "${GATE_SET[@]}" --set clearance.gate.url=http://clearance.hangar-dev.local \
   --set 'allowedChartRepos=[https://github.com/acme/team-charts.git]'
