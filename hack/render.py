@@ -498,27 +498,21 @@ def clearance_tokens(g):
         "CLEARANCE_API_COVERAGE_CACHE_SECONDS": str(int((c("api", {}) or {}).get("coverageCacheSeconds", 0) or 0)),
         # The core's startup probe budget (chart core.startupSeconds, default 300): rendered only when clearance.core.startupSeconds is set.
         "CLEARANCE_CORE_STARTUP_SECONDS": str(int((c("core", {}) or {}).get("startupSeconds", 0) or 0)),
-        # The core's resources (chart core.resources): Apron's defaults with clearance.core.resources merged over them, key by key
-        # (requests/limits x cpu/memory). Rendered as flow mappings, so an unset key renders exactly the defaults.
-        "CLEARANCE_CORE_RESOURCES_REQUESTS": flow_map(core_resources((c("core", {}) or {}).get("resources"))["requests"]),
-        "CLEARANCE_CORE_RESOURCES_LIMITS": flow_map(core_resources((c("core", {}) or {}).get("resources"))["limits"]),
+        # The core's resources (chart core.resources): only the keys clearance.core.resources sets, as one flow mapping; Helm
+        # merges them over the chart's defaults. Only under `#@if clearance.core.resources`.
+        "CLEARANCE_CORE_RESOURCES": core_resources((c("core", {}) or {}).get("resources")),
         # The Clearance GitHub App's id (public; its key and webhook secret stay in Infisical).
         "CLEARANCE_GITHUB_APP_ID": str(c("githubAppId", "") or ""),
     }
 
 
 
-# The core's resources when cluster.yaml sets none (the clearance chart's core.resources as Apron has always rendered it).
-CORE_RESOURCES_DEFAULT = {"requests": {"cpu": "50m", "memory": "64Mi"}, "limits": {"memory": "256Mi"}}
-
-
 def core_resources(over):
-    """clearance.core.resources merged over CORE_RESOURCES_DEFAULT, one level down: a set requests.cpu replaces only that
-    value. check.py has already refused unknown keys and malformed quantities."""
-    out = {k: dict(v) for k, v in CORE_RESOURCES_DEFAULT.items()}
-    for section, values in (over or {}).items():
-        out.setdefault(section, {}).update({k: str(q) for k, q in (values or {}).items()})
-    return out
+    """clearance.core.resources as a nested flow mapping of only the keys it sets, {requests: {cpu: 500m}, limits: {memory:
+    512Mi}}; empty sections are left out. Helm merges it over the chart's core.resources, so every unset key keeps the
+    chart's default. check.py has already refused unknown keys and malformed quantities."""
+    parts = {s: flow_map({k: str(q) for k, q in v.items()}) for s, v in (over or {}).items() if v}
+    return flow_map(parts)
 
 
 def flow_map(d):

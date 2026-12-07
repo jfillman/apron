@@ -16,10 +16,8 @@ new "${TMP}/res-on" dev hangar-dev kiac --repo-url https://github.com/acme/gitop
   --set clearance.core.resources.requests.cpu=500m --set clearance.core.resources.limits.memory=512Mi
 render_ok "${TMP}/res-on" "core resources on"
 python3 hack/check.py --cluster "${TMP}/res-on/cluster.yaml" >/dev/null && ok "core resources on passes check" || bad "core resources on fails check"
-has "${TMP}/res-on/${CA}" '^            requests: \{cpu: 500m, memory: 64Mi\}$' "core resources on: cpu request 500m, memory request keeps its default"
-has "${TMP}/res-on/${CA}" '^            limits: \{memory: 512Mi\}$' "core resources on: memory limit 512Mi"
-has "${LAB}/dev/${CA}" '^            requests: \{cpu: 50m, memory: 64Mi\}$' "core resources default: requests unchanged"
-has "${LAB}/dev/${CA}" '^            limits: \{memory: 256Mi\}$' "core resources default: limits unchanged"
+has "${TMP}/res-on/${CA}" '^          resources: \{requests: \{cpu: 500m\}, limits: \{memory: 512Mi\}\}$' "core resources on: only the set keys (cpu request, memory limit)"
+if grep -q '^          resources: ' "${LAB}/dev/${CA}"; then bad "core resources default: rendered"; else ok "core resources default: not rendered (chart defaults)"; fi
 
 python3 hack/check.py --cluster "${LAB}/prod/cluster.yaml" >/dev/null && ok "lab prod passes" || bad "lab prod fails check"
 P="${LAB}/prod"
@@ -31,7 +29,7 @@ refuse "a core startupSeconds that is not a whole number" "${D}" 'clearance: {co
 refuse "a core resources key other than requests and limits" "${D}" 'clearance: {core: {resources: {burst: {cpu: 1}}}}'
 refuse "a core resources entry other than cpu and memory" "${D}" 'clearance: {core: {resources: {requests: {gpu: 1}}}}'
 refuse "a core cpu request that is not a quantity" "${D}" 'clearance: {core: {resources: {requests: {cpu: "half"}}}}'
-refuse "a core memory request above the default limit" "${D}" 'clearance: {core: {resources: {requests: {memory: 512Mi}}}}'
+refuse "a core memory request above the default limit" "${D}" 'clearance: {core: {resources: {requests: {memory: 1Gi}}}}'
 refuse "a coverage cache that is not a whole number" "${D}" 'clearance: {api: {coverageCacheSeconds: "30s"}}'
 # Slack refusals: each case is built from the working Slack cluster with one --set changed (the keys sit in a block cluster.yaml
 # already has, so refuse() above, which appends a second top-level key, cannot reach them), and must be refused for the stated reason.

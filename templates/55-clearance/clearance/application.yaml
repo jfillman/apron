@@ -273,11 +273,11 @@ spec:
           # The ledger's witness is on another cluster (clearance.ledger.hostAlias): its name resolves to that cluster's address.
           hostAliases: @@CLEARANCE_LEDGER_HOST_ALIASES@@
 #@end
-          # clearance.core.resources over Apron's defaults (50m and 64Mi requested, 256Mi memory limit). The core's start is
-          # CPU-bound (it re-verifies the whole chain), so a long ledger starts much faster with more CPU.
-          resources:
-            requests: @@CLEARANCE_CORE_RESOURCES_REQUESTS@@
-            limits: @@CLEARANCE_CORE_RESOURCES_LIMITS@@
+#@if clearance.core.resources
+          # Only the keys clearance.core.resources sets; Helm merges them over the chart's core.resources (clearance 0.64.0:
+          # 500m and 128Mi requested, 512Mi memory limit, no CPU limit). Unset, the chart's defaults apply as they are.
+          resources: @@CLEARANCE_CORE_RESOURCES@@
+#@end
         api:
           replicas: 2
           # Headroom (2026-11-15): the chart default (64Mi/256Mi) was OOMKilled in a loop. GOMEMLIMIT is about 80% of the limit
