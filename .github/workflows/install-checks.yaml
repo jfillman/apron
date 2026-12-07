@@ -5,6 +5,8 @@
 #   bash 3.2     the shell entry points (apron, hack/*.sh) run under the bash macOS ships, with `set -u` (apron sets it). Bug 1:
 #                `apron init --create-repos` aborted on an empty array. tests/cli/test_cli.sh runs the real `apron init`, `up`
 #                and `fleet` against fake gh/kubectl/kiac/kind/docker, including `init --dry-run --create-repos`.
+#   signatures   every Clearance image and chart versions.yaml pins verifies with cosign against Clearance's release workflow at
+#                the pinned tag (hack/verify_clearance_pins.py; A-14 a). Nightly too: a signature is checked against the public log.
 # The duplicate-key check needs no job of its own: tests/cases/61-duplicate-keys.sh runs in the `test` workflow.
 name: install-checks
 on:
@@ -47,6 +49,24 @@ jobs:
         run: echo "${GH_TOKEN}" | docker login ghcr.io -u "${GH_ACTOR}" --password-stdin
       - name: every pinned digest lists linux/amd64 and linux/arm64
         run: python3 hack/check_multiarch.py
+  clearance-signatures:
+    name: Clearance pins are signed by its release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install pyyaml
+      - uses: sigstore/cosign-installer@v3
+      - name: sign in to ghcr.io (some pinned images are private to the owner)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_ACTOR: ${{ github.actor }}
+        run: echo "${GH_TOKEN}" | docker login ghcr.io -u "${GH_ACTOR}" --password-stdin
+      - name: every Clearance image and chart verifies keyless against its release workflow
+        run: python3 hack/verify_clearance_pins.py
   bash32:
     name: bash 3.2 (macOS)
     runs-on: macos-latest
