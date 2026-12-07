@@ -59,7 +59,10 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install pyyaml
-      - uses: sigstore/cosign-installer@v3
+      # cosign 3: Clearance's signatures are in the newer bundle format, which cosign 2 does not find ("no signatures found").
+      - uses: sigstore/cosign-installer@v4
+        with:
+          cosign-release: v3.1.3
       - name: sign in to ghcr.io (some pinned images are private to the owner)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

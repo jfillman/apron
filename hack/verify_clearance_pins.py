@@ -10,7 +10,7 @@ references themselves (or --registry/--owner), and the signing repository from -
 Pins of the current release (versions.clearance.chart) must carry that exact tag; `previousWaitImage`, kept for one
 release from an older one, may carry any release tag.
 
-    python3 hack/verify_clearance_pins.py            # verify (needs cosign and the network)
+    python3 hack/verify_clearance_pins.py            # verify (needs cosign 3 and the network; cosign 2 finds no signatures)
     python3 hack/verify_clearance_pins.py --list     # print what would be verified, offline
 """
 import argparse
