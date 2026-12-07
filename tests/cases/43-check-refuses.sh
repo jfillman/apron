@@ -18,6 +18,28 @@ render_ok "${TMP}/res-on" "core resources on"
 python3 hack/check.py --cluster "${TMP}/res-on/cluster.yaml" >/dev/null && ok "core resources on passes check" || bad "core resources on fails check"
 has "${TMP}/res-on/${CA}" '^          resources: \{requests: \{cpu: 500m\}, limits: \{memory: 512Mi\}\}$' "core resources on: only the set keys (cpu request, memory limit)"
 if grep -q '^          resources: ' "${LAB}/dev/${CA}"; then bad "core resources default: rendered"; else ok "core resources default: not rendered (chart defaults)"; fi
+# core stays a mapping in every render: an empty `core:` is null, which Helm reads as deleting the chart's core defaults.
+for f in "${LAB}/dev/${CA}" "${TMP}/res-on/${CA}" "${TMP}/sus-on/${CA}"; do
+  if python3 - "$f" <<'PY'
+import sys, yaml
+def walk(o):
+    if isinstance(o, dict):
+        if "valuesObject" in o:
+            yield o["valuesObject"]
+        for x in o.values():
+            yield from walk(x)
+    elif isinstance(o, list):
+        for x in o:
+            yield from walk(x)
+vals = [v for d in yaml.safe_load_all(open(sys.argv[1])) for v in walk(d)]
+sys.exit(0 if vals and all(isinstance(v.get("core"), dict) for v in vals) else 1)
+PY
+  then ok "core is a mapping in ${f#${TMP}/}"; else bad "core is not a mapping (null deletes the chart's defaults) in ${f#${TMP}/}"; fi
+done
+# A cluster that pins an older chart is checked against that chart's defaults (256Mi limit before 0.64.0), not 0.64.0's.
+d="$(mktemp -d "${TMP}/oldchart-XXXXXX")"
+python3 tests/merge_yaml.py "${LAB}/dev/cluster.yaml" 'versions: {clearance: {chart: 0.63.0}}' 'clearance: {core: {resources: {limits: {memory: 96Mi}}}}' >"${d}/cluster.yaml" 2>/dev/null
+if python3 hack/check.py --cluster "${d}/cluster.yaml" >/dev/null 2>&1; then ok "chart 0.63.0 with a 96Mi limit passes (its 64Mi request fits)"; else bad "chart 0.63.0 with a 96Mi limit refused"; fi
 
 python3 hack/check.py --cluster "${LAB}/prod/cluster.yaml" >/dev/null && ok "lab prod passes" || bad "lab prod fails check"
 P="${LAB}/prod"
