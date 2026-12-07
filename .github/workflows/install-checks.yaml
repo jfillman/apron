@@ -9,18 +9,10 @@
 #                the pinned tag (hack/verify_clearance_pins.py; A-14 a). Nightly too: a signature is checked against the public log.
 # The duplicate-key check needs no job of its own: tests/cases/61-duplicate-keys.sh runs in the `test` workflow.
 name: install-checks
+# Every pull request, with no path filter: "Clearance pins are signed by its release" is a required check, and a required
+# check that a path filter skips leaves the pull request waiting for it forever. All three jobs take seconds.
 on:
   pull_request:
-    paths:
-      - versions.yaml
-      - profiles/**
-      - runtimes/**
-      - templates/**
-      - apron
-      - hack/**
-      - tests/cli/**
-      - tests/multiarch/**
-      - .github/workflows/install-checks.yaml
   push:
     branches: [main]
   schedule:
