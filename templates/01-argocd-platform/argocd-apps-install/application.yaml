@@ -203,6 +203,12 @@ spec:
                 # defaultChart and the tenant AppProjects' idpServiceCatalogRepoUrl, plus cluster.yaml allowedChartRepos
                 # (which the AppProjects also allow): what Argo CD allowed an app before the gate. Comma-separated.
                 - {name: CLEARANCE_CHART_REPOS, value: "@@CLEARANCE_GATE_CHART_REPOS@@"}
+                # The metadata keys the plugin reads (clearance OS-12, 0.64.0+): Hangar's names, the same as the agent's labels.app,
+                # labels.env and annotations.releaseId (56-clearance-gate/agent). The two must match; unset, the plugin falls back to
+                # the Application's name and its own release stamp. Earlier plugins ignore them.
+                - {name: CLEARANCE_APP_LABEL, value: hangar.io/app}
+                - {name: CLEARANCE_ENV_LABEL, value: hangar.io/env}
+                - {name: CLEARANCE_RELEASE_ANNOTATION, value: hangar.io/release-id}
 #@end
 #@if clearance.gate.enabled and clearance.gate.caConfigMap
                 # clearance.gate.caConfigMap (I-43, A-19): extra roots for an https clearance.gate.url, the cluster CA's ConfigMap
@@ -263,6 +269,9 @@ spec:
                 - {name: CLEARANCE_WAIT_HOST_ALIAS, value: "@@CLEARANCE_GATE_HOST_ALIAS@@"}
                 - {name: CLEARANCE_CMP_CACHE_DIR, value: /tmp/clearance-cmp-cache}
                 - {name: CLEARANCE_CHART_REPOS, value: "@@CLEARANCE_GATE_CHART_REPOS@@"}
+                - {name: CLEARANCE_APP_LABEL, value: hangar.io/app}
+                - {name: CLEARANCE_ENV_LABEL, value: hangar.io/env}
+                - {name: CLEARANCE_RELEASE_ANNOTATION, value: hangar.io/release-id}
 #@end
 #@if clearance.gate.enabled and clearance.gate.canary.image and clearance.gate.caConfigMap
                 - {name: CLEARANCE_CA_FILE, value: /etc/clearance-ca/ca.crt}
