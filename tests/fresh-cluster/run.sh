@@ -233,6 +233,11 @@ echo "  glidepath-catalog: ${cat_state:-absent} (want Synced/Healthy); cdevents-
 [ "${cat_state}" = Synced/Healthy ] || { echo "  FAIL glidepath-catalog is not Synced/Healthy"; rc=1; }
 [ "${broker_state}" = True ] || { echo "  FAIL cdevents-broker-auth is not Available"; rc=1; }
 
+step "6c. one repo-creds Secret per Argo CD namespace, none sharing a URL (OPS-1)"
+# The hand-planted credential is the only one here: the GitHub App credential needs the real secret store, which this cluster has
+# not got, so it never becomes Ready and apron up keeps nothing it could retire. Two Secrets in one namespace would be the bug.
+python3 "${APRON}/hack/check_repo_creds.py" --context "${CTX}" --max-per-namespace 1 || rc=1
+
 step "7. the remote gate's routes on clearance.${DOMAIN}"
 bash "${HERE}/gate-routes.sh" "${CTX}" "${DOMAIN}" || rc=1
 

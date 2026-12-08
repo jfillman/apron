@@ -33,12 +33,19 @@ if dev:
 else:
     sec += [{"namespace": "crossplane-system", "name": "provider-infisical-creds", "why": "provider",
              "create": f"kubectl --context {name} -n crossplane-system create secret generic provider-infisical-creds --from-file=credentials=<path>"}]
+if os.environ.get("STUB_APPS_BOOTSTRAP"):  # a second Argo CD instance (argocd-apps) with its own bootstrap Secret
+    sec.append({"namespace": "argocd-apps", "name": f"argocd-repo-creds-{owner}", "why": "repo access",
+                "create": f"kubectl --context {name} -n argocd-apps create secret generic argocd-repo-creds-{owner} --from-literal=password=<value>"})
+# hack/apronlib.py's rule: <repo name>-tenants unless tenantsRepo is set; a bare name lives under the cluster repo's owner.
+tenants = c.get("tenantsRepo") or c["repoURL"].rsplit("/", 1)[-1].removesuffix(".git") + "-tenants"
+tenants_url = tenants if tenants.startswith("https://") else c["repoURL"].rsplit("/", 1)[0] + "/" + tenants
+tenants_url += "" if tenants_url.endswith(".git") else ".git"
 v = {
     "name": name, "profile": profile, "context": name, "runtime": rt,
     "zone": "lower" if dev else "upper",
     "roles": ["control-plane", "workloads"] if dev else ["workloads", "platform-services"],
     "domain": domain, "issuerBase": "issuer.example.test", "issuer": f"https://issuer.example.test/oidc/{name}",
-    "repoURL": c.get("repoURL"), "tenantsRepo": c.get("tenantsRepo") or c["repoURL"].rsplit("/", 1)[-1].removesuffix(".git") + "-tenants",
+    "repoURL": c.get("repoURL"), "tenantsRepoURL": tenants_url, "tenantsRepo": tenants,
     "scm": c.get("scm"), "registry": c.get("registry") or {"owner": owner},
     "infisical": {"host": dev, "url": "http://infisical.example.test/api"},
     "cni": {"name": "calico", "version": "v3.29.1", "manifest": "https://cni.example.test/calico.yaml"} if rtype == "kind" else None,
@@ -50,7 +57,8 @@ if a.print_values:
     json.dump(v, sys.stdout)
     sys.exit(0)
 out = a.out or os.path.dirname(a.cluster)
-files = {"01-argocd-platform/install.yaml": "# argocd\n", "root-app-of-apps.yaml": f"# root for {name}\n"}
+files = {"01-argocd-platform/install.yaml": "# argocd\n", "root-app-of-apps.yaml": f"# root for {name}\n",
+         "50-glidepath/check-rides/application.yaml": "# check-rides (a private repository under the owner)\n"}
 if rtype == "kind":
     files["hack/kind-config.yaml"] = f"kind: Cluster\nname: {name}\n"
 for rel, body in files.items():
