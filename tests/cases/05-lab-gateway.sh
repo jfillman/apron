@@ -9,8 +9,8 @@ G="${LAB}/dev/55-autopilot/gateway"
 has "${G}/gateway.yaml" '^  name: autopilot-gateway$' "lab: gateway Deployment is autopilot-gateway"
 has "${G}/gateway.yaml" 'serviceAccountName: autopilot-gateway' "lab: gateway runs as SA autopilot-gateway"
 has "${G}/gateway.yaml" 'selector: \{app.kubernetes.io/name: autopilot-gateway\}' "lab: Services select the new label"
-has "${G}/gateway.yaml" 'gateway-v0.9.1@sha256:a0797bd4d75902d3cce91f11e8ac669c550121a6b3ca4f9aedd327b596afd5cc' "lab: gateway image pinned"
-has "${G}/autopilot-api.yaml" 'gateway-v0.9.1@sha256:a0797bd4d75902d3cce91f11e8ac669c550121a6b3ca4f9aedd327b596afd5cc' "lab: read API on the same image"
+has "${G}/gateway.yaml" 'gateway-v0.10.0@sha256:a7f30caa8f823f141401c603b77f71149afdb2daf810e4f3e819677fa30c1452' "lab: gateway image pinned"
+has "${G}/autopilot-api.yaml" 'gateway-v0.10.0@sha256:a7f30caa8f823f141401c603b77f71149afdb2daf810e4f3e819677fa30c1452' "lab: read API on the same image"
 has "${G}/autopilot-api.yaml" 'AUTOPILOT_GATEWAY_URL' "lab: read API uses AUTOPILOT_GATEWAY_URL"
 if grep -rn 'app.kubernetes.io/name: clearance[},]' "${G}" >/dev/null; then bad "lab: a gateway object still carries the label clearance"; else ok "lab: no gateway object carries the label clearance"; fi
 if grep -q '^  name: clearance$' "${G}/gateway.yaml"; then bad "lab: the clearance Service alias is still rendered"; else ok "lab: no clearance Service alias (R-10e)"; fi
