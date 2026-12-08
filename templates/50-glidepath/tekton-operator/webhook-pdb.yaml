@@ -1,0 +1,19 @@
+# OPS-3: with two webhook replicas (tektonconfig.yaml, pipeline.options.horizontalPodAutoscalers) this keeps one of them
+# serving through a voluntary disruption (node drain, rollout), so PipelineRun creation is never refused while the
+# failurePolicy is Fail (I-7). The selector is the Pipelines webhook's own labels; part-of tells it from the
+# Pipelines-as-Code webhook in the same namespace.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: tekton-pipelines-webhook
+  namespace: tekton-pipelines
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: webhook
+      app.kubernetes.io/component: webhook
+      app.kubernetes.io/part-of: tekton-pipelines
