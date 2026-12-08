@@ -159,6 +159,13 @@ EOF
   echo "  served repos: Repository Secrets in ${ns}"
 }
 repo_secrets argocd
+# The broker (cdevents-broker-auth) mounts platform-system/github-app-creds without `optional`. The chart fills it from an
+# ExternalSecret reading Infisical, whose project and machine identity a person creates by hand after the install
+# (docs/after-up.md), so on a cluster that has never had them the Secret does not exist, both broker pods wait in
+# ContainerCreating on the mount and the Deployment misses its progress deadline (I-99). Throwaway values stand in for the
+# GitHub App's id and key, as for the Secrets above: the broker reads them only when asked for an installation token.
+plant platform-system github-app-creds --from-literal="github-application-id=$(shuf -i 100000-999999 -n 1)" \
+  --from-literal="github-private-key=$(openssl rand -hex 32)"
 
 step "4. apron up again (the root app-of-apps) and the cluster's own fleet record"
 "${APRON}/apron" up --out "${REPO}" --yes
@@ -214,6 +221,13 @@ if ! python3 "${HERE}/apps.py" wait --render "${REPO}" --context "${CTX}" --time
       | head -n 8 || true
   done <"${WORK}/failed"
 fi
+
+step "6b. the two objects the OPS-4 card names"
+cat_state="$(kc -n argocd get application glidepath-catalog -o jsonpath='{.status.sync.status}/{.status.health.status}' 2>/dev/null || true)"
+broker_state="$(kc -n platform-system get deployment cdevents-broker-auth -o jsonpath='{.status.conditions[?(@.type=="Available")].status}' 2>/dev/null || true)"
+echo "  glidepath-catalog: ${cat_state:-absent} (want Synced/Healthy); cdevents-broker-auth Available=${broker_state:-absent} (want True)"
+[ "${cat_state}" = Synced/Healthy ] || { echo "  FAIL glidepath-catalog is not Synced/Healthy"; rc=1; }
+[ "${broker_state}" = True ] || { echo "  FAIL cdevents-broker-auth is not Available"; rc=1; }
 
 step "7. the remote gate's routes on clearance.${DOMAIN}"
 bash "${HERE}/gate-routes.sh" "${CTX}" "${DOMAIN}" || rc=1
