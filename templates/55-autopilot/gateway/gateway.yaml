@@ -42,6 +42,8 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: gateway
+          # gateway-v0.10.0 = gateway-v0.9.2 + airframe.explain reads the AF-* rules from Airframe's contract (CON-2, autopilot#132) and the Clearance v0.64.0 client
+          # (autopilot#129/#131); the Hangar bundle is unchanged. The image is the multi-arch index (amd64, arm64) at gateway-v0.10.0.
           # gateway-v0.9.2 = gateway-v0.9.1 + the airframe.configure tool in the Hangar bundle (W-45), denyPaths enforced on PRs (I-48),
           # a failed JWKS fetch logs the URL and status (AW-3), and Go-gateway pieces that are off unless implementation: go.
           # gateway-v0.9.1 = gateway-v0.9.0 + backend failures name their cause in the gateway log and the Clearance outcome record (autopilot#102). gateway-v0.9.0 = gateway-v0.8.0 + R-10e (autopilot#100/#101): a retired CLEARANCE_* setting refuses to start; run-pod tokens for the `autopilot` audience only; vendored agentrun compose from airframe#147. gateway-v0.8.0 = gateway-v0.7.0 + the propose scope (autopilot#97: airframe.apply opens the Flight-half PRs marked merge: person; parachute/app-provisioner proposeFlight; bundle 1.2.0 accepts glidepath contract v1 and v2), Clearance v0.44.0 client (#98). gateway-v0.7.0 = gateway-v0.6.0 + A-11 (error passthrough, CLEARANCE_CORE_TIMEOUT 1s, airframe.capabilities appspec, apply merges onboarding files, run warnings, runtime-v0.1.7 pins; autopilot#94/#95/#96). gateway-v0.6.0 = gateway-v0.5.1 + the bundled agents published to the Clearance core (autopilot#93; needs clearance v0.42.0). gateway-v0.5.1 = gateway-v0.5.0 + runtime-v0.1.6 pins (R-10e) + the app-provisioner agent (autopilot#91). gateway-v0.5.0 = autopilot (R-10a/R-10b): settings are AUTOPILOT_* (the CLEARANCE_* names still work for one
@@ -61,7 +63,7 @@ spec:
           # matched by name). gateway-v0.3.21 = autopilot 3fe98f2 with clearance v0.24.0: nine glidepath reads (live runs, live.watch,
           # live logs, release runs, evidence, tests, events, previews). gateway-v0.3.20 = autopilot f6c16ee with
           # clearance v0.23.0. Multi-arch index digest (amd64, arm64).
-          image: @@REGISTRY_HOST@@/@@REGISTRY_OWNER@@/autopilot-gateway:gateway-v0.9.1@sha256:a0797bd4d75902d3cce91f11e8ac669c550121a6b3ca4f9aedd327b596afd5cc
+          image: @@REGISTRY_HOST@@/@@REGISTRY_OWNER@@/autopilot-gateway:gateway-v0.10.0@sha256:a7f30caa8f823f141401c603b77f71149afdb2daf810e4f3e819677fa30c1452
           ports:
             - {name: mcp, containerPort: 8080}
             - {name: model, containerPort: 8081}

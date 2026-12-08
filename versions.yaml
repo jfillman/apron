@@ -44,7 +44,7 @@ versions:
     witnessImage: ghcr.io/jfillman/clearance-witness@sha256:c570019625441f432a1e39242ea6a7dd37ab9becf221f460725ffa5b76ad059a
   # Autopilot: the gateway image's tag, named as the registered provider's version in Clearance's providers list.
   autopilot:
-    gateway: gateway-v0.9.2
+    gateway: gateway-v0.10.0 # = gateway-v0.9.2 + airframe.explain reads the AF-* rules from Airframe's contract (CON-2), and the Clearance v0.64.0 client
   glidepath: main # 50-glidepath: control plane, catalog, Rekor values (a tag once one is cut)
   # The per-task accounts of Glidepath's run admission (glidepath-control-plane values cicdRunAdmission.sourceTasks, pusherTasks,
   # cloudDeployerTasks), which glidepath-api's PipelineRun policy (30-policy/kyverno-policies/tower-identity-writes.yaml) must
