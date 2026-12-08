@@ -66,9 +66,10 @@ values and refuses a render when they differ (docs/glidepath-run-policies.md; `A
    placeholders for each, then exits 0 with "re-run apron up to continue". You run those commands yourself.
 5. **Root.** `kubectl apply -f DIR/root-app-of-apps.yaml`.
 6. **Retire the bootstrap repo credential.** Waits (`APRON_REPO_CREDS_WAIT` seconds, default 120) for the ExternalSecret
-   `github-app-repo-creds` to be Ready, checks with `argocd --core repo get --refresh` that Argo CD reads the cluster's
-   GitOps repository, then deletes `argocd/argocd-repo-creds-<owner>`. When either check does not pass it keeps the Secret,
-   warns and exits 0; run `apron up` again after the manual syncs (a retired Secret is not asked for again). Then
+   `github-app-repo-creds` to be Ready, checks with `hack/check_app_creds.py` that the App credential ALONE reads the cluster's
+   private GitOps repository (an installation token minted from the App's own fields, then `git ls-remote`; the bootstrap token is
+   never used, nothing is printed), then deletes `argocd/argocd-repo-creds-<owner>`; the same wait and check run for
+   `argocd-apps` before its Secret goes. When either does not pass it keeps the Secret, warns and exits 0; run `apron up` again after the manual syncs (a retired Secret is not asked for again). Then
    `hack/check_repo_creds.py` warns if two repo-creds Secrets share a URL. After `up`, the manual steps from
    [after-up.md](after-up.md) (manual-sync order, cluster identity, readiness flags, provider SA re-pins).
 

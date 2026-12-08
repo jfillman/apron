@@ -20,10 +20,10 @@ LABEL = "argocd.argoproj.io/secret-type=repo-creds"
 
 def normalize(url):
     """The URL as Argo CD compares prefixes: no trailing slash, no .git, case-insensitive host and path."""
-    u = (url or "").strip().rstrip("/")
+    u = (url or "").strip().rstrip("/").lower()
     if u.endswith(".git"):
         u = u[:-4]
-    return u.rstrip("/").lower()
+    return u.rstrip("/")
 
 
 def secret_url(item):

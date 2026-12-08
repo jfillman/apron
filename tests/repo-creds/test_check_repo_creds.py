@@ -52,6 +52,12 @@ class RepoCreds(unittest.TestCase):
         r = run(lst(secret("argocd", "a", "https://scm.test/acme/"), secret("argocd", "b", "HTTPS://scm.test/Acme.git", plain=True)))
         self.assertEqual(r.returncode, 1)
 
+    def test_git_suffix_case_pair_fails(self):
+        for a, b in (("https://scm.test/acme.git", "https://scm.test/acme.GIT"), ("https://scm.test/acme.GIT", "https://scm.test/acme")):
+            r = run(lst(secret("argocd", "a", a), secret("argocd", "b", b)))
+            self.assertEqual(r.returncode, 1, (a, b, r.stderr))
+        self.assertEqual(c.normalize("https://scm.test/acme.git"), c.normalize("https://scm.test/acme.GIT"))
+
     def test_same_url_in_two_namespaces_passes(self):
         r = run(lst(secret("argocd", "a", "https://scm.test/acme"), secret("argocd-apps", "a", "https://scm.test/acme")))
         self.assertEqual(r.returncode, 0, r.stderr)

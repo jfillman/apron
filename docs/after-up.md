@@ -15,12 +15,16 @@ After `apron up` applies the root app-of-apps, these steps stay with a person. `
    get sa`), e.g. the cloud roles in Airframe `docs/admin/cloud-credentials.md`.
 5. Retire the bootstrap repo credential. `apron up` does this itself when it finds `github-app-repo-creds` Ready; on a
    cluster already running, or when the manual syncs above finished after `up` ended, run `apron up --out DIR` again
-   (it skips what is done), or by hand, in this order and never the delete first:
-   - `kubectl --context <name> -n argocd wait --for=condition=Ready externalsecret/github-app-repo-creds --timeout=300s`
-   - `argocd --core --kube-context <name> repo get <the cluster's GitOps repo URL> --refresh -o json` must show
-     `connectionState.status` `Successful`;
-   - only then `kubectl --context <name> -n argocd delete secret argocd-repo-creds-<owner>` (and the same in `argocd-apps`
-     if the bootstrap Secret was planted there).
+   (it skips what is done), or by hand, in this order and never the delete first. Do the three steps for `argocd`, and then
+   again, whole, for `argocd-apps` if a bootstrap Secret was planted there (its ExternalSecret is separate):
+   - `kubectl --context <name> -n <ns> wait --for=condition=Ready externalsecret/github-app-repo-creds --timeout=300s`
+   - `python3 hack/check_app_creds.py --context <name> --namespace <ns> --repo <the cluster's GitOps repo URL>` must exit 0.
+     It uses ONLY the App credential: it mints an installation token from the App's id, installation id and private key and
+     runs `git ls-remote` with that token, never the bootstrap token, printing no secret and leaving nothing behind.
+     (`argocd repo get` is no proof: with two credentials for one URL prefix Argo CD may be using the old one, and it does not
+     apply to a repository configured only through a credential template.) A failure or a missing tool means keep the
+     bootstrap Secret and fix the App credential first;
+   - only then `kubectl --context <name> -n <ns> delete secret argocd-repo-creds-<owner>`.
    Two repo-creds Secrets for one URL leave Argo CD no defined winner: when the bootstrap token expires every repository
    under the owner fails intermittently. `python3 hack/check_repo_creds.py --context <name>` fails when two share a URL.
 6. `apron verify --out DIR` for a health summary (it also runs that duplicate check and fails on one).

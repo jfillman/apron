@@ -33,6 +33,9 @@ if dev:
 else:
     sec += [{"namespace": "crossplane-system", "name": "provider-infisical-creds", "why": "provider",
              "create": f"kubectl --context {name} -n crossplane-system create secret generic provider-infisical-creds --from-file=credentials=<path>"}]
+if os.environ.get("STUB_APPS_BOOTSTRAP"):  # a second Argo CD instance (argocd-apps) with its own bootstrap Secret
+    sec.append({"namespace": "argocd-apps", "name": f"argocd-repo-creds-{owner}", "why": "repo access",
+                "create": f"kubectl --context {name} -n argocd-apps create secret generic argocd-repo-creds-{owner} --from-literal=password=<value>"})
 v = {
     "name": name, "profile": profile, "context": name, "runtime": rt,
     "zone": "lower" if dev else "upper",
