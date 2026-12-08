@@ -1212,18 +1212,27 @@ def clearance_attest_tokens(v, g):
 
 
 def clearance_witness_tokens(g):
-    """The ledger's witness on a protected cluster (clearance charts/clearance-witness, rendered as plain manifests in
-    templates/56-clearance-witness: the chart is not published, only the image). Empty while it is off."""
+    """The ledger's witness on a protected cluster (clearance charts/clearance-witness, installed from the published chart as an
+    Argo CD Application in templates/56-clearance-witness, at versions.clearance.chart, with the image pinned by digest).
+    Empty while it is off."""
     on = bool(g("clearance.witness.enabled", False))
     image = g("versions.clearance.witnessImage", "") or ""
     domain = g("domain", "") or ""
-    out = {"CLEARANCE_WITNESS_NAME": "", "CLEARANCE_WITNESS_KEY_SECRET": "", "CLEARANCE_WITNESS_IMAGE": "", "CLEARANCE_WITNESS_HOST": "", "CLEARANCE_WITNESS_LOGS": '""',
+    out = {"CLEARANCE_WITNESS_NAME": "", "CLEARANCE_WITNESS_KEY_SECRET": "", "CLEARANCE_WITNESS_IMAGE_REPOSITORY": "", "CLEARANCE_WITNESS_IMAGE_DIGEST": "", "CLEARANCE_WITNESS_HOST": "", "CLEARANCE_WITNESS_LOGS": '""',
            "CLEARANCE_WITNESS_STORAGE_SIZE": "", "CLEARANCE_WITNESS_STORAGE_CLASS": ""}
     if not on:
         return out
     if "@sha256:" not in image:
         raise ApronError("clearance.witness.enabled needs versions.clearance.witnessImage, by digest (the clearance-witness "
                          "image from the clearance release that publishes it)")
+    chart = str(g("versions.clearance.chart", "") or "")
+    try:
+        too_old = tuple(int(x) for x in chart.lstrip("v").split(".")[:2]) < (0, 65)
+    except ValueError:
+        too_old = True
+    if too_old:
+        raise ApronError("clearance.witness.enabled installs the clearance-witness chart, first published with clearance 0.65.0: "
+                         f"versions.clearance.chart is {chart!r}")
     wname = str(g("clearance.witness.name", "") or "")
     if not re.fullmatch(r"[a-z0-9][-a-z0-9_]*", wname):
         raise ApronError("clearance.witness.name is the witness's name (lowercase letters, digits, - and _): the name the log's "
@@ -1237,7 +1246,8 @@ def clearance_witness_tokens(g):
     host = str(g("clearance.witness.host", "") or f"witness.{domain}")
     if not re.fullmatch(r"[a-z0-9]([-a-z0-9.]*[a-z0-9])?", host):
         raise ApronError("clearance.witness.host is a host name")
-    out.update({"CLEARANCE_WITNESS_NAME": wname, "CLEARANCE_WITNESS_IMAGE": image, "CLEARANCE_WITNESS_HOST": host,
+    out.update({"CLEARANCE_WITNESS_NAME": wname, "CLEARANCE_WITNESS_HOST": host,
+                "CLEARANCE_WITNESS_IMAGE_REPOSITORY": image.split("@", 1)[0], "CLEARANCE_WITNESS_IMAGE_DIGEST": image.split("@", 1)[1],
                 "CLEARANCE_WITNESS_KEY_SECRET": str(g("clearance.witness.keySecret", "") or f"hangar-witness-{g('name')}-key"),
                 "CLEARANCE_WITNESS_LOGS": json.dumps("\n".join(logs) + "\n"),
                 "CLEARANCE_WITNESS_STORAGE_SIZE": str(g("clearance.witness.storage.size", "") or "64Mi"),

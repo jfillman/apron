@@ -745,14 +745,27 @@ named `observe-aws` (principal `clearance-system/clearance-observe-aws`; kinds o
 observation.health, observation.verification, deploy.exception) and `clearance.extraAuditors:
 [clearance-system/clearance-observe-aws]` (principal globs appended verbatim after the `user:` auditors).
 
-**The witness, on a protected cluster (`hangar-prod`, zone upper).** The `clearance-witness` chart is not published, only
-its image, so `56-clearance-witness/` renders the same objects as plain manifests: namespace `clearance-witness`
-(Pod Security `restricted`), one replica with `Recreate`, a state claim that is never pruned, a ConfigMap of the logs'
-public keys, an ExternalSecret (Infisical `clearance.witness.keySecret`, default `hangar-witness-<cluster>-key`, into
-Secret `clearance-witness-key`, key `witness-key`), a Service, a NetworkPolicy (ingress from the cluster Gateway on 8080
-only, no egress: the witness calls nothing) and a route `witness.<domain>` that passes only `POST /add-checkpoint` and
+**The witness, on a protected cluster (`hangar-prod`, zone upper).** `56-clearance-witness/` is one Argo CD Application with two
+sources. The published chart `oci://<registry>/<owner>/charts/clearance-witness`, at `versions.clearance.chart` (0.65.0 is the
+first that has it), renders the ServiceAccount, the ConfigMap of the logs' public keys, the Deployment (one replica, `Recreate`),
+the Service and a NetworkPolicy (ingress from the cluster Gateway on 8080 only, no egress: the witness calls nothing), all named
+`clearance-witness` (`fullnameOverride`), with the image set by digest from `versions.clearance.witnessImage`. The folder's plain
+manifests are the namespace `clearance-witness` (Pod Security `restricted`), the state claim `clearance-witness-state` (the chart
+mounts it, `persistence.existingClaim`, and never creates it; it carries `Prune=false` and the Application does not prune), an
+ExternalSecret (Infisical `clearance.witness.keySecret`, default `hangar-witness-<cluster>-key`, into Secret
+`clearance-witness-key`, key `witness-key`) and a route `witness.<domain>` that passes only `POST /add-checkpoint` and
 `GET /healthz`. Needs `versions.clearance.witnessImage` (by digest; pinned in `versions.yaml`), which Flight admission
 also allows, exactly, while the witness is on.
+
+*Moving an existing witness onto the chart (the one-time rollout).* The chart's Deployment selects on two labels, the old plain
+Deployment on one, and a Deployment's selector cannot change, so Argo CD cannot update it in place. Until it is replaced, the
+Application's sync reports that one Deployment as failed and the old witness keeps running. To move it, keeping the state:
+(1) pause what sends checkpoints to the witness (the log's core); (2) `kubectl -n clearance-witness scale deployment
+clearance-witness --replicas=0` and wait for its pod to exit, so nothing writes `state.json` while the new one starts; (3) record
+each log's `size` and `root` from `state.json` if you want to compare afterwards, the claim itself is not touched; (4)
+`kubectl -n clearance-witness delete deployment clearance-witness` (never the claim), and sync the Application, which creates
+the chart's Deployment on the same claim and the same key; (5) check `GET /healthz` through the route, then resume the callers.
+The Service keeps its name and address. A new install has nothing to move.
 
 | `cluster.yaml` key | |
 |---|---|
