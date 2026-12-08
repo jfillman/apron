@@ -111,6 +111,21 @@ scenario liveapp es-ready app-read && {
     pass "live Applications cannot be listed: the bootstrap Secret is kept"
   else fail "live list failure scenario"; fi
 }
+# 4e. The owner prefix is Argo CD's string prefix (no trailing slash): a live Application under "example-org-tools" is checked, and
+# since the App credential cannot read it the Secret is kept. The Application list is read AFTER the wait: one that only appears
+# during the wait is checked too.
+scenario prefix es-ready && {
+  touch "${FAKE_STATE}/app-read-other"   # the stub passes only for a namespace named other: every check in argocd fails
+  echo '{"items":[]}' >"${FAKE_STATE}/applications.json"
+  echo '{"items":[{"spec":{"source":{"repoURL":"https://example.test/example-org-tools/cfg.git"}}},{"spec":{"source":{"repoURL":"https://example.test/example-orgs/x.git"}}}]}' >"${FAKE_STATE}/apps-after-wait"
+  printf '%s\n' "${BOOT}" infisical/infisical-secrets infisical/infisical-bootstrap-credentials argocd/github-app-repo-creds >"${FAKE_STATE}/secrets"; : >"${FAKE_LOG}"
+  OUTPUT="$(apron up --out "${WORK}/prefix" --yes 2>&1)" || true
+  if grep -q -- '--repo https://example.test/example-org-tools/cfg.git' "${FAKE_LOG}" && grep -q -- '--repo https://example.test/example-orgs/x.git' "${FAKE_LOG}" \
+     && bootstrap_present && ! grep -q ' delete secret' "${FAKE_LOG}" \
+     && [ "$(line_of ' wait --for=condition=Ready externalsecret/github-app-repo-creds')" -lt "$(line_of 'check_app_creds')" ]; then
+    pass "owner-prefixed repos (example-org-tools) are checked, an Application that appears during the wait too, and a failing one keeps the Secret"
+  else fail "prefix scenario"; fi
+}
 # 5. A dry run prints the three steps in order and touches nothing.
 scenario dry && {
   : >"${FAKE_LOG}"; OUTPUT="$(apron up --out "${WORK}/dry" --yes --dry-run 2>&1)"

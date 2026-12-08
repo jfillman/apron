@@ -527,10 +527,14 @@ retire_bootstrap_creds() {
   local ns name wait="${APRON_REPO_CREDS_WAIT:-120}" repo repos=() rargs=() r args scm_host scm_owner
   # The bootstrap credential covers the whole owner, so every private repository under that owner which Argo CD reads must be
   # readable with the App credential: the cluster, tenants and fleet repositories (fleet defaults to the cluster repo), Airframe and
-  # Glidepath, and check-rides when its Application is in the rendered tree. A repository under ANOTHER owner is not served by the
-  # bootstrap credential at all (the cluster repo itself is always checked), so it neither blocks nor needs this retirement.
+  # Glidepath, and check-rides when its Application is in the rendered tree. So is every repository whose URL merely starts with the
+  # owner URL (owner "acme" also serves "acme-tools"). A repository whose URL does not start with it is not served by the bootstrap
+  # credential (the cluster repo itself is always checked), so it neither blocks nor needs this retirement.
   repo="$(val '.repoURL')"; scm_host="$(val '.scm.host')"; scm_owner="$(val '.scm.owner')"
-  local prefix; prefix="$(tr '[:upper:]' '[:lower:]' <<<"https://${scm_host}/${scm_owner}/")"
+  # Argo CD picks repo-creds by STRING prefix on the normalized URL (util/db/repository.go, strings.HasPrefix), and the bootstrap
+  # Secret's URL is https://<host>/<owner> with no trailing slash: it also serves https://<host>/<owner>-tools/..., so the prefix here
+  # has no trailing slash either.
+  local prefix; prefix="$(tr '[:upper:]' '[:lower:]' <<<"https://${scm_host}/${scm_owner}")"
   local cand=("${repo}" "$(val '.tenantsRepoURL')" "$(val '.fleet.repoURL')")
   if [ -n "${scm_host}" ]; then
     cand+=("https://${scm_host}/${scm_owner}/airframe.git" "https://${scm_host}/${scm_owner}/glidepath.git")
@@ -538,22 +542,30 @@ retire_bootstrap_creds() {
   fi
   # Applications already live may still read a repository the rendered tree no longer names (a disabled Glidepath is not pruned by
   # the root Application): add every source repoURL they use. When the list cannot be read the Secrets are kept.
-  local live live_ok=true
-  if [ "${DRY_RUN}" = true ]; then :   # a dry run reads nothing from the cluster
-  elif live="$(kubectl --context "${NAME}" get applications.argoproj.io -A -o json 2>/dev/null)" \
-     && live="$(jq -r '.items[]? // empty | ((.spec.source.repoURL // empty), ((.spec.sources // [])[].repoURL // empty))' <<<"${live:-null}" 2>/dev/null)"; then
-    while IFS= read -r r; do [ -z "${r}" ] || cand+=("${r}"); done <<<"${live}"
-  else live_ok=false; fi
-  for r in "${cand[@]}"; do
-    [ -n "${r}" ] || continue
-    [ "${r}" = "${repo}" ] || case "$(tr '[:upper:]' '[:lower:]' <<<"${r}")" in "${prefix}"*) ;; *) continue ;; esac
-    case " ${repos[*]-} " in *" ${r} "*) ;; *) repos+=("${r}") ;; esac
-  done
-  args=""; rargs=(); for r in "${repos[@]}"; do args="${args} --repo ${r}"; rargs+=(--repo "${r}"); done
+  # Built per namespace AFTER its readiness wait (the wait can take minutes and an Application may be created meanwhile), from a
+  # fresh inventory of the live Applications plus the static candidates. A window remains between this last read and the delete:
+  # an Application created in it is not checked, so the check narrows that window and cannot close it.
+  local live live_ok
+  build_repo_set() {
+    live_ok=true; repos=(); rargs=(); args=""
+    local c=("${cand[@]}")
+    if [ "${DRY_RUN}" = true ]; then :   # a dry run reads nothing from the cluster
+    elif live="$(kubectl --context "${NAME}" get applications.argoproj.io -A -o json 2>/dev/null)" \
+       && live="$(jq -r '.items[]? // empty | ((.spec.source.repoURL // empty), ((.spec.sources // [])[].repoURL // empty))' <<<"${live:-null}" 2>/dev/null)"; then
+      while IFS= read -r r; do [ -z "${r}" ] || c+=("${r}"); done <<<"${live}"
+    else live_ok=false; fi
+    for r in "${c[@]}"; do
+      [ -n "${r}" ] || continue
+      [ "${r}" = "${repo}" ] || case "$(tr '[:upper:]' '[:lower:]' <<<"${r}")" in "${prefix}"*) ;; *) continue ;; esac
+      case " ${repos[*]-} " in *" ${r} "*) ;; *) repos+=("${r}") ;; esac
+    done
+    for r in "${repos[@]}"; do args="${args} --repo ${r}"; rargs+=(--repo "${r}"); done
+  }
   while IFS=$'\t' read -r ns name; do
     [ -n "${name}" ] || continue
     is_bootstrap_repo_creds "${name}" || continue
     if [ "${DRY_RUN}" = true ]; then
+      build_repo_set
       echo "  + kubectl --context ${NAME} -n ${ns} wait --for=condition=Ready externalsecret/${APP_CREDS} --timeout=${wait}s"
       echo "  + ${PYTHON} hack/check_app_creds.py --context ${NAME} --namespace ${ns}${args}   (App credential only; must read every repo)"
       echo "  + kubectl --context ${NAME} -n ${ns} delete secret ${name}"
@@ -567,6 +579,7 @@ retire_bootstrap_creds() {
       warn "externalsecret/${APP_CREDS} is not Ready yet in ${ns} (it needs External Secrets and the Infisical store, from the manual syncs): ${ns}/${name} kept. Run apron up again after they sync."
       continue
     fi
+    build_repo_set
     if [ "${live_ok}" = false ]; then
       warn "could not list the live Argo CD Applications to see which repositories use the bootstrap credential: ${ns}/${name} kept. Run apron up again."
       continue
