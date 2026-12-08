@@ -7,6 +7,7 @@ import base64
 import http.server
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -79,9 +80,12 @@ class AppCreds(unittest.TestCase):
                                f"echo \"cwd=$(pwd -P)\" >>'{self.log}'\n"
                                f"echo \"helper=[$GIT_CONFIG_VALUE_0] hdr=$GIT_CONFIG_VALUE_1\" >>'{self.log}'\nexit {rc}\n")
 
-    def run_check(self, repo=REPO, *more, cwd=None):
+    def run_check(self, repo=REPO, *more, cwd=None, real_git=False, extra_env=None):
         env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}", APRON_GITHUB_API=f"http://127.0.0.1:{self.srv.server_port}",
-                   APRON_GIT=os.path.join(self.bin, "git"))
+                   APRON_GIT=os.path.join(self.bin, "git"), **(extra_env or {}))
+        if real_git:
+            env.pop("APRON_GIT")
+            os.unlink(os.path.join(self.bin, "git"))  # keep the fake kubectl on PATH, but let the real git be found
         return subprocess.run([sys.executable, CHECK, "--context", "ctx", "--namespace", "argocd", "--repo", repo,
                                *[x for m in more for x in ("--repo", m)]],
                               capture_output=True, text=True, env=env, cwd=cwd)
@@ -121,6 +125,40 @@ class AppCreds(unittest.TestCase):
         cwds = [l[4:] for l in open(self.log).read().splitlines() if l.startswith("cwd=")]
         self.assertTrue(cwds and all(not d.startswith(checkout) for d in cwds), cwds)
 
+    def test_overlapping_prefix_repo_is_read_with_real_checker(self):
+        # owner acme also serves acme-tools by string prefix; the checker must test it (and keep failing when its read fails)
+        tools = "https://scm.test/acme-tools/cfg.git"
+        r = self.run_check(REPO, tools)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("acme-tools/cfg.git", open(self.log).read())
+        self.write_exec("git", "#!/bin/sh\ncase \"$*\" in *acme-tools*) exit 2;; esac\nexit 0\n")
+        r = self.run_check(REPO, tools)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("acme-tools", r.stderr)
+
+    @unittest.skipUnless(shutil.which("git"), "git is not installed")
+    def test_real_git_ignores_insteadof_in_a_checkout_holding_tmpdir(self):
+        # A checkout whose .git/config rewrites the repo URL to a local bare repo that HAS commits: without the token being used,
+        # a discovered config would make ls-remote pass. TMPDIR sits inside that checkout.
+        root = os.path.realpath(tempfile.mkdtemp())
+        g = lambda *a, cwd=None: subprocess.run(["git", *a], cwd=cwd, check=True, capture_output=True,
+                                                env=dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1"))
+        bare, work, checkout = (os.path.join(root, d) for d in ("bare.git", "work", "checkout"))
+        g("init", "-q", "--bare", bare)
+        g("init", "-q", work)
+        g("-c", "user.name=t", "-c", "user.email=t@t.test", "commit", "-q", "--allow-empty", "-m", "x", cwd=work)
+        g("push", "-q", bare, "HEAD:refs/heads/main", cwd=work)
+        subprocess.run(["git", "--git-dir", bare, "symbolic-ref", "HEAD", "refs/heads/main"], check=True)
+        g("init", "-q", checkout)
+        g("config", f"url.{bare}.insteadOf", REPO, cwd=checkout)
+        # sanity: the rewrite really works from inside the checkout
+        ok = subprocess.run(["git", "ls-remote", "--exit-code", REPO, "HEAD"], cwd=checkout, capture_output=True,
+                            env=dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1"))
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        # TMPDIR is the checkout itself: the old ceiling (parent of the temp root) then sat ABOVE the checkout and let git find it
+        r = self.run_check(cwd=checkout, real_git=True, extra_env={"TMPDIR": checkout})
+        self.assertEqual(r.returncode, 1, "the check passed through the checkout's insteadOf rewrite: " + r.stderr)
+
     def test_token_mint_refused(self):
         Api.status = 401
         r = self.run_check()
@@ -135,7 +173,9 @@ class AppCreds(unittest.TestCase):
 
     def test_credential_url_must_cover_the_repo(self):
         self.assertEqual(self.run_check("https://scm.test/other/gitops.git").returncode, 1)
-        self.assertEqual(self.run_check("https://scm.test/acmeX/gitops.git").returncode, 1)
+        self.assertEqual(self.run_check("https://scm.test/acmeX/gitops.git").returncode, 0)  # string prefix, as Argo CD
+        self.assertEqual(self.run_check("https://scm.test/acme-tools/cfg.git").returncode, 0)
+        self.assertFalse(c.covers("https://scm.test/acme", "https://scm.test/acm/gitops.git"))
         self.assertTrue(c.covers("https://scm.test/acme/", "https://SCM.test/Acme/gitops.GIT"))
 
     def test_nothing_secret_is_printed(self):

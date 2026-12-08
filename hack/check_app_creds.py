@@ -61,10 +61,11 @@ def api_base(url, enterprise_base):
 
 
 def covers(cred_url, repo):
-    """Argo CD matches a repo-creds by URL prefix (path-segment aware, case-insensitive, .git ignored)."""
+    """Argo CD (v3.5, util/db/repository.go) matches a repo-creds by plain STRING prefix of the normalized URL (lowercase, .git and
+    trailing slash stripped), with no path-segment boundary: https://h/acme also serves https://h/acme-tools/x. Same rule as apron."""
     norm = lambda u: (u or "").strip().lower().rstrip("/").removesuffix(".git").rstrip("/")
     c, r = norm(cred_url), norm(repo)
-    return bool(c) and (r == c or r.startswith(c + "/"))
+    return bool(c) and r.startswith(c)
 
 
 def mint_token(base, jwt, installation_id):
@@ -83,12 +84,19 @@ def ls_remote(repo, token):
                 "GIT_CONFIG_COUNT": "2",
                 "GIT_CONFIG_KEY_0": "credential.helper", "GIT_CONFIG_VALUE_0": "",
                 "GIT_CONFIG_KEY_1": "http.extraHeader", "GIT_CONFIG_VALUE_1": f"Authorization: Basic {basic}"})
-    # Run from an empty directory outside any checkout: git would otherwise read that checkout's .git/config, where an
-    # url.<base>.insteadOf rule could redirect the read to a local path or SSH and pass without the token being used.
-    env["GIT_CEILING_DIRECTORIES"] = os.path.dirname(os.path.abspath(tempfile.gettempdir()))
+    # No local git config may apply: a checkout's .git/config could hold url.<base>.insteadOf redirecting the read to a local path or
+    # SSH, passing without the token. Discovery from the working directory is not reliable to fence off (TMPDIR may sit inside a
+    # checkout, and a ceiling directory only stops the walk ABOVE it), so discovery is switched off: GIT_DIR points at a fresh empty
+    # bare repository made inside the temp directory, and git then reads only that repository's (empty) config, whatever TMPDIR is.
+    git = os.environ.get("APRON_GIT", "git")
     with tempfile.TemporaryDirectory(prefix="apron-lsr-") as cwd:
-        r = subprocess.run([os.environ.get("APRON_GIT", "git"), "ls-remote", "--exit-code", repo, "HEAD"],
-                           env=env, cwd=cwd, capture_output=True, timeout=120)
+        gitdir = os.path.join(cwd, "empty.git")
+        init_env = dict(env, GIT_CEILING_DIRECTORIES=cwd)
+        if subprocess.run([git, "init", "--bare", "-q", gitdir], env=init_env, cwd=cwd, capture_output=True).returncode != 0:
+            return False
+        env["GIT_DIR"] = gitdir
+        env["GIT_CEILING_DIRECTORIES"] = cwd
+        r = subprocess.run([git, "ls-remote", "--exit-code", repo, "HEAD"], env=env, cwd=cwd, capture_output=True, timeout=120)
     return r.returncode == 0
 
 
