@@ -152,3 +152,16 @@ jobs:
           kubectl --context fresh-dev get events -A --field-selector=type=Warning --sort-by=.lastTimestamp | tail -n 80 || true
           kubectl --context fresh-dev top nodes || true
           kubectl --context fresh-dev describe nodes | grep -A 12 "Allocated resources" || true
+      - name: TEMP OPS-4 diagnostics (remove before merge)
+        if: always() && steps.need.outputs.run == 'true'
+        run: |
+          echo "=== diff glidepath-catalog"
+          argocd app diff glidepath-catalog --core --kube-context fresh-dev | head -n 200 || true
+          echo "=== live vs desired, Tekton Task sample"
+          kubectl --context fresh-dev -n argocd get application glidepath-catalog -o json | jq '.status.sync, .status.resources[0:3], [.status.resources[] | select(.status!="Synced")] | length' || true
+          echo "=== broker"
+          kubectl --context fresh-dev -n platform-system describe deploy cdevents-broker-auth | tail -n 40 || true
+          kubectl --context fresh-dev -n platform-system get externalsecret,secretstore,clustersecretstore -A -o wide || true
+          kubectl --context fresh-dev -n platform-system describe externalsecret github-app-creds | tail -n 25 || true
+          kubectl --context fresh-dev get clustersecretstore -o yaml | head -n 60 || true
+          kubectl --context fresh-dev -n platform-system logs deploy/cdevents-broker-auth --all-containers --tail=50 || true
