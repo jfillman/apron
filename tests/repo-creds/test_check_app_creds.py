@@ -76,13 +76,15 @@ class AppCreds(unittest.TestCase):
     def write_git(self, rc):
         # Records argv and whether the token reached it through the environment only.
         self.write_exec("git", f"#!/bin/sh\necho \"argv: $*\" >>'{self.log}'\n"
+                               f"echo \"cwd=$(pwd -P)\" >>'{self.log}'\n"
                                f"echo \"helper=[$GIT_CONFIG_VALUE_0] hdr=$GIT_CONFIG_VALUE_1\" >>'{self.log}'\nexit {rc}\n")
 
-    def run_check(self, repo=REPO):
+    def run_check(self, repo=REPO, *more, cwd=None):
         env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}", APRON_GITHUB_API=f"http://127.0.0.1:{self.srv.server_port}",
                    APRON_GIT=os.path.join(self.bin, "git"))
-        return subprocess.run([sys.executable, CHECK, "--context", "ctx", "--namespace", "argocd", "--repo", repo],
-                              capture_output=True, text=True, env=env)
+        return subprocess.run([sys.executable, CHECK, "--context", "ctx", "--namespace", "argocd", "--repo", repo,
+                               *[x for m in more for x in ("--repo", m)]],
+                              capture_output=True, text=True, env=env, cwd=cwd)
 
     def test_app_credential_reads_the_repo(self):
         r = self.run_check()
@@ -101,6 +103,23 @@ class AppCreds(unittest.TestCase):
         r = self.run_check()
         self.assertEqual(r.returncode, 1)
         self.assertIn("not shown to read", r.stderr)
+
+    def test_every_repo_must_be_readable(self):
+        # a git that fails for one repository only (the App installation does not include it)
+        self.write_exec("git", f"#!/bin/sh\ncase \"$*\" in *private-fleet*) exit 2;; esac\necho \"argv: $*\" >>'{self.log}'\nexit 0\n")
+        ok = self.run_check(REPO, "https://scm.test/acme/tenants.git")
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        r = self.run_check(REPO, "https://scm.test/acme/private-fleet.git")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("private-fleet", r.stderr)
+
+    def test_git_runs_outside_the_callers_checkout(self):
+        checkout = os.path.realpath(tempfile.mkdtemp())
+        subprocess.run(["git", "init", "-q", checkout], check=True)
+        r = self.run_check(cwd=checkout)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        cwds = [l[4:] for l in open(self.log).read().splitlines() if l.startswith("cwd=")]
+        self.assertTrue(cwds and all(not d.startswith(checkout) for d in cwds), cwds)
 
     def test_token_mint_refused(self):
         Api.status = 401

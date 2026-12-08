@@ -3,11 +3,11 @@
 
 Argo CD picks between two repo-creds with the same URL prefix without a defined rule, so "Argo CD can read the repo" proves nothing
 about the App credential while the bootstrap token exists. This reads the App credential Secret (github-app-repo-creds), mints a
-short-lived installation token from its App id, installation id and private key, and runs `git ls-remote` on the repository with
-that token only. The bootstrap token is never used. Nothing is printed or left behind: the key goes through a 0700 temp directory
+short-lived installation token from its App id, installation id and private key, and runs `git ls-remote` on each repository given with
+that token only (from an empty directory outside any checkout, so no local git config applies). The bootstrap token is never used. Nothing is printed or left behind: the key goes through a 0700 temp directory
 removed on exit, the token travels in git's environment (not argv), and only a pass or fail line is written.
 
-    python3 hack/check_app_creds.py --context CTX --namespace NS --repo URL [--secret github-app-repo-creds]
+    python3 hack/check_app_creds.py --context CTX --namespace NS --repo URL [--repo URL ...] [--secret github-app-repo-creds]
 
 Exit 0 when the App credential reads the repository; 1 when it does not or cannot be checked (the caller keeps the bootstrap
 Secret). Test hooks: APRON_GITHUB_API (API base URL) and APRON_GIT (git binary).
@@ -83,8 +83,12 @@ def ls_remote(repo, token):
                 "GIT_CONFIG_COUNT": "2",
                 "GIT_CONFIG_KEY_0": "credential.helper", "GIT_CONFIG_VALUE_0": "",
                 "GIT_CONFIG_KEY_1": "http.extraHeader", "GIT_CONFIG_VALUE_1": f"Authorization: Basic {basic}"})
-    r = subprocess.run([os.environ.get("APRON_GIT", "git"), "ls-remote", "--exit-code", repo, "HEAD"],
-                       env=env, capture_output=True, timeout=120)
+    # Run from an empty directory outside any checkout: git would otherwise read that checkout's .git/config, where an
+    # url.<base>.insteadOf rule could redirect the read to a local path or SSH and pass without the token being used.
+    env["GIT_CEILING_DIRECTORIES"] = os.path.dirname(os.path.abspath(tempfile.gettempdir()))
+    with tempfile.TemporaryDirectory(prefix="apron-lsr-") as cwd:
+        r = subprocess.run([os.environ.get("APRON_GIT", "git"), "ls-remote", "--exit-code", repo, "HEAD"],
+                           env=env, cwd=cwd, capture_output=True, timeout=120)
     return r.returncode == 0
 
 
@@ -97,12 +101,13 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--context", required=True)
     ap.add_argument("--namespace", required=True)
-    ap.add_argument("--repo", required=True)
+    ap.add_argument("--repo", action="append", required=True,
+                    help="a private repository the retiring credential serves; repeat for each (every one must be readable)")
     ap.add_argument("--secret", default="github-app-repo-creds")
     a = ap.parse_args()
 
     def fail(msg):
-        print(f"App credential {a.namespace}/{a.secret} not shown to read {a.repo}: {msg}", file=sys.stderr)
+        print(f"App credential {a.namespace}/{a.secret} not shown to read {', '.join(a.repo)}: {msg}", file=sys.stderr)
         return 1
 
     r = subprocess.run(["kubectl", "--context", a.context, "-n", a.namespace, "get", "secret", a.secret, "-o", "json"],
@@ -114,15 +119,17 @@ def main():
     if not (app_id and inst and key):
         return fail("githubAppID, githubAppInstallationID or githubAppPrivateKey is missing or empty")
     url = field(data, "url")
-    if not covers(url, a.repo):
-        return fail(f"its url {url or '(empty)'} does not cover the repository")
+    for repo in a.repo:
+        if not covers(url, repo):
+            return fail(f"its url {url or '(empty)'} does not cover {repo}")
     try:
         token = mint_token(api_base(url, field(data, "githubAppEnterpriseBaseUrl")), make_jwt(app_id, key), inst)
     except Exception as e:  # never echo the exception text: it may carry request detail
         return fail(f"no installation token ({type(e).__name__})")
-    if not ls_remote(a.repo, token):
-        return fail("git ls-remote with the installation token failed")
-    print(f"App credential {a.namespace}/{a.secret} reads {a.repo} (checked without the bootstrap token)")
+    for repo in a.repo:
+        if not ls_remote(repo, token):
+            return fail(f"git ls-remote with the installation token failed for {repo} (is it in the App installation's repositories?)")
+    print(f"App credential {a.namespace}/{a.secret} reads {', '.join(a.repo)} (checked without the bootstrap token)")
     return 0
 
 

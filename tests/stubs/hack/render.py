@@ -41,7 +41,7 @@ v = {
     "zone": "lower" if dev else "upper",
     "roles": ["control-plane", "workloads"] if dev else ["workloads", "platform-services"],
     "domain": domain, "issuerBase": "issuer.example.test", "issuer": f"https://issuer.example.test/oidc/{name}",
-    "repoURL": c.get("repoURL"), "tenantsRepo": c.get("tenantsRepo") or c["repoURL"].rsplit("/", 1)[-1].removesuffix(".git") + "-tenants",
+    "repoURL": c.get("repoURL"), "tenantsRepoURL": c["repoURL"].rsplit("/", 1)[0] + "/tenants-" + c["repoURL"].rsplit("/", 1)[-1], "tenantsRepo": c.get("tenantsRepo") or c["repoURL"].rsplit("/", 1)[-1].removesuffix(".git") + "-tenants",
     "scm": c.get("scm"), "registry": c.get("registry") or {"owner": owner},
     "infisical": {"host": dev, "url": "http://infisical.example.test/api"},
     "cni": {"name": "calico", "version": "v3.29.1", "manifest": "https://cni.example.test/calico.yaml"} if rtype == "kind" else None,

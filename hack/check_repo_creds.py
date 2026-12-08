@@ -54,7 +54,8 @@ def problems(doc, max_per_namespace=None):
         for url, names in sorted(seen.items()):
             if len(names) > 1:
                 out.append(f"namespace {ns}: repo-creds Secrets {', '.join(names)} share the URL {url or '(empty)'}; "
-                           "Argo CD has no defined winner. Delete the bootstrap one once github-app-repo-creds is Ready")
+                           "Argo CD has no defined winner. Delete the bootstrap one only once github-app-repo-creds is Ready AND hack/check_app_creds.py "
+                           "passes for every repository it serves; if that check fails, fix the App credential and re-run apron up")
         if max_per_namespace is not None and len(by_ns[ns]) > max_per_namespace:
             out.append(f"namespace {ns}: {len(by_ns[ns])} repo-creds Secrets ({', '.join(n for n, _ in sorted(by_ns[ns]))}), "
                        f"at most {max_per_namespace} allowed")

@@ -18,9 +18,11 @@ After `apron up` applies the root app-of-apps, these steps stay with a person. `
    (it skips what is done), or by hand, in this order and never the delete first. Do the three steps for `argocd`, and then
    again, whole, for `argocd-apps` if a bootstrap Secret was planted there (its ExternalSecret is separate):
    - `kubectl --context <name> -n <ns> wait --for=condition=Ready externalsecret/github-app-repo-creds --timeout=300s`
-   - `python3 hack/check_app_creds.py --context <name> --namespace <ns> --repo <the cluster's GitOps repo URL>` must exit 0.
+   - `python3 hack/check_app_creds.py --context <name> --namespace <ns> --repo <repo URL> [--repo ...]` must exit 0 with
+     EVERY private repository the owner-wide bootstrap credential serves: the cluster's GitOps repo, the tenants repo, the fleet
+     repo (`fleet.repoURL`, default the cluster repo) and the owner's `airframe.git` and `glidepath.git`.
      It uses ONLY the App credential: it mints an installation token from the App's id, installation id and private key and
-     runs `git ls-remote` with that token, never the bootstrap token, printing no secret and leaving nothing behind.
+     runs `git ls-remote` (from an empty directory, so no checkout's git config applies) with that token, never the bootstrap token, printing no secret and leaving nothing behind.
      (`argocd repo get` is no proof: with two credentials for one URL prefix Argo CD may be using the old one, and it does not
      apply to a repository configured only through a credential template.) A failure or a missing tool means keep the
      bootstrap Secret and fix the App credential first;

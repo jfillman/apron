@@ -524,14 +524,21 @@ app_creds_ready() {
 # APRON_REPO_CREDS_WAIT: seconds to wait for Ready.
 retire_bootstrap_creds() {
   step "retire the bootstrap repo credential"
-  local ns name wait="${APRON_REPO_CREDS_WAIT:-120}" repo
-  repo="$(val '.repoURL')"
+  local ns name wait="${APRON_REPO_CREDS_WAIT:-120}" repo repos=() rargs=() r args scm_host scm_owner
+  # The bootstrap credential covers the whole owner, so every private repository Argo CD reads under it must be readable with the
+  # App credential: the cluster, tenants and fleet repositories (fleet defaults to the cluster repo) and Airframe and Glidepath.
+  repo="$(val '.repoURL')"; scm_host="$(val '.scm.host')"; scm_owner="$(val '.scm.owner')"
+  for r in "${repo}" "$(val '.tenantsRepoURL')" "$(val '.fleet.repoURL')" \
+           "${scm_host:+https://${scm_host}/${scm_owner}/airframe.git}" "${scm_host:+https://${scm_host}/${scm_owner}/glidepath.git}"; do
+    [ -z "${r}" ] || case " ${repos[*]-} " in *" ${r} "*) ;; *) repos+=("${r}") ;; esac
+  done
+  args=""; rargs=(); for r in "${repos[@]}"; do args="${args} --repo ${r}"; rargs+=(--repo "${r}"); done
   while IFS=$'\t' read -r ns name; do
     [ -n "${name}" ] || continue
     is_bootstrap_repo_creds "${name}" || continue
     if [ "${DRY_RUN}" = true ]; then
       echo "  + kubectl --context ${NAME} -n ${ns} wait --for=condition=Ready externalsecret/${APP_CREDS} --timeout=${wait}s"
-      echo "  + ${PYTHON} hack/check_app_creds.py --context ${NAME} --namespace ${ns} --repo ${repo}   (App credential only; must read the repo)"
+      echo "  + ${PYTHON} hack/check_app_creds.py --context ${NAME} --namespace ${ns}${args}   (App credential only; must read every repo)"
       echo "  + kubectl --context ${NAME} -n ${ns} delete secret ${name}"
       continue
     fi
@@ -543,11 +550,11 @@ retire_bootstrap_creds() {
       warn "externalsecret/${APP_CREDS} is not Ready yet in ${ns} (it needs External Secrets and the Infisical store, from the manual syncs): ${ns}/${name} kept. Run apron up again after they sync."
       continue
     fi
-    if ! "${PYTHON}" "${APRON_ROOT}/hack/check_app_creds.py" --context "${NAME}" --namespace "${ns}" --repo "${repo}"; then
-      warn "the App credential in ${ns} was not shown to read ${repo} on its own: ${ns}/${name} kept. Fix the App credential, then run apron up again."
+    if ! "${PYTHON}" "${APRON_ROOT}/hack/check_app_creds.py" --context "${NAME}" --namespace "${ns}" "${rargs[@]}"; then
+      warn "the App credential in ${ns} was not shown to read every repository it serves (${repos[*]}) on its own: ${ns}/${name} kept. Fix the App credential, then run apron up again."
       continue
     fi
-    kubectl --context "${NAME}" -n "${ns}" delete secret "${name}" && ok "deleted ${ns}/${name}: ${APP_CREDS} serves ${repo}"
+    kubectl --context "${NAME}" -n "${ns}" delete secret "${name}" && ok "deleted ${ns}/${name}: ${APP_CREDS} serves ${repos[*]}"
   done < <(jq -r '(.bootstrapSecrets // [])[] | [.namespace, .name] | @tsv' <<<"${VALUES}")
   [ "${DRY_RUN}" = true ] || "${PYTHON}" "${APRON_ROOT}/hack/check_repo_creds.py" --context "${NAME}" \
     || warn "two repo-creds Secrets share a URL (above): Argo CD has no defined winner"
