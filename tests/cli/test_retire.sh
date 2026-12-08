@@ -95,6 +95,22 @@ scenario linked es-ready app-read && {
   if grep -q -- '--repo https://example.test/example-org/check-rides.git' "${FAKE_LOG}"; then pass "symlinked --out: check-rides.git is still checked"
   else fail "symlink scenario"; fi
 }
+# 4d. A live Application reads a repository the rendered tree does not name (check-rides after Glidepath was disabled): it is checked too;
+# and when the live list cannot be read the Secret is kept.
+scenario liveapp es-ready app-read && {
+  rm -rf "${WORK}/live2"; mkdir -p "${FAKE_STATE}"
+  echo '{"items":[{"spec":{"sources":[{"repoURL":"https://example.test/example-org/old-app.git"}]}},{"spec":{"source":{"repoURL":"https://other.test/elsewhere/x.git"}}}]}' >"${FAKE_STATE}/applications.json"
+  printf '%s\n' "${BOOT}" infisical/infisical-secrets infisical/infisical-bootstrap-credentials argocd/github-app-repo-creds >"${FAKE_STATE}/secrets"; : >"${FAKE_LOG}"
+  OUTPUT="$(apron up --out "${WORK}/liveapp" --yes 2>&1)" || true
+  if grep -q -- '--repo https://example.test/example-org/old-app.git' "${FAKE_LOG}" && ! grep -q 'elsewhere' "${FAKE_LOG}" && ! bootstrap_present; then
+    pass "live Application repos under the owner are checked too (foreign owners are not)"
+  else fail "live application scenario"; fi
+  touch "${FAKE_STATE}/apps-fail"; printf '%s\n' "${BOOT}" infisical/infisical-secrets infisical/infisical-bootstrap-credentials argocd/github-app-repo-creds >"${FAKE_STATE}/secrets"; : >"${FAKE_LOG}"
+  OUTPUT="$(apron up --out "${WORK}/liveapp" --yes 2>&1)" || true
+  if bootstrap_present && ! grep -q ' delete secret' "${FAKE_LOG}" && grep -q 'could not list the live Argo CD Applications' <<<"${OUTPUT}"; then
+    pass "live Applications cannot be listed: the bootstrap Secret is kept"
+  else fail "live list failure scenario"; fi
+}
 # 5. A dry run prints the three steps in order and touches nothing.
 scenario dry && {
   : >"${FAKE_LOG}"; OUTPUT="$(apron up --out "${WORK}/dry" --yes --dry-run 2>&1)"

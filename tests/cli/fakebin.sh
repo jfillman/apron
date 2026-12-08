@@ -1,7 +1,7 @@
 # Sourced by tests: fake kubectl/kiac/kind/gh/docker/container on PATH. Each logs "tool argv" to $FAKE_LOG.
 # Behaviour is scripted by files in $FAKE_STATE: contexts (one per line), secrets ("ns/name" per line),
 # clusters-kiac / clusters-kind (names), repos (owner/name). es-ready (exists: ExternalSecret github-app-repo-creds is Ready),
-# app-read (exists: the App credential alone reads the repo; see the check_app_creds stub in test_retire.sh), violations (a bootstrap
+# applications.json (the live Applications list), apps-fail (exists: listing them fails), app-read (exists: the App credential alone reads the repo; see the check_app_creds stub in test_retire.sh), violations (a bootstrap
 # Secret was deleted while the App credential was not Ready or was not shown to read the repo).
 make_fakes() {
   local bin="$1"; mkdir -p "${bin}"
@@ -18,6 +18,7 @@ case "${tool}" in
       *" config get-contexts "*) cat "$S/contexts" ;;
       *" config view "*) cat "$S/kubeconfig.json" 2>/dev/null || exit 1 ;;
       *" config rename-context "*) set -- $*; sed -i.bak "s/^$3\$/$4/" "$S/contexts" ;;
+      *" get applications.argoproj.io "*) [ ! -f "$S/apps-fail" ] || exit 1; cat "$S/applications.json" 2>/dev/null || true ;;
       *" get externalsecret "*) [ -f "$S/es-ready" ] && echo True ;;
       *" wait "*) [ -f "$S/es-ready" ] ;;
       *" delete secret "*) ns="$(sed -E 's/.* -n ([^ ]+) .*/\1/' <<<"${args}")"; n="$(sed -E 's/.* delete secret ([^ ]+).*/\1/' <<<"${args}")"

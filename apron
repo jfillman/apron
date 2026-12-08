@@ -536,6 +536,14 @@ retire_bootstrap_creds() {
     cand+=("https://${scm_host}/${scm_owner}/airframe.git" "https://${scm_host}/${scm_owner}/glidepath.git")
     [ -z "$(find -L "${1:-/nonexistent}" -path '*/check-rides/application.yaml' -print -quit 2>/dev/null)" ] || cand+=("https://${scm_host}/${scm_owner}/check-rides.git")
   fi
+  # Applications already live may still read a repository the rendered tree no longer names (a disabled Glidepath is not pruned by
+  # the root Application): add every source repoURL they use. When the list cannot be read the Secrets are kept.
+  local live live_ok=true
+  if [ "${DRY_RUN}" = true ]; then :   # a dry run reads nothing from the cluster
+  elif live="$(kubectl --context "${NAME}" get applications.argoproj.io -A -o json 2>/dev/null)" \
+     && live="$(jq -r '.items[]? // empty | ((.spec.source.repoURL // empty), ((.spec.sources // [])[].repoURL // empty))' <<<"${live:-null}" 2>/dev/null)"; then
+    while IFS= read -r r; do [ -z "${r}" ] || cand+=("${r}"); done <<<"${live}"
+  else live_ok=false; fi
   for r in "${cand[@]}"; do
     [ -n "${r}" ] || continue
     [ "${r}" = "${repo}" ] || case "$(tr '[:upper:]' '[:lower:]' <<<"${r}")" in "${prefix}"*) ;; *) continue ;; esac
@@ -557,6 +565,10 @@ retire_bootstrap_creds() {
     if ! kubectl --context "${NAME}" -n "${ns}" wait --for=condition=Ready "externalsecret/${APP_CREDS}" --timeout="${wait}s" >/dev/null 2>&1 \
        || ! kubectl --context "${NAME}" -n "${ns}" get secret "${APP_CREDS}" -o name >/dev/null 2>&1; then
       warn "externalsecret/${APP_CREDS} is not Ready yet in ${ns} (it needs External Secrets and the Infisical store, from the manual syncs): ${ns}/${name} kept. Run apron up again after they sync."
+      continue
+    fi
+    if [ "${live_ok}" = false ]; then
+      warn "could not list the live Argo CD Applications to see which repositories use the bootstrap credential: ${ns}/${name} kept. Run apron up again."
       continue
     fi
     if ! "${PYTHON}" "${APRON_ROOT}/hack/check_app_creds.py" --context "${NAME}" --namespace "${ns}" "${rargs[@]}"; then
