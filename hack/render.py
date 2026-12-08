@@ -501,6 +501,10 @@ def clearance_tokens(g):
         # The core's resources (chart core.resources): only the keys clearance.core.resources sets, as one flow mapping; Helm
         # merges them over the chart's defaults. Only under `#@if clearance.core.resources`.
         "CLEARANCE_CORE_RESOURCES": core_resources((c("core", {}) or {}).get("resources")),
+        # The core's opt-in metrics listener and alerts (chart core.metricsListen, core.alerts.*; clearance 0.65.0, FS-7/FS-8): only the
+        # keys cluster.yaml sets. Used only under `#@if clearance.core.metricsListen` and `#@if clearance.core.alerts`.
+        "CLEARANCE_CORE_METRICS_LISTEN": json.dumps(str((c("core", {}) or {}).get("metricsListen", "") or "")),
+        "CLEARANCE_CORE_ALERTS": core_alerts((c("core", {}) or {}).get("alerts")),
         # The Clearance GitHub App's id (public; its key and webhook secret stay in Infisical).
         "CLEARANCE_GITHUB_APP_ID": str(c("githubAppId", "") or ""),
     }
@@ -512,6 +516,21 @@ def core_resources(over):
     512Mi}}; empty sections are left out. Helm merges it over the chart's core.resources, so every unset key keeps the
     chart's default. check.py has already refused unknown keys and malformed quantities."""
     parts = {s: flow_map({k: str(q) for k, q in v.items()}) for s, v in (over or {}).items() if v}
+    return flow_map(parts)
+
+
+def core_alerts(over):
+    """clearance.core.alerts as a flow mapping of only the keys it sets (enabled, labels, verifiedStaleAfter), for the chart's
+    core.alerts; Helm merges it over the chart's defaults (off, {}, 50h). Strings and labels are JSON-quoted (valid YAML).
+    check.py has already refused unknown keys and the combinations the chart refuses."""
+    over = over or {}
+    parts = {}
+    if "enabled" in over:
+        parts["enabled"] = "true" if over["enabled"] else "false"
+    if over.get("labels"):
+        parts["labels"] = json.dumps({str(k): str(x) for k, x in over["labels"].items()})
+    if over.get("verifiedStaleAfter"):
+        parts["verifiedStaleAfter"] = json.dumps(str(over["verifiedStaleAfter"]))
     return flow_map(parts)
 
 

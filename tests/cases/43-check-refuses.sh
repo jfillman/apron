@@ -52,6 +52,21 @@ refuse "a core resources key other than requests and limits" "${D}" 'clearance: 
 refuse "a core resources entry other than cpu and memory" "${D}" 'clearance: {core: {resources: {requests: {gpu: 1}}}}'
 refuse "a core cpu request that is not a quantity" "${D}" 'clearance: {core: {resources: {requests: {cpu: "half"}}}}'
 refuse "a core memory request above the default limit" "${D}" 'clearance: {core: {resources: {requests: {memory: 1Gi}}}}'
+# The core's opt-in metrics listener and alerts (clearance 0.65.0): nothing renders unless cluster.yaml sets them; set, only the set keys.
+refuse "core alerts enabled without a metrics listener" "${D}" 'clearance: {core: {alerts: {enabled: true}}}'
+refuse "core alerts enabled with CLEARANCE_VERIFY_INTERVAL in the core's extraEnv" "${D}" 'clearance: {core: {metricsListen: ":9090", extraEnv: [{name: CLEARANCE_VERIFY_INTERVAL, value: 12h}], alerts: {enabled: true}}}'
+refuse "a core metricsListen without a port" "${D}" 'clearance: {core: {metricsListen: "localhost"}}'
+refuse "core alerts with an unknown key" "${D}" 'clearance: {core: {metricsListen: ":9090", alerts: {enabled: true, severity: page}}}'
+refuse "core alerts verifiedStaleAfter with two units" "${D}" 'clearance: {core: {metricsListen: ":9090", alerts: {enabled: true, verifiedStaleAfter: 1h30m}}}'
+refuse "core alerts verifiedStaleAfter not longer than the verify interval" "${D}" 'clearance: {core: {metricsListen: ":9090", alerts: {enabled: true, verifiedStaleAfter: 24h}}}'
+echo "== 1c-4e. clearance core's alerts (clearance.core.metricsListen, clearance.core.alerts)"
+new "${TMP}/alerts-on" dev hangar-dev kiac --repo-url https://github.com/acme/gitops-cluster-hangar-dev --scm-owner acme --tower-cluster hangar-prod \
+  --set clearance.core.metricsListen=:9090 --set clearance.core.alerts.enabled=true --set clearance.core.alerts.labels.release=prom --set clearance.core.alerts.verifiedStaleAfter=72h
+render_ok "${TMP}/alerts-on" "core alerts on"
+python3 hack/check.py --cluster "${TMP}/alerts-on/cluster.yaml" >/dev/null && ok "core alerts on passes check" || bad "core alerts on fails check"
+has "${TMP}/alerts-on/${CA}" '^          metricsListen: ":9090"$' "core alerts on: the chart's core.metricsListen"
+has "${TMP}/alerts-on/${CA}" '^          alerts: \{enabled: true, labels: \{"release": "prom"\}, verifiedStaleAfter: "72h"\}$' "core alerts on: only the keys set"
+if grep -rqE 'metricsListen|alerts:' "${LAB}/dev/${CA}" "${LAB}/prod/${CA}"; then bad "core alerts default: rendered"; else ok "core alerts default: nothing rendered"; fi
 refuse "a coverage cache that is not a whole number" "${D}" 'clearance: {api: {coverageCacheSeconds: "30s"}}'
 # Slack refusals: each case is built from the working Slack cluster with one --set changed (the keys sit in a block cluster.yaml
 # already has, so refuse() above, which appends a second top-level key, cannot reach them), and must be refused for the stated reason.

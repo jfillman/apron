@@ -29,6 +29,9 @@ CHECKED_AT_STALE_AFTER_S = 15 * 60
 CHART_CORE_RESOURCES = {"requests": {"cpu": "500m", "memory": "128Mi"}, "limits": {"memory": "512Mi"}}
 CHART_CORE_RESOURCES_BEFORE_0_64 = {"requests": {"cpu": "50m", "memory": "64Mi"}, "limits": {"memory": "256Mi"}}
 
+# The core's default wait between background verification passes (CLEARANCE_VERIFY_INTERVAL, chart core.verifyInterval).
+CORE_VERIFY_INTERVAL_S = 24 * 3600
+
 
 def chart_core_resources(chart_version):
     """The core.resources defaults of the clearance chart version in use (versions.clearance.chart)."""
@@ -553,6 +556,42 @@ def violations(v, fleet=None):
                 if r is not None and l is not None and r > l:
                     add(f"clearance.core.resources: the {k} request is above the {k} limit (the chart's default memory limit is 512Mi from 0.64.0, 256Mi before; "
                         f"raise limits.{k} with it)")
+    # the core's opt-in /metrics listener and alerts (clearance chart 0.65.0, FS-7/FS-8): render.py passes only what is set. The
+    # chart refuses alerts without a listener, a stale window not longer than the verify interval, and CLEARANCE_VERIFY_INTERVAL
+    # in extraEnv, so the render would fail at Helm; say so here instead.
+    ml = get(v, "clearance.core.metricsListen")
+    if ml is not None and (not isinstance(ml, str) or not re.fullmatch(r"[^:\s]*:([1-9][0-9]{0,4})", ml) or int(ml.rsplit(":", 1)[1]) > 65535):
+        add("clearance.core.metricsListen is host:port with a numeric port, 1 to 65535 (such as :9090); unset is off")
+    alerts = get(v, "clearance.core.alerts")
+    if ml is not None or alerts is not None:
+        try:
+            old = tuple(int(x) for x in str(get(v, "versions.clearance.chart")).lstrip("v").split(".")[:2]) < (0, 65)
+        except ValueError:
+            old = False
+        if old:
+            add("clearance.core.metricsListen and clearance.core.alerts need versions.clearance.chart 0.65.0 or later")
+    if alerts is not None:
+        if not isinstance(alerts, dict) or set(alerts) - {"enabled", "labels", "verifiedStaleAfter"}:
+            add("clearance.core.alerts takes only enabled, labels and verifiedStaleAfter")
+        else:
+            if "enabled" in alerts and not isinstance(alerts["enabled"], bool):
+                add("clearance.core.alerts.enabled must be true or false")
+            if "labels" in alerts and (not isinstance(alerts["labels"], dict) or any(
+                    isinstance(x, (dict, list)) for x in alerts["labels"].values())):
+                add("clearance.core.alerts.labels is a mapping of label names to strings")
+            stale = alerts.get("verifiedStaleAfter")
+            if stale is not None:
+                if not (isinstance(stale, str) and HEARTBEAT.fullmatch(stale)):
+                    add(f"clearance.core.alerts.verifiedStaleAfter is {stale!r}: a positive duration of one unit (50h, 3000m)")
+                elif int(stale[:-1]) * {"s": 1, "m": 60, "h": 3600}[stale[-1]] <= CORE_VERIFY_INTERVAL_S:
+                    add("clearance.core.alerts.verifiedStaleAfter must be longer than the core's verify interval (24h): the chart refuses it")
+            if alerts.get("enabled") is True:
+                if not ml:
+                    add("clearance.core.alerts.enabled needs clearance.core.metricsListen: the alerts read the core's /metrics, and the chart refuses to render without it")
+                extra = get(v, "clearance.core.extraEnv")
+                names = [e.get("name") for e in extra if isinstance(e, dict)] if isinstance(extra, list) else list(extra) if isinstance(extra, dict) else []
+                if "CLEARANCE_VERIFY_INTERVAL" in names:
+                    add("clearance.core.alerts.enabled refuses CLEARANCE_VERIFY_INTERVAL in the core's extraEnv: the chart refuses it; set core.verifyInterval instead")
     # the standalone web UI (clearance web, clearance chart web.enabled): signs people in at people-dex, so it needs the same
     if get(v, "clearance.web.enabled") is not None and not isinstance(get(v, "clearance.web.enabled"), bool):
         add("clearance.web.enabled must be true or false")

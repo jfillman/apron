@@ -608,9 +608,65 @@ restarts the core once. Only the cluster whose `cluster.yaml` sets it gets the v
 
 `clearance.core.resources` (`requests` and `limits`, each with `cpu` and `memory` as Kubernetes quantities) sets the core's
 resources (chart `core.resources`). Apron renders only the keys you set, and Helm merges them over the chart's defaults, so
-each value replaces only that key; unset, the chart's defaults apply (clearance 0.64.0: requests 500m CPU and 128Mi memory,
+each value replaces only that key; unset, the chart's defaults apply (clearance 0.64.0 and later: requests 500m CPU and 128Mi memory,
 memory limit 512Mi, no CPU limit). The core re-verifies its chain at start, so a long chain starts faster with more CPU.
 `apron check` refuses other keys, malformed quantities and a request above the limit that will apply. Setting or changing it restarts the core once.
+
+`clearance.core.metricsListen` (`host:port`, such as `:9090`; unset is off) and `clearance.core.alerts` (`enabled`, `labels`,
+`verifiedStaleAfter`) turn on the core's `/metrics` listener and its alert rules (clearance 0.65.0, chart `core.metricsListen` and
+`core.alerts.*`; both Beta). Unset, nothing renders and a cluster renders what it did before; set, Apron renders only the keys you set
+and Helm merges them over the chart's defaults (alerts off, `labels` empty, `verifiedStaleAfter` `50h`). With `alerts.enabled: true`
+the chart adds a `PodMonitor` and a `PrometheusRule` with `ClearanceChainSuspect` (critical) and `ClearanceChainVerificationStale`
+(warning), so the cluster needs the Prometheus Operator's CRDs; `labels` go on both objects, for the operator's selectors.
+`verifiedStaleAfter` is one unit (`50h`, `3000m`) and longer than the core's verify interval (24h). `apron check` refuses alerts
+without `metricsListen`, `CLEARANCE_VERIFY_INTERVAL` in the core's `extraEnv` while alerts are on (the chart refuses it; its
+`core.verifyInterval` is the value), a malformed port or duration, other keys, and a chart older than 0.65.0. The listener is
+unauthenticated numbers: the chart's `networkPolicy.core.metricsFrom` says who may scrape it, and Apron does not set it, so with the
+network policy on nothing reaches the port until the scraper is allowed there.
+
+### Restoring the Clearance database
+
+The evidence chain is the one thing Clearance cannot rebuild, so a restore is always of the **whole** database, never of the
+`clearance_evidence` table alone: the checkpoint table (`clearance_verified_checkpoints`) and the chain-suspect marker table travel
+with it, and a chain restored without its checkpoints (or checkpoints without their chain) makes the core refuse to start. The
+nightly dump (`clearance.backup`) is `pg_dump --format=custom --no-owner` of the `clearance` database, so it is the whole database.
+
+1. Stop the core (scale `clearance-core` to 0), so nothing writes while you restore.
+2. Restore into an empty `clearance` database on clearance-pg: `pg_restore --no-owner --dbname=clearance <dump>`, as the database
+   owner. Do not `pg_restore --table` or truncate and reload one table.
+3. Check the chain before the core serves again: `clearance chain verify --dsn <read-only DSN>`, with `--anchor <count>:<head>`
+   from a checkpoint you trust.
+4. Start the core and wait for it: the first background pass runs at once after a start from a checkpoint, and `/readyz` must not
+   answer `chain-suspect`. With the evidence ledger on, the core also compares the restored chain with the last witnessed checkpoint.
+
+The nightly dump is a copy on the same cluster's storage, so take one off the cluster before any risky change. Clearance's own
+procedure, including the refusal a mismatched restore gets, is
+[docs/upgrade.md, "Restoring from a backup"](https://github.com/jfillman/clearance/blob/v0.65.0/docs/upgrade.md#restoring-from-a-backup).
+
+### A Clearance core in chain-suspect
+
+From 0.65.0 the core re-verifies the whole chain in the background. If it finds a bad record it is in **chain-suspect**: every write
+and `/readyz` answer 503 (`{"state":"chain-suspect","seq":N,"reason":"..."}`), the core's pod leaves its Service so no gate or client
+reaches it, and no new attestation is signed. In 0.65.0 that survives a restart: the finding is a row in
+`clearance_chain_suspect`, and the restarted core starts in chain-suspect again until a person clears it. (If the core's log says the
+marker was not written, a restart can start writable: investigate before any restart.) Turn on `clearance.core.alerts` above to be
+told. Recover only after a person has established the cause:
+
+1. Keep the database as it is (take a copy), read `/readyz` through `kubectl port-forward` for the bad `seq`, and check the chain with
+   `clearance chain verify`.
+2. If the chain was changed, restore the whole database from a backup you trust (the section above).
+3. Clear the marker, with the reason you found, and restart the core:
+
+   ```
+   clearance chain clear-suspect --dsn <DSN> --reason "<text>" [--by <who>]
+   ```
+
+   then restart `clearance-core`. The start records the clear in the chain and runs its usual checks; a bad record it still finds
+   refuses the start or puts the core back in chain-suspect.
+
+**Never roll a core that is in chain-suspect back to 0.64.0.** 0.64.0 does not know the marker table and ignores it, so it starts
+writable over the finding. Clearance's full procedure:
+[docs/upgrade.md, "Recovering from chain-suspect"](https://github.com/jfillman/clearance/blob/v0.65.0/docs/upgrade.md#recovering-from-chain-suspect).
 
 ## Clearance's evidence ledger and its witness (`clearance.ledger`, `clearance.witness`, off by default)
 

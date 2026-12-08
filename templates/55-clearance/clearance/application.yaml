@@ -262,10 +262,10 @@ spec:
             key: uri
         # core: a mapping always. With none of its keys set it is {}: an empty `core:` would be null, which Helm reads as
         # deleting every default the chart sets under core.
-#@if not (clearance.core.startupSeconds or clearance.core.resources or (runtime.labNetworking and tower.hostAliasIP) or (runtime.labNetworking and clearance.ledger.enabled and clearance.ledger.hostAlias))
+#@if not (clearance.core.startupSeconds or clearance.core.resources or clearance.core.metricsListen or clearance.core.alerts or (runtime.labNetworking and tower.hostAliasIP) or (runtime.labNetworking and clearance.ledger.enabled and clearance.ledger.hostAlias))
         core: {}
 #@end
-#@if clearance.core.startupSeconds or clearance.core.resources or (runtime.labNetworking and tower.hostAliasIP) or (runtime.labNetworking and clearance.ledger.enabled and clearance.ledger.hostAlias)
+#@if clearance.core.startupSeconds or clearance.core.resources or clearance.core.metricsListen or clearance.core.alerts or (runtime.labNetworking and tower.hostAliasIP) or (runtime.labNetworking and clearance.ledger.enabled and clearance.ledger.hostAlias)
         core:
 #@end
 #@if clearance.core.startupSeconds
@@ -284,6 +284,16 @@ spec:
           # Only the keys clearance.core.resources sets; Helm merges them over the chart's core.resources (clearance 0.64.0:
           # 500m and 128Mi requested, 512Mi memory limit, no CPU limit). Unset, the chart's defaults apply as they are.
           resources: @@CLEARANCE_CORE_RESOURCES@@
+#@end
+#@if clearance.core.metricsListen
+          # The core's /metrics listener (clearance 0.65.0, FS-7), off in the chart. Numbers only and unauthenticated: the chart's
+          # networkPolicy.core.metricsFrom names who may scrape it, and Apron sets none, so add the scraper there before relying on it.
+          metricsListen: @@CLEARANCE_CORE_METRICS_LISTEN@@
+#@end
+#@if clearance.core.alerts
+          # The core's opt-in alerts (clearance 0.65.0, FS-8): a PodMonitor and a PrometheusRule, off in the chart. Only the keys
+          # clearance.core.alerts sets. Needs the Prometheus Operator's CRDs and core.metricsListen.
+          alerts: @@CLEARANCE_CORE_ALERTS@@
 #@end
         api:
           replicas: 2
