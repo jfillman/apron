@@ -88,6 +88,13 @@ scenario twons es-ready "" app-read-argocd && {
   else fail "two-namespace scenario"; fi
 }
 unset STUB_APPS_BOOTSTRAP
+# 4c. --out is a symlink to the rendered directory: check-rides.git is still found and checked.
+scenario linked es-ready app-read && {
+  ln -s "${WORK}/linked" "${WORK}/linked-link"; : >"${FAKE_LOG}"; printf '%s\n' "${BOOT}" infisical/infisical-secrets infisical/infisical-bootstrap-credentials argocd/github-app-repo-creds >"${FAKE_STATE}/secrets"
+  OUTPUT="$(apron up --out "${WORK}/linked-link" --yes 2>&1)" || true
+  if grep -q -- '--repo https://example.test/example-org/check-rides.git' "${FAKE_LOG}"; then pass "symlinked --out: check-rides.git is still checked"
+  else fail "symlink scenario"; fi
+}
 # 5. A dry run prints the three steps in order and touches nothing.
 scenario dry && {
   : >"${FAKE_LOG}"; OUTPUT="$(apron up --out "${WORK}/dry" --yes --dry-run 2>&1)"

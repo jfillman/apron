@@ -534,7 +534,7 @@ retire_bootstrap_creds() {
   local cand=("${repo}" "$(val '.tenantsRepoURL')" "$(val '.fleet.repoURL')")
   if [ -n "${scm_host}" ]; then
     cand+=("https://${scm_host}/${scm_owner}/airframe.git" "https://${scm_host}/${scm_owner}/glidepath.git")
-    [ -z "$(find "${1:-/nonexistent}" -path '*/check-rides/application.yaml' -print -quit 2>/dev/null)" ] || cand+=("https://${scm_host}/${scm_owner}/check-rides.git")
+    [ -z "$(find -L "${1:-/nonexistent}" -path '*/check-rides/application.yaml' -print -quit 2>/dev/null)" ] || cand+=("https://${scm_host}/${scm_owner}/check-rides.git")
   fi
   for r in "${cand[@]}"; do
     [ -n "${r}" ] || continue

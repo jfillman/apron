@@ -19,9 +19,10 @@ After `apron up` applies the root app-of-apps, these steps stay with a person. `
    again, whole, for `argocd-apps` if a bootstrap Secret was planted there (its ExternalSecret is separate):
    - `kubectl --context <name> -n <ns> wait --for=condition=Ready externalsecret/github-app-repo-creds --timeout=300s`
    - `python3 hack/check_app_creds.py --context <name> --namespace <ns> --repo <repo URL> [--repo ...]` must exit 0 with
-     EVERY private repository the owner-wide bootstrap credential serves: the cluster's GitOps repo, the tenants repo, the fleet
+     EVERY private repository the owner-wide bootstrap credential serves: the cluster's GitOps repo, the tenants repo (`<cluster repo>-tenants` unless `tenantsRepo` is set; under the bootstrap owner, it is checked too), the fleet
      repo (`fleet.repoURL`, default the cluster repo) and the owner's `airframe.git` and `glidepath.git`, and `check-rides.git` when Glidepath's check-rides
-     Application is rendered. A repository under another owner is not served by the bootstrap credential: leave it out.
+     Application is rendered. A repository under another owner is not served by the bootstrap credential: leave it out. Match the owner by whole path
+     segment (`https://<host>/<owner>/`, trailing slash included), so a different owner whose name merely starts with this one is not this owner.
      It uses ONLY the App credential: it mints an installation token from the App's id, installation id and private key and
      runs `git ls-remote` (from an empty directory, so no checkout's git config applies) with that token, never the bootstrap token, printing no secret and leaving nothing behind.
      (`argocd repo get` is no proof: with two credentials for one URL prefix Argo CD may be using the old one, and it does not
