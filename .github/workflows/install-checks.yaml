@@ -7,6 +7,8 @@
 #                and `fleet` against fake gh/kubectl/kiac/kind/docker, including `init --dry-run --create-repos`.
 #   signatures   every Clearance image and chart versions.yaml pins verifies with cosign against Clearance's release workflow at
 #                the pinned tag (hack/verify_clearance_pins.py; A-14 a). Nightly too: a signature is checked against the public log.
+#   repo-creds   no two Argo CD repo-creds Secrets in one namespace share a URL (hack/check_repo_creds.py, run by `apron verify`, `apron up`
+#                and the fresh-cluster test); its unit test and the retirement of the bootstrap Secret run in the `test` workflow (case 66).
 # The duplicate-key check needs no job of its own: tests/cases/61-duplicate-keys.sh runs in the `test` workflow.
 name: install-checks
 # Every pull request, with no path filter: "Clearance pins are signed by its release" is a required check, and a required

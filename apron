@@ -262,6 +262,7 @@ cmd_up() {
   install_argocd "${out}"
   check_secrets || return 0
   apply_root "${out}"
+  retire_bootstrap_creds
   print_next_steps "${out}"
 }
 
@@ -486,6 +487,8 @@ check_secrets() {
     [ -n "${name}" ] || continue
     if [ "${DRY_RUN}" = true ]; then echo "  + kubectl --context ${NAME} -n ${ns} get secret ${name}   (existence only)"; continue; fi
     if kubectl --context "${NAME}" -n "${ns}" get secret "${name}" -o name >/dev/null 2>&1; then ok "${ns}/${name}"
+    elif is_bootstrap_repo_creds "${name}" && app_creds_ready "${ns}"; then
+      ok "${ns}/${name} retired: ${APP_CREDS} is Ready and serves the repositories"
     else
       missing=$((missing + 1))
       echo "  missing ${ns}/${name}${why:+ (${why})}. Create it yourself; never paste the values into chat or commit them:"
@@ -497,6 +500,56 @@ check_secrets() {
     echo "${missing} Secret(s) missing. Create them, then re-run apron up to continue."
     return 1
   fi
+}
+
+# --- retiring the bootstrap repo credential (OPS-1) ------------------------------------------------------------------------
+# The hand-planted argocd-repo-creds-<owner> Secret lets Argo CD read the private repos before External Secrets runs. Once the
+# GitHub App credential (ExternalSecret github-app-repo-creds) is Ready it covers the same URL prefix; two repo-creds for one
+# prefix leave Argo CD no defined winner, and the bootstrap token expiring then breaks every repository intermittently.
+APP_CREDS=github-app-repo-creds
+is_bootstrap_repo_creds() { case "$1" in argocd-repo-creds-*) return 0 ;; *) return 1 ;; esac; }
+# app_creds_ready NS: the ExternalSecret reports Ready and has produced its Secret (no waiting, no data read).
+app_creds_ready() {
+  [ "${DRY_RUN}" = false ] || return 1
+  [ "$(kubectl --context "${NAME}" -n "$1" get externalsecret "${APP_CREDS}" \
+        -o 'jsonpath={.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)" = True ] \
+    && kubectl --context "${NAME}" -n "$1" get secret "${APP_CREDS}" -o name >/dev/null 2>&1
+}
+
+# retire_bootstrap_creds: wait for ExternalSecret github-app-repo-creds to be Ready, check Argo CD can read a private repository
+# (the cluster's own GitOps repo) with it, and only then delete the bootstrap Secret. Never deletes on a wait or a check that
+# did not pass: it keeps the Secret and says how to run it again (re-run apron up). APRON_REPO_CREDS_WAIT: seconds to wait.
+retire_bootstrap_creds() {
+  step "retire the bootstrap repo credential"
+  local ns name wait="${APRON_REPO_CREDS_WAIT:-120}" repo st
+  repo="$(val '.repoURL')"
+  while IFS=$'\t' read -r ns name; do
+    [ -n "${name}" ] || continue
+    is_bootstrap_repo_creds "${name}" || continue
+    if [ "${DRY_RUN}" = true ]; then
+      echo "  + kubectl --context ${NAME} -n ${ns} wait --for=condition=Ready externalsecret/${APP_CREDS} --timeout=${wait}s"
+      echo "  + argocd --core --kube-context ${NAME} repo get ${repo} --refresh   (must report Successful)"
+      echo "  + kubectl --context ${NAME} -n ${ns} delete secret ${name}"
+      continue
+    fi
+    if ! kubectl --context "${NAME}" -n "${ns}" get secret "${name}" -o name >/dev/null 2>&1; then
+      ok "${ns}/${name} already retired"; continue
+    fi
+    if ! kubectl --context "${NAME}" -n "${ns}" wait --for=condition=Ready "externalsecret/${APP_CREDS}" --timeout="${wait}s" >/dev/null 2>&1 \
+       || ! kubectl --context "${NAME}" -n "${ns}" get secret "${APP_CREDS}" -o name >/dev/null 2>&1; then
+      warn "externalsecret/${APP_CREDS} is not Ready yet (it needs External Secrets and the Infisical store, from the manual syncs): ${ns}/${name} kept. Run apron up again after they sync."
+      continue
+    fi
+    command -v argocd >/dev/null 2>&1 || { warn "argocd CLI not found: cannot check the App credential reads a private repository, ${ns}/${name} kept"; continue; }
+    st="$(argocd --core --kube-context "${NAME}" repo get "${repo}" --refresh -o json 2>/dev/null | jq -r '.connectionState.status // empty' 2>/dev/null || true)"
+    if [ "${st}" != Successful ]; then
+      warn "Argo CD could not read ${repo} (connection: ${st:-unknown}): ${ns}/${name} kept. Run apron up again once it can."
+      continue
+    fi
+    kubectl --context "${NAME}" -n "${ns}" delete secret "${name}" && ok "deleted ${ns}/${name}: ${APP_CREDS} serves ${repo}"
+  done < <(jq -r '(.bootstrapSecrets // [])[] | [.namespace, .name] | @tsv' <<<"${VALUES}")
+  [ "${DRY_RUN}" = true ] || "${PYTHON}" "${APRON_ROOT}/hack/check_repo_creds.py" --context "${NAME}" \
+    || warn "two repo-creds Secrets share a URL (above): Argo CD has no defined winner"
 }
 
 apply_root() {
@@ -605,17 +658,21 @@ parse_out() {
 }
 
 cmd_verify() {
-  [ "${1:-}" != --help ] && [ "${1:-}" != -h ] || { echo "apron verify --out DIR   runtime health, then Argo CD Applications (read-only)"; return 0; }
+  [ "${1:-}" != --help ] && [ "${1:-}" != -h ] || { echo "apron verify --out DIR   runtime health, repo-creds duplicates (fails), then Argo CD Applications (read-only)"; return 0; }
   parse_out "$@"
+  local verify_failed=false
   step "runtime"
   case "${RUNTIME}" in
     kiac) kiac verify cluster --name "${NAME}" || warn "kiac verify reported problems" ;;
     *) kubectl --context "${NAME}" get --raw /readyz >/dev/null && ok "API server ready"; kubectl --context "${NAME}" get nodes ;;
   esac
+  step "Argo CD repo-creds (no two share a URL)"
+  "${PYTHON}" "${APRON_ROOT}/hack/check_repo_creds.py" --context "${NAME}" && ok "one repo-creds Secret per URL" || verify_failed=true
   step "Argo CD Applications"
   kubectl --context "${NAME}" get applications.argoproj.io -A -o json | jq -r '
     .items[] | [.metadata.namespace, .metadata.name, (.status.sync.status // "-"), (.status.health.status // "-")] | @tsv' \
     | sort | column -t
+  [ "${verify_failed}" = false ] || return 1
 }
 
 cmd_resume() {
