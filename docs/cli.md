@@ -67,7 +67,7 @@ values and refuses a render when they differ (docs/glidepath-run-policies.md; `A
 5. **Root.** `kubectl apply -f DIR/root-app-of-apps.yaml`.
 6. **Retire the bootstrap repo credential.** Waits (`APRON_REPO_CREDS_WAIT` seconds, default 120) for the ExternalSecret
    `github-app-repo-creds` to be Ready, checks with `hack/check_app_creds.py` that the App credential ALONE reads every private repository the owner-wide bootstrap
-   credential serves (cluster, tenants, fleet, Airframe, Glidepath) (an installation token minted from the App's own fields, then `git ls-remote`; the bootstrap token is
+   credential serves (cluster, tenants, fleet, Airframe, Glidepath, check-rides when rendered; repositories under another owner are not served by it) (an installation token minted from the App's own fields, then `git ls-remote`; the bootstrap token is
    never used, nothing is printed), then deletes `argocd/argocd-repo-creds-<owner>`; the same wait and check run for
    `argocd-apps` before its Secret goes. When either does not pass it keeps the Secret, warns and exits 0; run `apron up` again after the manual syncs (a retired Secret is not asked for again). Then
    `hack/check_repo_creds.py` warns if two repo-creds Secrets share a URL. After `up`, the manual steps from

@@ -262,7 +262,7 @@ cmd_up() {
   install_argocd "${out}"
   check_secrets || return 0
   apply_root "${out}"
-  retire_bootstrap_creds
+  retire_bootstrap_creds "${out}"
   print_next_steps "${out}"
 }
 
@@ -525,12 +525,21 @@ app_creds_ready() {
 retire_bootstrap_creds() {
   step "retire the bootstrap repo credential"
   local ns name wait="${APRON_REPO_CREDS_WAIT:-120}" repo repos=() rargs=() r args scm_host scm_owner
-  # The bootstrap credential covers the whole owner, so every private repository Argo CD reads under it must be readable with the
-  # App credential: the cluster, tenants and fleet repositories (fleet defaults to the cluster repo) and Airframe and Glidepath.
+  # The bootstrap credential covers the whole owner, so every private repository under that owner which Argo CD reads must be
+  # readable with the App credential: the cluster, tenants and fleet repositories (fleet defaults to the cluster repo), Airframe and
+  # Glidepath, and check-rides when its Application is in the rendered tree. A repository under ANOTHER owner is not served by the
+  # bootstrap credential at all (the cluster repo itself is always checked), so it neither blocks nor needs this retirement.
   repo="$(val '.repoURL')"; scm_host="$(val '.scm.host')"; scm_owner="$(val '.scm.owner')"
-  for r in "${repo}" "$(val '.tenantsRepoURL')" "$(val '.fleet.repoURL')" \
-           "${scm_host:+https://${scm_host}/${scm_owner}/airframe.git}" "${scm_host:+https://${scm_host}/${scm_owner}/glidepath.git}"; do
-    [ -z "${r}" ] || case " ${repos[*]-} " in *" ${r} "*) ;; *) repos+=("${r}") ;; esac
+  local prefix; prefix="$(tr '[:upper:]' '[:lower:]' <<<"https://${scm_host}/${scm_owner}/")"
+  local cand=("${repo}" "$(val '.tenantsRepoURL')" "$(val '.fleet.repoURL')")
+  if [ -n "${scm_host}" ]; then
+    cand+=("https://${scm_host}/${scm_owner}/airframe.git" "https://${scm_host}/${scm_owner}/glidepath.git")
+    [ -z "$(find "${1:-/nonexistent}" -path '*/check-rides/application.yaml' -print -quit 2>/dev/null)" ] || cand+=("https://${scm_host}/${scm_owner}/check-rides.git")
+  fi
+  for r in "${cand[@]}"; do
+    [ -n "${r}" ] || continue
+    [ "${r}" = "${repo}" ] || case "$(tr '[:upper:]' '[:lower:]' <<<"${r}")" in "${prefix}"*) ;; *) continue ;; esac
+    case " ${repos[*]-} " in *" ${r} "*) ;; *) repos+=("${r}") ;; esac
   done
   args=""; rargs=(); for r in "${repos[@]}"; do args="${args} --repo ${r}"; rargs+=(--repo "${r}"); done
   while IFS=$'\t' read -r ns name; do

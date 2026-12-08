@@ -49,8 +49,9 @@ scenario ready es-ready app-read && {
   d="$(line_of ' delete secret argocd-repo-creds-')"
   if [ -n "${w}" ] && [ -n "${g}" ] && [ -n "${d}" ] && [ "${w}" -lt "${g}" ] && [ "${g}" -lt "${d}" ] && ! bootstrap_present && no_violation \
      && grep -q -- '--repo https://example.test/example-org/gitops-rt.git' "${FAKE_LOG}" && ! grep -q '^argocd ' "${FAKE_LOG}" \
-     && grep -q -- '--repo https://example.test/example-org/tenants-gitops-rt.git' "${FAKE_LOG}"; then
-    pass "ready + App credential alone reads the repo: bootstrap Secret deleted after the wait and the check (log lines ${w} < ${g} < ${d}); every owner-wide repo is checked (cluster, tenants); no Argo CD call"
+     && grep -q -- '--repo https://example.test/example-org/gitops-rt-tenants.git' "${FAKE_LOG}" \
+     && grep -q -- '--repo https://example.test/example-org/check-rides.git' "${FAKE_LOG}"; then
+    pass "ready + App credential alone reads the repo: bootstrap Secret deleted after the wait and the check (log lines ${w} < ${g} < ${d}); every owner-wide repo is checked (cluster, tenants, check-rides); no Argo CD call"
   else fail "ready scenario (wait ${w:-none}, app check ${g:-none}, delete ${d:-none})"; fi
 }
 # 2. ExternalSecret not Ready: nothing deleted, no repo check, exit 0.
