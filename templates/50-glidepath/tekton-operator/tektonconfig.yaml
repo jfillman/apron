@@ -193,6 +193,9 @@ spec:
       # operator's overrides ignore them (see tekton-results-api above).
       horizontalPodAutoscalers:
         tekton-pipelines-webhook:
+          # metadata: {} for the same reason as config-defaults below: the operator's webhook defaults it, and without it
+          # Argo CD could report the TektonConfig OutOfSync (decision: state the stored field, no ignoreDifferences rule).
+          metadata: {}
           spec:
             minReplicas: 2
             maxReplicas: 5

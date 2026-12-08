@@ -6,7 +6,7 @@ echo "== OPS-3: the Tekton Pipelines webhook keeps one pod serving through a res
 TC="50-glidepath/tekton-operator/tektonconfig.yaml"
 PDB="50-glidepath/tekton-operator/webhook-pdb.yaml"
 for d in "${K}/dev" "${LAB}/dev"; do
-  [ -f "${d}/${TC}" ] || { ok "${d##*/}: no Tekton to configure"; continue; }
+  [ -f "${d}/${TC}" ] || { bad "${d##*/}: no ${TC} rendered (glidepath is enabled in both dev fixtures)"; continue; }
   python3 - "${d}/${TC}" "${d}/${PDB}" <<'PY' && ok "${d##*/}: webhook HPA minReplicas 2 and a PDB with minAvailable 1" || bad "${d##*/}: webhook HA is not rendered"
 import sys, yaml
 tc = yaml.safe_load(open(sys.argv[1]))
