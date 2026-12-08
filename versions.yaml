@@ -40,7 +40,8 @@ versions:
     observeAWSImage: ghcr.io/jfillman/clearance-observe-aws@sha256:0c60d2af0ba4a55183269f6ef4a18178bb4b6bfb16e26826cad9059c64cb4e03
     observeAWSChart: 0.65.0
     # The ledger witness (C-3; clearance.witness.enabled): ghcr.io/<owner>/clearance-witness by digest, first published by
-    # clearance v0.36.0. Rendered as plain manifests (templates/56-clearance-witness): its chart is not published.
+    # clearance v0.36.0. Installed from its published chart (clearance-witness at versions.clearance.chart, 0.65.0 and later) by
+    # templates/56-clearance-witness/application.yaml, with this image set by digest.
     witnessImage: ghcr.io/jfillman/clearance-witness@sha256:c570019625441f432a1e39242ea6a7dd37ab9becf221f460725ffa5b76ad059a
   # Autopilot: the gateway image's tag, named as the registered provider's version in Clearance's providers list.
   autopilot:

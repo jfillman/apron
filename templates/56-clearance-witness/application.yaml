@@ -1,7 +1,16 @@
 # The ledger's witness on a protected cluster (clearance C-3): a C2SP tlog-witness that cosigns a log's checkpoint
 # only when it extends the last one it cosigned. It is worth something only run by someone the log's operator does not
-# control, so it lives on hangar-prod and the log (hangar-dev's core) reaches it over the LAN. Plain-manifest directory
-# source, its own Application. Rendered only when clearance.witness.enabled on a zone == 'upper' cluster (templates/MANIFEST).
+# control, so it lives on hangar-prod and the log (hangar-dev's core) reaches it over the LAN. Rendered only when
+# clearance.witness.enabled on a zone == 'upper' cluster (templates/MANIFEST).
+#
+# Two sources in ONE sync: this folder's plain manifests (witness.yaml: the namespace, the signing key's ExternalSecret and the
+# state claim; routes.yaml: the HTTPRoute) and the published chart oci://<registry>/<owner>/charts/clearance-witness at
+# versions.clearance.chart (clearance 0.65.0 first published it), which renders the ServiceAccount, the logs ConfigMap, the
+# Deployment, the Service and the NetworkPolicy. fullnameOverride keeps every object named clearance-witness, so routes.yaml's
+# backend and the ledger's witness URL are what they were; persistence.existingClaim mounts the claim witness.yaml declares.
+#
+# Never pruned: automated prune is off, and the state claim carries Prune=false (witness.yaml), which Argo CD honours on a manual
+# sync with prune too. The claim is not rendered by the chart (existingClaim), so it is not in the chart's output to be dropped.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -12,12 +21,38 @@ metadata:
     hangar.io/subcomponent: clearance-witness
 spec:
   project: default
-  source:
-    repoURL: @@REPO_URL@@
-    targetRevision: main
-    path: 56-clearance-witness
-    directory:
-      exclude: "application.yaml"
+  sources:
+    - repoURL: @@REPO_URL@@
+      targetRevision: main
+      path: 56-clearance-witness
+      directory:
+        exclude: "application.yaml"
+    # OCI Helm source: repoURL without the chart name (Argo CD appends `chart`).
+    - repoURL: @@REGISTRY_HOST@@/@@REGISTRY_OWNER@@/charts
+      chart: clearance-witness
+      targetRevision: "@@CLEARANCE_CHART_VERSION@@"
+      helm:
+        releaseName: clearance-witness
+        valuesObject:
+          # The existing object names: the Service, Deployment, ServiceAccount, ConfigMap and NetworkPolicy keep theirs.
+          fullnameOverride: clearance-witness
+          image:
+            repository: "@@CLEARANCE_WITNESS_IMAGE_REPOSITORY@@"
+            digest: "@@CLEARANCE_WITNESS_IMAGE_DIGEST@@"
+          # The signing key is the ExternalSecret's Secret (witness.yaml), key witness-key.
+          existingSecret: clearance-witness-key
+          key: witness-key
+          # The logs this witness cosigns for, one public vkey per line.
+          logs: @@CLEARANCE_WITNESS_LOGS@@
+          # The state claim of witness.yaml: adopted, never created or resized by the chart.
+          persistence:
+            existingClaim: clearance-witness-state
+          # Who may reach the witness: the cluster's Gateway, on 8080 (the route in routes.yaml lets only the log's
+          # add-checkpoint POST and the health check through). It calls nothing, so the chart gives it no egress at all.
+          networkPolicy:
+            enabled: true
+            from:
+              - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: "@@GATEWAY_NAMESPACE@@"}}
   destination:
     server: https://kubernetes.default.svc
     namespace: clearance-witness
