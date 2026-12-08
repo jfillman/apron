@@ -117,7 +117,8 @@ spec:
       expression: >-
         ['@@REGISTRY_HOST@@/@@REGISTRY_OWNER@@/tower-debug@sha256:86a9de818af7be5a4d2c5e38c333fb5ad52aa77639ecbc9e4a9e9201af497cf9',
          '@@REGISTRY_HOST@@/@@REGISTRY_OWNER@@/tower-debug@sha256:5554edfd06b79c0bb295d4df063107016abc48334614c9e34440bc099b497b8c']
-    # G14 (step c): the ephemeral containers this update adds (the ones already in the pod are not re-judged).
+    # G14 (step c): the ephemeral containers this update adds (the ones already in the pod are not re-judged: the process-access
+    # and the image/hardening checks below both read this list, so a container an older policy admitted never blocks a later update).
     - name: addedEphemeral
       expression: >-
         !variables.ephemeral || !has(object.spec.ephemeralContainers) ? [] :
@@ -138,8 +139,8 @@ spec:
         A debug container with process access (targetContainerName) must be named after the session the pod's
         hangar.io/breakglass-process-access annotation names (the approved request).
     - expression: >-
-        !variables.ephemeral || !has(object.spec.ephemeralContainers) ||
-        object.spec.ephemeralContainers.all(c,
+        !variables.ephemeral ||
+        variables.addedEphemeral.all(c,
           c.image in variables.images &&
           has(c.securityContext) &&
           has(c.securityContext.runAsNonRoot) && c.securityContext.runAsNonRoot == true &&
