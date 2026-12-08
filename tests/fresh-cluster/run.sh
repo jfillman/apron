@@ -163,9 +163,13 @@ repo_secrets argocd
 # ExternalSecret reading Infisical, whose project and machine identity a person creates by hand after the install
 # (docs/after-up.md), so on a cluster that has never had them the Secret does not exist, both broker pods wait in
 # ContainerCreating on the mount and the Deployment misses its progress deadline (I-99). Throwaway values stand in for the
-# GitHub App's id and key, as for the Secrets above: the broker reads them only when asked for an installation token.
+# GitHub App's id and key, as for the Secrets above. The broker parses the key at startup and exits if it is not a PEM
+# RSA key (glidepath broker/internal/githubapp LoadCreds), so the stand-in is a real key made here that no App knows.
+APP_KEY="${WORK}/github-app-throwaway.pem"
+openssl genrsa -out "${APP_KEY}" 2048 2>/dev/null
 plant platform-system github-app-creds --from-literal="github-application-id=$(shuf -i 100000-999999 -n 1)" \
-  --from-literal="github-private-key=$(openssl rand -hex 32)"
+  --from-file="github-private-key=${APP_KEY}"
+rm -f "${APP_KEY}"
 
 step "4. apron up again (the root app-of-apps) and the cluster's own fleet record"
 "${APRON}/apron" up --out "${REPO}" --yes
