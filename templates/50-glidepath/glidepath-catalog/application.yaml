@@ -155,6 +155,17 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: platform-catalog
+  # An empty env value stays out of the live object: the StepAction CRD's `value` is omitempty, so the API server stores an
+  # env entry written `value: ""` without the field, and the rendered `value: ""` shows as a permanent diff (I-98: the
+  # catalog sat OutOfSync on a fresh cluster after a successful sync). Only the StepAction promote-image's env values, and
+  # only where the rendered value is empty (promotion.promoter.repo and registries.flight.namespace unset); a changed
+  # non-empty value still shows.
+  ignoreDifferences:
+    - group: tekton.dev
+      kind: StepAction
+      name: promote-image
+      jqPathExpressions:
+        - '.spec.env[]? | select(.value == "") | .value'
   syncPolicy:
     automated:
       selfHeal: true
