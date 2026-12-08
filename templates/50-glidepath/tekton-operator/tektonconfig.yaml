@@ -184,6 +184,21 @@ spec:
     # requests add up per container and a pod's steps run one at a time: an 8-step debrief reserves 200m.
     # The CPU-heavy steps (builds, tests, scans) set larger requests in their own Task definitions.
     options:
+      # OPS-3: the Pipelines webhook ran one replica with failurePolicy Fail, so while its pod restarted every
+      # PipelineRun creation was refused and builds failed (I-7). Two replicas, with webhook-pdb.yaml (minAvailable 1),
+      # keep one serving through a restart or a node drain. The replica count goes through the webhook's
+      # HorizontalPodAutoscaler minimum: the operator does not control a Deployment's replicas while an HPA owns it
+      # (tektoncd/operator v0.81.0 docs/TektonConfig.md, "Additional fields as options" > horizontalPodAutoscalers and
+      # "HorizontalPodAutoscalers"). maxReplicas keeps the upstream default (5). The probes stay as they are: the
+      # operator's overrides ignore them (see tekton-results-api above).
+      horizontalPodAutoscalers:
+        tekton-pipelines-webhook:
+          # metadata: {} for the same reason as config-defaults below: the operator's webhook defaults it, and without it
+          # Argo CD could report the TektonConfig OutOfSync (decision: state the stored field, no ignoreDifferences rule).
+          metadata: {}
+          spec:
+            minReplicas: 2
+            maxReplicas: 5
       configMaps:
         config-defaults:
           # metadata: {} is what the operator's webhook defaults it to; without it Argo CD
