@@ -129,7 +129,8 @@ spec:
         'hangar.io/app' in namespaceObject.metadata.labels
   # The two hardening checks are the same predicate; CEL has no functions, and ephemeral containers and containers
   # are different types, so it is written out for each.
-    # G14 (step c): the ephemeral containers this update adds (the ones already in the pod are not re-judged).
+    # G14 (step c): the ephemeral containers this update adds (the ones already in the pod are not re-judged: the process-access
+    # and the image/hardening checks below both read this list, so a container an older policy admitted never blocks a later update).
     - name: addedEphemeral
       expression: >-
         !variables.isEphemeral || !has(object.spec.ephemeralContainers) ? [] :
@@ -151,8 +152,7 @@ spec:
         hangar.io/breakglass-process-access annotation names (the approved request).
     - expression: >-
         !variables.isEphemeral || variables.isAdmin || !variables.inAppNamespace ||
-        !has(object.spec.ephemeralContainers) ||
-        object.spec.ephemeralContainers.all(c,
+        variables.addedEphemeral.all(c,
           c.image == variables.debugImage &&
           has(c.securityContext) &&
           has(c.securityContext.runAsNonRoot) && c.securityContext.runAsNonRoot == true &&
