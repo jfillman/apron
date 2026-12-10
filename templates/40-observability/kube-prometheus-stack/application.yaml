@@ -157,6 +157,7 @@ spec:
                           phase: [status, operationState, phase]
                           revision: [status, operationState, syncResult, revision]
                           target_revision: [spec, source, targetRevision]
+                          # A multi-source Application (spec.sources) has no spec.source: KSM skips the label and the alert omits it.
         grafana:
 #@if not observability.full
           enabled: false

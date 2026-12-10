@@ -26,10 +26,10 @@ spec:
           for: 5m
           labels: {severity: warning}
           annotations:
-            summary: "Argo CD app {{ $labels.name }} has had a failed sync for more than an hour (revision {{ $labels.target_revision }})"
+            summary: "Argo CD app {{ $labels.name }} has had a failed sync for more than an hour{{ if $labels.target_revision }} (revision {{ $labels.target_revision }}){{ end }}"
             description: >-
               {{ $labels.name }} (namespace {{ $labels.exported_namespace }}) last sync ended {{ $labels.phase }} on revision
-              {{ $labels.revision }} (target {{ $labels.target_revision }}) over an hour ago and was not retried. If the Application is
+              {{ $labels.revision }} {{ if $labels.target_revision }}(target {{ $labels.target_revision }}) {{ end }}over an hour ago and was not retried. If the Application is
               gated, its wait Job may have ended "still holding after 24h; nothing was applied": the release approval expired and
               nothing was applied. See what is held: `argocd app get {{ $labels.name }}` (conditions, last operation) and
               `kubectl -n {{ $labels.exported_namespace }} get application {{ $labels.name }} -o jsonpath='{.status.operationState.message}'`. To retry:
