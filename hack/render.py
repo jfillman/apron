@@ -1022,6 +1022,13 @@ def clearance_observe_tokens(v, g):
         "CLEARANCE_OBSERVE_ARGOCD_NAMESPACE": argocd_ns,
         # Both Argo CD instances name this service account the same; only the namespace differs.
         "CLEARANCE_OBSERVE_ARGO_SUBJECT": f"system:serviceaccount:{argocd_ns}:argocd-application-controller",
+        # The same controller as <namespace>/<name>: the chart's argocd.applicationControllerServiceAccount (OS-10). Only read under
+        # `#@if _observeOwnDefaults`.
+        "CLEARANCE_OBSERVE_ARGO_SA": f"{argocd_ns}/argocd-application-controller",
+        # The namespaces the chart governs (its own list: protectedNamespaces, the Argo CD namespace, then rules.extraGovernedNamespaces,
+        # which the template sets to [kube-system]; unique), quoted, for the calico-cni-pod-status noise rule Apron now carries
+        # itself (OS-10). Only read under `#@if _observeOwnDefaults`.
+        "CLEARANCE_OBSERVE_GOVERNED_NAMESPACES": json.dumps(list(dict.fromkeys(list(namespaces) + [argocd_ns, "kube-system"]))),
         "CLEARANCE_OBSERVE_SERVICE_IP": service_ip,
         "CLEARANCE_OBSERVE_PLATFORM_GITOPS_SUBJECTS": json.dumps(platform_subjects),
         "CLEARANCE_OBSERVE_PLATFORM_GITOPS_NAMESPACES": json.dumps([platform_ns] if platform_ns else []),
@@ -1674,6 +1681,19 @@ def tenant_delete_guard(g):
     }
 
 
+# The first clearance-observe-k8s chart without Hangar's defaults (clearance OS-10, clearance#350): from it, Apron supplies the
+# Hangar-only noise rules and names the gated controller as argocd.applicationControllerServiceAccount. Older charts carry
+# those rules themselves and render a string extraNoise entry verbatim (the loader would refuse it), so they get neither.
+OBSERVE_OWN_DEFAULTS_CHART = (0, 69, 0)
+
+
+def observe_own_defaults_flag(g):
+    """`_observeOwnDefaults`: versions.clearance.observeK8sChart is OBSERVE_OWN_DEFAULTS_CHART or later. Off, the collector's values
+    are what they were before OS-10 (the chart's own defaults supply the rules)."""
+    m = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", str(g("versions.clearance.observeK8sChart", "") or ""))
+    return {"_observeOwnDefaults": bool(m) and tuple(int(x) for x in m.groups()) >= OBSERVE_OWN_DEFAULTS_CHART}
+
+
 def agent_wait_previous_flag(g):
     """versions.clearance.previousWaitImage to the agent chart's waitJob.previousImage (I-59, clearance#218; agent chart 0.56.0):
     the agent and its grant-expiry webhook then accept a wait Job on the previous image too, for the one release of a wait-image
@@ -1755,6 +1775,7 @@ def render(v, out_dir, root=ROOT):
              **tenant_gated_set_flags(lambda k, d=None: get(v, k, d)),
              _tenantSyncPaused=tenant_sync_paused_flags(lambda k, d=None: get(v, k, d))["_tenantSyncPaused"],
              **agent_wait_previous_flag(lambda k, d=None: get(v, k, d)),
+             **observe_own_defaults_flag(lambda k, d=None: get(v, k, d)),
              **rollout_order_flags(lambda k, d=None: get(v, k, d)))
     toks = tokens(v)
     errors, files = [], {}

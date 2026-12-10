@@ -33,8 +33,22 @@ spec:
 #@end
         argocd:
           namespace: @@CLEARANCE_OBSERVE_ARGOCD_NAMESPACE@@
+#@if _observeOwnDefaults
+          # The gated instance's controller (clearance OS-10; it replaces the deprecated rules.argoControllerSubject).
+          applicationControllerServiceAccount: "@@CLEARANCE_OBSERVE_ARGO_SA@@"
+#@end
         rules:
+          # Hangar's rule set, set here rather than left to chart defaults (clearance OS-10 moved Hangar's names out of the
+          # chart): the name and version every assessment carries, and Crossplane's composer of the platform's RolloutWatch.
+          name: observe-hangar
+          version: "2026.11.7"
+          crossplaneSubject: system:serviceaccount:crossplane-system:crossplane
+          crossplaneCompositeKinds: [RolloutWatch]
+          # The chart's default, set so the calico rule below names the same list (render.py CLEARANCE_OBSERVE_GOVERNED_NAMESPACES).
+          extraGovernedNamespaces: [kube-system]
+#@if not _observeOwnDefaults
           argoControllerSubject: "@@CLEARANCE_OBSERVE_ARGO_SUBJECT@@"
+#@end
           kubeletNodes: @@CLEARANCE_OBSERVE_KUBELET_NODES@@
           # The platform Argo CD instance (the one that syncs this repository, not the tenant one above): its controller's writes
           # to objects whose tracking annotation names an Application are attributed to that Application and revision.
@@ -44,6 +58,28 @@ spec:
             namespaces: @@CLEARANCE_OBSERVE_PLATFORM_GITOPS_NAMESPACES@@
           # This repository's own routine writers (the chart holds each to one exact identity and shape).
           extraNoise:
+#@if _observeOwnDefaults
+            # Two routine writers the chart's defaults held until OS-10, placed where those defaults had them (clearance#350,
+            # "What a deployment that relied on the old defaults must set"), so the rule set stays the same.
+            - |
+              # after: applicationset-status
+                - name: prometheus-operator-kubelet-service
+                  provider: kubernetes
+                  why: the Prometheus operator keeping the one kubelet Service it owns in kube-system up to date.
+                  identity: {subject: "system:serviceaccount:observability:kube-prometheus-stack-operator"}
+                  shape:
+                    kinds: [Service]
+                    verbs: [update]
+                    namespaces: [kube-system]
+                    when: 'event.name == "kube-prometheus-stack-kubelet"'
+            - |
+              # after: crossplane-owned-crds
+                - name: calico-cni-pod-status
+                  provider: kubernetes
+                  why: Calico's CNI plugin patching the pod status subresource with the pod's IP annotations (cni.projectcalico.org/podIP, podIPs) as the pod starts. The audit policy records it at Metadata, so the annotation shape itself is not visible to a rule; the identity, the verb and the status subresource are.
+                  identity: {subject: "system:serviceaccount:kube-system:calico-cni-plugin"}
+                  shape: {kinds: [Pod], verbs: [patch], subresources: [status], namespaces: @@CLEARANCE_OBSERVE_GOVERNED_NAMESPACES@@}
+#@end
             - name: argo-rollouts-notification-prune
               provider: kubernetes
               why: the argo-rollouts/notification-prune CronJob (10-crds-operators/argo-rollouts/notifications-prune.yaml) removing the notified.notifications.argoproj.io sent-log annotation from release-tracked Rollouts every 6 hours; the annotation is controller bookkeeping, not a rendered field.
