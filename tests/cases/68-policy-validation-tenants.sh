@@ -179,3 +179,34 @@ grep -q "next: apron render --out .*policy-validation-tenants/dev, then commit c
   && ok "apron fleet add prints the hub render step" || bad "no render step: ${out}"
 out="$(./apron fleet add --from "${PV}/prod" --fleet "${PV}/elsewhere.yaml" 2>&1)" || bad "apron fleet add (no hub beside) failed: ${out}"
 grep -q "next: apron render" <<<"${out}" && bad "render step printed for a fleet file with no cluster.yaml beside it" || ok "no render step for a fleet file outside a cluster repo"
+
+# 13. the fleet's scm.host is a DNS name label by label (RFC 1123, apronlib.HOSTNAME), and so is the host of a full tenantsRepo URL
+fleet "${PV}/dev/clusters.yaml"
+host_check() { # host_check HOST: apron check --fleet's output for a fleet with scm.host HOST
+  fleet "${PV}/fleet-host.yaml"
+  sed -i.bak "s#^scm: {owner: acme}\$#scm: {owner: acme, host: \"$1\"}#" "${PV}/fleet-host.yaml"; rm -f "${PV}/fleet-host.yaml.bak"
+  python3 hack/check.py --cluster "${PV}/dev/cluster.yaml" --fleet "${PV}/fleet-host.yaml" 2>&1 || true  # its output, refusal or not (pipefail)
+}
+for h in git..example.com -git.example.com git-.example.com git.-example.com git.example-.com .git.example.com 'git_x.example.com' ''; do
+  out="$(host_check "${h}")"
+  grep -q "fleet file: scm.host '${h}' must be a host name" <<<"${out}" && ok "fleet scm.host '${h}' is refused" || bad "fleet scm.host '${h}' accepted: ${out}"
+done
+for h in git.example.com github.com ghe-1.corp.example.com; do
+  out="$(host_check "${h}")"; grep -q "scm.host" <<<"${out}" && bad "fleet scm.host ${h} refused: ${out}" || ok "fleet scm.host ${h} is accepted"
+done
+for u in https://git..example.com/acme/x https://-git.example.com/acme/x https://git-.example.com/acme/x; do
+  fleet "${PV}/fleet-url.yaml" "  - name: hangar-stg
+    zone: upper
+    roles: [workloads]
+    tenantsRepo: ${u}
+    glidepath: {relaySecretName: cluster-hangar-stg-relay-token}"
+  out="$(python3 hack/check.py --cluster "${PV}/dev/cluster.yaml" --fleet "${PV}/fleet-url.yaml" 2>&1)"
+  grep -q "hangar-stg: tenantsRepo '${u}' must be" <<<"${out}" && ok "a tenantsRepo URL with host ${u#https://} is refused" || bad "tenantsRepo URL ${u} accepted: ${out}"
+done
+fleet "${PV}/fleet-url.yaml" "  - name: hangar-stg
+    zone: upper
+    roles: [workloads]
+    tenantsRepo: https://git.example.com/acme/stg-tenants
+    glidepath: {relaySecretName: cluster-hangar-stg-relay-token}"
+out="$(python3 hack/check.py --cluster "${PV}/dev/cluster.yaml" --fleet "${PV}/fleet-url.yaml" 2>&1)" && ! grep -q "tenantsRepo" <<<"${out}" \
+  && ok "a tenantsRepo URL on git.example.com is accepted (check passes)" || bad "a tenantsRepo URL on git.example.com refused: ${out}"

@@ -13,7 +13,7 @@ import sys
 from urllib.parse import urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from apronlib import (RUNTIME_OWNED_KEYS, EKS_ISSUER, LAB_ONLY_KEYS, ApronError, product_domain_problems, clearance_slack_problems, clearance_vanta_mock_problems, endpoint_problems, gate_migration_window, gate_rule, gate_rule_problems, get, tenants_repo_problem,  # noqa: E402
+from apronlib import (RUNTIME_OWNED_KEYS, EKS_ISSUER, LAB_ONLY_KEYS, ApronError, product_domain_problems, clearance_slack_problems, clearance_vanta_mock_problems, endpoint_problems, gate_migration_window, gate_rule, gate_rule_problems, get, tenants_repo_problem, HOSTNAME,  # noqa: E402
                       jwks_url, lab_networking, load_yaml, parse_vkey, resolve, tenant_sync_paused)
 
 DEFAULT_ISSUER = "https://kubernetes.default.svc.cluster.local"
@@ -118,7 +118,7 @@ def gate_agent_i44_problems(v):
     return out
 
 
-HOSTNAME = re.compile(r"(?=.{1,253}$)[A-Za-z0-9]([-A-Za-z0-9]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([-A-Za-z0-9]{0,61}[A-Za-z0-9])?)*\.?")
+# HOSTNAME (a DNS name, each label per RFC 1123) is apronlib's, shared with the fleet tenantsRepo checks.
 
 
 def host_port_problem(s):
@@ -767,7 +767,7 @@ def fleet_violations(fleet, v=None):
         add("fleet file: a top-level scm: {owner: <owner>} block is required (Airframe's cluster-registry chart "
             "copies it into every record)")
     host = get(fleet, "scm.host")
-    if host is not None and not re.fullmatch(r"[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?", str(host)):
+    if host is not None and not HOSTNAME.fullmatch(str(host)):
         add(f"fleet file: scm.host {host!r} must be a host name (the host a bare tenantsRepo is under; default github.com)")
     recs = fleet.get("clusters") or []
     names = [r.get("name") for r in recs if isinstance(r, dict)]

@@ -540,14 +540,18 @@ def tenants_repo_url(tenants, scm_host, owner):
 
 
 _REPO_NAME = re.compile(r"[A-Za-z0-9._-]+")
-_REPO_HTTPS = re.compile(r"https://[A-Za-z0-9.-]+/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+")
+# A DNS name: labels of letters, digits and inner hyphens (RFC 1123), at most 63 characters each and 253 in all, an optional
+# final dot. The one host pattern for check.py (host_port_problem, the fleet's scm.host) and a tenants repository URL's host.
+HOSTNAME = re.compile(r"(?=.{1,253}$)[A-Za-z0-9]([-A-Za-z0-9]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([-A-Za-z0-9]{0,61}[A-Za-z0-9])?)*\.?")
+_REPO_HTTPS = re.compile(r"https://([^/]+)/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+")
 
 
 def tenants_repo_problem(raw, name):
     """None when a fleet record's tenantsRepo is a repository name or https://<host>/<owner>/<repo>, else what is wrong. Used by
     the render (fleet_tenants_repos) and by `apron check --fleet`, so both accept the same values."""
     raw = str(raw).strip()
-    if _REPO_NAME.fullmatch(raw) or _REPO_HTTPS.fullmatch(raw):
+    m = _REPO_HTTPS.fullmatch(raw)
+    if _REPO_NAME.fullmatch(raw) or (m and HOSTNAME.fullmatch(m.group(1))):
         return None
     return f"tenantsRepo {raw!r} must be a repository name (e.g. gitops-{name}-tenants) or https://<host>/<owner>/<repo>"
 
