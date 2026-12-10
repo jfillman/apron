@@ -38,11 +38,12 @@ CI_UNSYNCABLE = {
 # backed by Infisical). The fresh-cluster test has no secret provider by design: no Infisical project or machine identity
 # exists (a person makes them by hand, docs/after-up.md), so the store never becomes Ready and these apps stay Degraded or
 # Progressing however good the render is. Judged only when run.sh passes --no-secret-store, i.e. it saw the store not Ready
-# itself, and then only their HEALTH is excused: the app must exist, be Synced, and its last operation must not have failed.
+# itself, and then only their HEALTH is excused: the app must exist and no resource that failed to sync may be anything but an ExternalSecret.
 # That keeps the namespace-order and CRD-order mistakes this test exists for (a sync failure) visible, including the
 # negative's glidepath-control-plane/fulcio-system failure. glidepath-catalog and cdevents-broker-auth must never be added
 # here: step 6b requires them. Add to this only for an app that waits on a secret from the store, never for a broken one.
 SECRET_STORE_DEPENDENT = {
+    "holmesgpt": "its pods mount Secrets that holmesgpt-creds' ExternalSecrets fill from the platform secret store",
     "holmesgpt-creds": "its ExternalSecrets read the platform secret store",
     "argocd-apps-repo-creds": "its repo-creds ExternalSecret reads the platform secret store",
     "argocd-platform-repo-creds": "its repo-creds ExternalSecret reads the platform secret store",
@@ -141,13 +142,20 @@ def verdict(app):
     return f"sync={sync} health={health}" + (f" operation={phase}" if phase else "")
 
 
+EXCUSED_SEEN = set()  # each excused app is printed once per run, not on every poll
+
+
 def excusable(app):
-    """A secret-store-dependent app is excused only for health: it exists, is Synced and its last operation did not fail."""
+    """A secret-store-dependent app is excused when it exists and no resource that failed to sync is anything but an
+    ExternalSecret (a hook or resource Argo CD could not apply for another reason, such as a missing namespace, is a render
+    bug and is never excused). Its sync status may be OutOfSync: the hooks and ExternalSecrets that wait on the store retry."""
     if app is None:
         return False
-    st = app.get("status") or {}
-    return ((st.get("sync") or {}).get("status") == "Synced"
-            and (st.get("operationState") or {}).get("phase") not in ("Failed", "Error"))
+    op = (app.get("status") or {}).get("operationState") or {}
+    for r in (op.get("syncResult") or {}).get("resources") or []:
+        if (r.get("status") == "SyncFailed" or r.get("hookPhase") in ("Failed", "Error")) and r.get("kind") != "ExternalSecret":
+            return False
+    return True
 
 
 def judge(decl, live, secret_store_down=False):
@@ -165,7 +173,9 @@ def judge(decl, live, secret_store_down=False):
             print(f"  skip {n}: {why} ({CI_UNSYNCABLE[n]})")
             why = None
         if why is not None and secret_store_down and n in SECRET_STORE_DEPENDENT and excusable(app):
-            print(f"  excused {n}: {why} ({SECRET_STORE_DEPENDENT[n]}; platform-secret-store is not Ready in this test)")
+            if n not in EXCUSED_SEEN:
+                EXCUSED_SEEN.add(n)
+                print(f"  excused {n}: {why} ({SECRET_STORE_DEPENDENT[n]}; platform-secret-store is not Ready in this test)", flush=True)
             why = None
         if why is None:
             passed += 1

@@ -133,9 +133,16 @@ class Judge(unittest.TestCase):
         self.assertEqual(failures, [])
         self.assertIn("excused glidepath-control-plane", out.getvalue())
         # a failed sync (the negative's fulcio-system) is never excused, nor is an app that is not Synced or not created
-        items[-1] = live("glidepath-control-plane", sync="OutOfSync", health="Missing", op="Failed", message="namespace fulcio-system not found")
+        items[-1] = live("glidepath-control-plane", sync="OutOfSync", health="Missing", op="Failed", message="namespace fulcio-system not found",
+                          resources=[{"kind": "Role", "namespace": "fulcio-system", "name": "b", "status": "SyncFailed", "message": "ns not found"}])
         failures, _ = apps.judge(self.decl, {"items": items}, secret_store_down=True)
         self.assertEqual([f[0] for f in failures], ["glidepath-control-plane"])
+        # a failed ExternalSecret alone (waiting on the store) is excused even when OutOfSync
+        es = live("glidepath-control-plane", sync="OutOfSync", health="Degraded", op="Failed", message="retried",
+                  resources=[{"kind": "ExternalSecret", "namespace": "x", "name": "e", "status": "SyncFailed", "message": "no data"}])
+        with contextlib.redirect_stdout(io.StringIO()):
+            failures, _ = apps.judge(self.decl, {"items": items[:-1] + [es]}, secret_store_down=True)
+        self.assertEqual(failures, [])
         failures, _ = apps.judge(self.decl, {"items": items[:-1]}, secret_store_down=True)
         self.assertEqual([f[1] for f in failures], ["not created"])
 
