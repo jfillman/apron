@@ -102,7 +102,11 @@ def cmd_add(a):
     elif scm.get("owner") != owner:
         sys.exit(f"{a.fleet} has scm.owner {scm.get('owner')!r}, this cluster has {owner!r}: one owner per fleet")
     clusters = doc.setdefault("clusters", [])
-    new = record_for(v, a.api_server, a.ca_data, fleet_scm_host(doc))
+    try:
+        fleet_host = fleet_scm_host(doc)
+    except ApronError as e:
+        sys.exit(str(e))
+    new = record_for(v, a.api_server, a.ca_data, fleet_host)
     for rec in clusters:
         if rec.get("name") == new["name"]:
             # Update the shared fields; keep readiness flags a person already attested, and anything else.

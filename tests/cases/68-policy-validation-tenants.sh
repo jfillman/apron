@@ -210,3 +210,21 @@ fleet "${PV}/fleet-url.yaml" "  - name: hangar-stg
     glidepath: {relaySecretName: cluster-hangar-stg-relay-token}"
 out="$(python3 hack/check.py --cluster "${PV}/dev/cluster.yaml" --fleet "${PV}/fleet-url.yaml" 2>&1)" && ! grep -q "tenantsRepo" <<<"${out}" \
   && ok "a tenantsRepo URL on git.example.com is accepted (check passes)" || bad "a tenantsRepo URL on git.example.com refused: ${out}"
+
+# 14. the control plane's render refuses a malformed fleet scm.host itself (apron render runs check.py without the fleet file, so
+# only fleet_tenants_repos stands between it and a malformed tenantsRepoURL); an absent host is still github.com
+for h in git..example.com -git.example.com 'git_x.example.com'; do
+  fleet "${PV}/dev/clusters.yaml"
+  sed -i.bak "s#^scm: {owner: acme}\$#scm: {owner: acme, host: \"${h}\"}#" "${PV}/dev/clusters.yaml"; rm -f "${PV}/dev/clusters.yaml.bak"
+  out="$(rend)" && bad "render with fleet scm.host '${h}': accepted, rendered $(pv "${VALS}")" \
+    || { grep -q "clusters.yaml: scm.host '${h}' must be a host name" <<<"${out}" && ok "the hub render refuses fleet scm.host '${h}'" || bad "render refusal for '${h}': ${out}"; }
+done
+fleet "${PV}/dev/clusters.yaml"
+rend >"${PV}/out" && [ "$(pv "${VALS}")" = "hangar-prod https://github.com/acme/gitops-cluster-hangar-prod-tenants.git" ] \
+  && ok "with no fleet scm.host the render still resolves bare names under github.com" || bad "absent host: $(pv "${VALS}") $(head -3 "${PV}/out")"
+# and apron fleet add will not write a record into a fleet whose scm.host is malformed
+fleet "${PV}/fleet-badhost.yaml"
+sed -i.bak 's#^scm: {owner: acme}$#scm: {owner: acme, host: "git..example.com"}#' "${PV}/fleet-badhost.yaml"; rm -f "${PV}/fleet-badhost.yaml.bak"
+out="$(python3 hack/apron_fleet.py add --fleet "${PV}/fleet-badhost.yaml" --values-json "$(python3 hack/render.py --cluster "${PV}/prod/cluster.yaml" --print-values)" 2>&1)" \
+  && bad "fleet add into a fleet with a malformed scm.host: accepted" \
+  || { grep -q "clusters.yaml: scm.host 'git..example.com' must be a host name" <<<"${out}" && ok "fleet add refuses a fleet with a malformed scm.host" || bad "fleet add refusal: ${out}"; }

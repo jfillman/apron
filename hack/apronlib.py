@@ -559,8 +559,21 @@ def tenants_repo_problem(raw, name):
 def fleet_scm_host(fleet):
     """The host a bare `tenantsRepo` in the fleet's clusters.yaml lives on: the file's own `scm.host`, default github.com. Both
     the writer (`apron fleet add`) and the reader (the control plane's render) use this one value, never either cluster's own
-    scm.host, so a record means the same repository to both whatever host each cluster's repos are on."""
+    scm.host, so a record means the same repository to both whatever host each cluster's repos are on. A host that is not a DNS
+    name (HOSTNAME) is an ApronError: `apron render` runs check.py without the fleet file, so this is what keeps a malformed
+    host out of the control plane's policyValidation.clusters and out of a record `apron fleet add` writes."""
+    problem = fleet_scm_host_problem(fleet)
+    if problem:
+        raise ApronError(f"clusters.yaml: {problem}")
     return str(get(fleet or {}, "scm.host") or "github.com")
+
+
+def fleet_scm_host_problem(fleet):
+    """None when the fleet file's scm.host is absent (github.com) or a DNS name, else what is wrong (check.py and fleet_scm_host)."""
+    host = get(fleet or {}, "scm.host")
+    if host is not None and not HOSTNAME.fullmatch(str(host)):
+        return f"scm.host {host!r} must be a host name (the host a bare tenantsRepo is under; default github.com)"
+    return None
 
 
 def fleet_tenants_repo(v, fleet_host="github.com"):

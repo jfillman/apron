@@ -13,7 +13,7 @@ import sys
 from urllib.parse import urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from apronlib import (RUNTIME_OWNED_KEYS, EKS_ISSUER, LAB_ONLY_KEYS, ApronError, product_domain_problems, clearance_slack_problems, clearance_vanta_mock_problems, endpoint_problems, gate_migration_window, gate_rule, gate_rule_problems, get, tenants_repo_problem, HOSTNAME,  # noqa: E402
+from apronlib import (RUNTIME_OWNED_KEYS, EKS_ISSUER, LAB_ONLY_KEYS, ApronError, product_domain_problems, clearance_slack_problems, clearance_vanta_mock_problems, endpoint_problems, gate_migration_window, gate_rule, gate_rule_problems, get, tenants_repo_problem, fleet_scm_host_problem, HOSTNAME,  # noqa: E402
                       jwks_url, lab_networking, load_yaml, parse_vkey, resolve, tenant_sync_paused)
 
 DEFAULT_ISSUER = "https://kubernetes.default.svc.cluster.local"
@@ -766,9 +766,9 @@ def fleet_violations(fleet, v=None):
     if not get(fleet, "scm.owner"):
         add("fleet file: a top-level scm: {owner: <owner>} block is required (Airframe's cluster-registry chart "
             "copies it into every record)")
-    host = get(fleet, "scm.host")
-    if host is not None and not HOSTNAME.fullmatch(str(host)):
-        add(f"fleet file: scm.host {host!r} must be a host name (the host a bare tenantsRepo is under; default github.com)")
+    problem = fleet_scm_host_problem(fleet)   # the render refuses the same host (apronlib.fleet_scm_host)
+    if problem:
+        add(f"fleet file: {problem}")
     recs = fleet.get("clusters") or []
     names = [r.get("name") for r in recs if isinstance(r, dict)]
     for n in sorted({n for n in names if names.count(n) > 1}):
