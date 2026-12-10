@@ -1,0 +1,50 @@
+# promtool unit test for ArgoCDSyncFailed (tests/cases/69-sync-failed-alert.sh feeds it the rendered rule as rules.yaml).
+# The series is argocd_application_operation_finished_timestamp_seconds: its value is the Unix time the last sync operation ended.
+rule_files: [rules.yaml]
+evaluation_interval: 1m
+tests:
+  # A gated change whose approval expired: the sync ended Failed at t=1000s and was never retried. Silent inside the hour,
+  # fires with the Application name and both revisions once it is over an hour old (plus the 5m `for`).
+  - interval: 1m
+    input_series:
+      - series: 'argocd_application_operation_finished_timestamp_seconds{name="shop-prod", exported_namespace="argocd", phase="Failed", revision="aaa111", target_revision="main"}'
+        values: "1000x240"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: ArgoCDSyncFailed
+        exp_alerts: []
+      - eval_time: 65m
+        alertname: ArgoCDSyncFailed
+        exp_alerts: []
+      - eval_time: 90m
+        alertname: ArgoCDSyncFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              name: shop-prod
+              exported_namespace: argocd
+              phase: Failed
+              revision: aaa111
+              target_revision: main
+            exp_annotations:
+              summary: "Argo CD app shop-prod has had a failed sync for more than an hour (revision main)"
+              description: >-
+                shop-prod (namespace argocd) last sync ended Failed on revision
+                aaa111 (target main) over an hour ago and was not retried. If the Application is
+                gated, its wait Job may have ended "still holding after 24h; nothing was applied": the release approval expired and
+                nothing was applied. See what is held: `argocd app get shop-prod` (conditions, last operation) and
+                `kubectl -n argocd get application shop-prod -o jsonpath='{.status.operationState.message}'`. To retry:
+                approve the change again, then sync. docs/sync-policies.md, "A held change".
+  # Not firing: a sync that Succeeded long ago, a sync still Running, and a failure that is recent when evaluated.
+  - interval: 1m
+    input_series:
+      - series: 'argocd_application_operation_finished_timestamp_seconds{name="ok-app", exported_namespace="argocd", phase="Succeeded", revision="bbb222", target_revision="main"}'
+        values: "1000x240"
+      - series: 'argocd_application_operation_finished_timestamp_seconds{name="busy-app", exported_namespace="argocd", phase="Running", revision="ccc333", target_revision="main"}'
+        values: "1000x240"
+      - series: 'argocd_application_operation_finished_timestamp_seconds{name="fresh-fail", exported_namespace="argocd", phase="Error", revision="ddd444", target_revision="main"}'
+        values: "6000x240"
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: ArgoCDSyncFailed
+        exp_alerts: []
