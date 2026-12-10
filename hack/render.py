@@ -21,7 +21,7 @@ import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tower_reads import catalog_rules  # noqa: E402
-from apronlib import (FOREIGN_CLUSTERS_MIN_CHART, LAB_ONLY_KEYS, ROOT, ApronError, product_domain_problems, clearance_slack_problems, clearance_slack_url, clearance_vanta_mock_problems, evaluate, gate_agent_ceiling,  # noqa: E402
+from apronlib import (client_setting_problem, FOREIGN_CLUSTERS_MIN_CHART, LAB_ONLY_KEYS, ROOT, ApronError, product_domain_problems, clearance_slack_problems, clearance_slack_url, clearance_vanta_mock_problems, evaluate, gate_agent_ceiling,  # noqa: E402
                       gate_migration_window, gate_rule, get, jwks_url, lab_networking, parse_vkey, resolve, tenant_sync_paused, trusted_ca_problems)
 
 TOKEN = re.compile(r"@@([A-Z0-9_]+)@@")
@@ -737,6 +737,7 @@ def clearance_gate_tokens(g):
     elif not on:
         canary_image = ""
     agent_api = g("clearance.gate.agent.apiURL", "") or ""
+    gate_url_default = g("clearance.gate.url", "") or f"http://clearance-core.{ns}.svc:8080"
     agent_host = urllib.parse.urlparse(agent_api).hostname or ""
     agent_image = g("versions.clearance.argocdAgentImage", "") or ""
     # The agent's project ceiling and namespaces: clearance.gate.agent.projects / protectedNamespaces, or, with the gate rule
@@ -851,6 +852,10 @@ def clearance_gate_tokens(g):
         # The chart builds <repository>:<tag>, so the digest pin goes in the tag.
         "CLEARANCE_AGENT_IMAGE_TAG": f"v{agent_chart}@{agent_digest}" if agent_digest else "",
         "CLEARANCE_AGENT_API_URL": agent_api,
+        # clearance.gate.agent.coreURL: the agent's own core URL (agent chart coreURL), apart from clearance.gate.url, which the plugin,
+        # the wait Job and the admission policy's pin keep. Unset: clearance.gate.url, as before.
+        "CLEARANCE_AGENT_CORE_URL": _client_setting(g, "clearance.gate.agent.coreURL", gate_url_default)
+        if on and g("clearance.gate.agent", None) else gate_url_default,
         "CLEARANCE_AGENT_PROJECTS": json.dumps(agent_projects),
         "CLEARANCE_AGENT_PROTECTED_NAMESPACES": json.dumps(agent_namespaces),
         # clearance.gate.agent.rule (W-42; agent chart 0.56.0 gateRule) verbatim, and ruleOptions (gateRuleOptions, only the keys
@@ -993,6 +998,7 @@ def clearance_observe_tokens(v, g):
             raise ApronError("clearance.observe.serviceIP is required: the collector's pinned ClusterIP, the one its "
                              "certificate names (hack/observe-audit.sh prepare --service-ip)") from None
     repo, _, digest = image.partition("@")
+    gate_url_default = g("clearance.gate.url", "") or f"http://clearance-core.{targets_namespace(g)}.svc:8080"
     # The instance that syncs tenant apps: the same choice as XR_APP_NAMESPACE.
     argocd_ns = str(g("clearance.observe.argocdNamespace", "") or ("argocd" if v["isControlPlane"] else "argocd-apps"))
     # The platform instance (G-ARGO-10a): where a second instance syncs this repository, its application controller's writes
@@ -1004,6 +1010,10 @@ def clearance_observe_tokens(v, g):
     platform_subjects = [f"system:serviceaccount:{platform_ns}:argocd-application-controller"] if platform_ns else []
     return {
         "CLEARANCE_OBSERVE_CHART_VERSION": chart,
+        # clearance.observe.coreURL: the collector's own core URL (chart coreURL), apart from clearance.gate.url. Unset: clearance.gate.url.
+        "CLEARANCE_OBSERVE_CORE_URL": _client_setting(g, "clearance.observe.coreURL", gate_url_default) if on else gate_url_default,
+        # clearance.observe.caConfigMap: the chart's tls.caConfigMap. Only read under `#@if clearance.observe.caConfigMap`.
+        "CLEARANCE_OBSERVE_CA_CONFIGMAP": _client_setting(g, "clearance.observe.caConfigMap", "") if on else "",
         "CLEARANCE_OBSERVE_IMAGE_REPOSITORY": repo,
         # The chart builds <repository>:<tag>, so the digest pin goes in the tag.
         "CLEARANCE_OBSERVE_IMAGE_TAG": f"v{chart}@{digest}" if digest else "",
@@ -1037,9 +1047,17 @@ def clearance_observe_aws_tokens(g):
             raise ApronError("clearance.observeAWS.applyRoles is required: the role names that apply changes, which the collector matches")
     region = str(k("region", "") or "us-east-1")
     repo, _, digest = image.partition("@")
+    gate_url_default = g("clearance.gate.url", "") or f"http://clearance-core.{targets_namespace(g)}.svc:8080"
+    api_url_default = f"http://clearance-api.{targets_namespace(g)}.svc:8080"
     jl = lambda key, d=(): json.dumps([str(x) for x in (k(key, list(d)) or [])])  # noqa: E731
     return {
         "CLEARANCE_OBSERVE_AWS_CHART_VERSION": chart,
+        # clearance.observeAWS.apiURL / coreURL: the collector's own URLs (chart apiURL, coreURL). Unset: the in-cluster http
+        # clearance-api and clearance.gate.url, as before.
+        "CLEARANCE_OBSERVE_AWS_API_URL": (_client_setting(g, "clearance.observeAWS.apiURL", api_url_default) if on else api_url_default),
+        "CLEARANCE_OBSERVE_AWS_CORE_URL": (_client_setting(g, "clearance.observeAWS.coreURL", gate_url_default) if on else gate_url_default),
+        # clearance.observeAWS.caConfigMap: the chart's tls.caConfigMap. Only read under `#@if clearance.observeAWS.caConfigMap`.
+        "CLEARANCE_OBSERVE_AWS_CA_CONFIGMAP": (_client_setting(g, "clearance.observeAWS.caConfigMap", "") if on else ""),
         "CLEARANCE_OBSERVE_AWS_IMAGE_REPOSITORY": repo,
         "CLEARANCE_OBSERVE_AWS_IMAGE_TAG": f"v{chart}@{digest}" if digest else "",
         "CLEARANCE_OBSERVE_AWS_ACCOUNT": json.dumps(account),
@@ -1391,6 +1409,15 @@ def _cel_safe_url(key, url):
         raise bad from None
     if u.scheme not in ("http", "https") or not u.hostname or u.username is not None or u.password is not None or u.query or u.fragment:
         raise bad
+
+
+def _client_setting(g, key, default):
+    """An optional Clearance-client setting (apronlib.client_setting_problem says which are valid); `default` (today's value) when unset."""
+    val = g(key, None)
+    problem = client_setting_problem(key, val)
+    if problem:
+        raise ApronError(problem)
+    return default if val is None or val == "" else val
 
 
 def clearance_admission_tokens(g):
