@@ -35,7 +35,7 @@ expect "${TMP}/led-prod" "witness on" ${WD}/application.yaml ${WD}/witness.yaml 
 WA="${TMP}/led-prod/${WD}/application.yaml"
 has "${WA}" '^    - repoURL: ghcr.io/acme/charts$' "witness on: the published chart's registry"
 has "${WA}" '^      chart: clearance-witness$' "witness on: the clearance-witness chart"
-has "${WA}" '^      targetRevision: "0\.65\.0"$' "witness on: pinned to the clearance chart version"
+has "${WA}" '^      targetRevision: "0\.66\.0"$' "witness on: pinned to the clearance chart version"
 has "${WA}" '^          fullnameOverride: clearance-witness$' "witness on: every object keeps the name clearance-witness (routes.yaml's backend)"
 has "${WA}" '^            repository: "ghcr.io/acme/clearance-witness"$' "witness on: the pinned image's repository"
 has "${WA}" '^            digest: "sha256:2222222222222222222222222222222222222222222222222222222222222222"$' "witness on: the pinned image's digest"
