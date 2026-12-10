@@ -123,6 +123,38 @@ spec:
 #@end
         alertmanager:
           enabled: true
+        # OPS-2: one gauge per Argo CD Application with the end time, phase and revision of its last sync operation
+        # (argocd_application_operation_finished_timestamp_seconds), read from status.operationState. argocd_app_info
+        # carries neither, so the ArgoCDSyncFailed rule (40-observability/argocd-sync-alerts/rule-sync-failed.yaml) needs it.
+        # Read-only: list and watch on Applications.
+        kube-state-metrics:
+          rbac:
+            extraRules:
+              - apiGroups: [argoproj.io]
+                resources: [applications]
+                verbs: [list, watch]
+          customResourceState:
+            enabled: true
+            config:
+              kind: CustomResourceStateMetrics
+              spec:
+                resources:
+                  - groupVersionKind: {group: argoproj.io, version: v1alpha1, kind: Application}
+                    metricNamePrefix: argocd_application
+                    metrics:
+                      - name: operation_finished_timestamp_seconds
+                        help: Unix time the last sync operation of the Application ended, labelled with its phase and revisions.
+                        each:
+                          type: Gauge
+                          gauge:
+                            path: [status, operationState]
+                            valueFrom: [finishedAt]
+                            labelsFromPath:
+                              name: [metadata, name]
+                              exported_namespace: [metadata, namespace]
+                              phase: [status, operationState, phase]
+                              revision: [status, operationState, syncResult, revision]
+                              target_revision: [spec, source, targetRevision]
         grafana:
 #@if not observability.full
           enabled: false

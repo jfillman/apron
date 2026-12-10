@@ -1,0 +1,36 @@
+# OPS-2: an Application whose last sync operation ended Failed or Error more than an hour ago and has not been replaced by a
+# newer one. The case that matters: the Clearance gate's PreSync wait Job ends "still holding after 24h; nothing was applied"
+# (the release approval expired). The Application keeps a SyncError, Argo CD does not retry the same commit, and an automated
+# app is not OutOfSync-for-long in a way ArgoCDAutomatedAppOutOfSync reliably names. The alert says which Application and which
+# revision is held. The gate itself is untouched: an expired approval applies nothing, as designed. The runbook is
+# docs/sync-policies.md, "A held change".
+#
+# Source: kube-state-metrics' custom resource state (kube-prometheus-stack/application.yaml, `kube-state-metrics`), one series per
+# Application. A new sync operation (the retry) replaces status.operationState, so the series changes phase and the alert resolves.
+# Same routing as the other rules here: `release: kube-prometheus-stack`, severity `warning`.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: argocd-sync-failed
+  namespace: observability
+  labels: {release: kube-prometheus-stack, hangar.io/component: cluster-config, hangar.io/subcomponent: observability}
+spec:
+  groups:
+    - name: argocd-sync-failed
+      rules:
+        - alert: ArgoCDSyncFailed
+          expr: |
+            max by (name, exported_namespace, phase, revision, target_revision) (
+              (time() - argocd_application_operation_finished_timestamp_seconds{phase=~"Failed|Error"}) > 3600
+            )
+          for: 5m
+          labels: {severity: warning}
+          annotations:
+            summary: "Argo CD app {{ $labels.name }} has had a failed sync for more than an hour (revision {{ $labels.target_revision }})"
+            description: >-
+              {{ $labels.name }} (namespace {{ $labels.exported_namespace }}) last sync ended {{ $labels.phase }} on revision
+              {{ $labels.revision }} (target {{ $labels.target_revision }}) over an hour ago and was not retried. If the Application is
+              gated, its wait Job may have ended "still holding after 24h; nothing was applied": the release approval expired and
+              nothing was applied. See what is held: `argocd app get {{ $labels.name }}` (conditions, last operation) and
+              `kubectl -n argocd get application {{ $labels.name }} -o jsonpath='{.status.operationState.message}'`. To retry:
+              approve the change again, then sync. docs/sync-policies.md, "A held change".

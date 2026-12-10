@@ -39,11 +39,18 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install pyyaml cel-python
+      - name: promtool (rule unit tests)
+        run: |
+          set -euo pipefail
+          v=3.5.0
+          curl -fsSL "https://github.com/prometheus/prometheus/releases/download/v${v}/prometheus-${v}.linux-amd64.tar.gz" | tar xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/prometheus-${v}.linux-amd64" >> "$GITHUB_PATH"
       - if: matrix.envtest
         run: go install sigs.k8s.io/controller-runtime/tools/setup-envtest@v0.25.2
       - name: tests/run.sh ${{ matrix.args }}
         env:
           ENVTEST: ${{ matrix.envtest }}
+          APRON_REQUIRE_PROMTOOL: "1"
         run: |
           set -euo pipefail
           command -v kubectl jq openssl

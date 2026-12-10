@@ -45,6 +45,7 @@ application controller (`argocd-metrics`, port 8082) and a PrometheusRule `argoc
   one hour. It names the app, its project, source repo and namespace. `argocd_app_info` has no revision label, so the description
   gives the command that shows the commit the app is behind on (`argocd app diff <app>`; the Application's `status.sync.revision`).
 - `ArgoCDAutomatedAppOutOfSync` (warning): the same for an automated app (`autosync_enabled="true"`) that stays OutOfSync for more than two hours, which means it is stuck: a failed sync is not retried for the same commit, or a manifest was removed from git while `prune` is off. Pruning stays the owner's decision.
+- `ArgoCDSyncFailed` (warning, `rule-sync-failed.yaml`, PrometheusRule `argocd-sync-failed`): an Application whose last sync operation ended `Failed` or `Error` more than one hour ago and was not replaced by a newer one. Its labels carry `name`, `exported_namespace`, `phase`, `revision` (the revision the sync tried) and `target_revision` (the Application's `targetRevision`). It reads kube-state-metrics' custom resource state for Applications (`argocd_application_operation_finished_timestamp_seconds`, configured in the `kube-prometheus-stack` Application's values). See "A held change" below.
 - `ArgoCDAppMetricsMissing`: no `argocd_app_info` for 15 minutes, because the first rule is silent without the metric.
 
 Routing is what every Hangar PrometheusRule uses: the label `release: kube-prometheus-stack` (the stack's rule selector) in
@@ -60,3 +61,22 @@ This is the step added to the rollout chain (hangar spec, "The release chain", a
 > An empty second column is a manual app: sync it (or hand it to the owner with the reason from its
 > `hangar.io/sync-manual-reason` annotation). An automated app that stays OutOfSync for two hours raises `ArgoCDAutomatedAppOutOfSync`: read its conditions.
 > If nobody does this within the hour, `ArgoCDManualAppOutOfSync` fires.
+
+## A held change (an expired release approval)
+
+On a gated Application the Clearance gate's PreSync wait Job holds the sync until the release is approved. If nobody approves
+in time, the Job ends with `still holding after 24h; nothing was applied`. That is by design: an expired approval applies
+nothing. The Application keeps a `SyncError` on that commit and Argo CD does not retry it, so the change sits there until a
+person acts. After one hour `ArgoCDSyncFailed` fires, naming the Application and its revisions.
+
+See the held change:
+
+- `kubectl --context <cluster> -n argocd get application <app> -o jsonpath='{.status.operationState.phase}{"\t"}{.status.operationState.message}{"\n"}'`:
+  `Failed` and the wait Job's message.
+- `argocd app get <app>`: the conditions and the last operation; `argocd app diff <app>` shows what the held revision would change.
+- The revision it tried is `status.operationState.syncResult.revision` (the alert's `revision` label).
+- The wait Job (label `clearance.hangar.io/injected=wait`, namespace of the Application's destination) and its log say what it was waiting for.
+
+Retry: approve the change again in Clearance (the same release, or a new one if the old request is closed), then sync the
+Application (`argocd app sync <app>`, or the Argo CD UI). The new operation replaces the failed one and the alert resolves.
+Do not clear the error by editing or deleting the Job or the Application's operation: that skips the approval the gate holds.
