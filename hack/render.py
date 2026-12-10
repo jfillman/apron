@@ -228,6 +228,9 @@ def tokens(v):
         # Kyverno's TTL cleanup interval (chart key features.ttlController.reconciliationInterval, chart default 1m) and the
         # AgentRun reaper's cron schedule (offset so it does not fire with the other platform CronJobs).
         "KYVERNO_TTL_INTERVAL": cron_free_duration(g("kyverno.ttlReconciliationInterval", "") or "1m", "kyverno.ttlReconciliationInterval"),
+        # API-load knobs (docs/control-plane-tuning.md, "Argo CD and Kyverno API load"): each is only used under its #@if, so an
+        # unset key renders what it did before. A value that is set but malformed is refused here.
+        **api_load_tokens(g),
         "AGENTRUN_REAPER_SCHEDULE": cron_schedule(g("autopilot.reaperSchedule", "") or "7-59/10 * * * *", "autopilot.reaperSchedule"),
         **signing_tokens(v, g),
         **clearance_tokens(g),
@@ -1332,6 +1335,43 @@ def cron_free_duration(value, key):
     if not re.fullmatch(r"[1-9][0-9]*[mh]", value):
         raise ApronError(f"{key} is {value!r}: a duration in whole minutes or hours, such as 15m or 1h")
     return value
+
+
+def go_duration(value, key, zero_ok=False):
+    """A Go duration of one whole number and one unit (90s, 10m, 1h), as Argo CD and Kyverno parse their intervals. Zero is refused
+    unless zero_ok (a jitter of 0s is valid; a re-check or scan interval of 0 is not)."""
+    value = str(value)
+    m = re.fullmatch(r"([0-9]+)[smh]", value)
+    if not m or (int(m.group(1)) == 0 and not zero_ok):
+        raise ApronError(f"{key} is {value!r}: a duration of one number and one unit (s, m or h), such as 90s, 10m or 1h"
+                         + ("" if zero_ok else ", above zero"))
+    return value
+
+
+def positive_int(value, key):
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ApronError(f"{key} is {value!r}: a whole number of at least 1, or unset for the default")
+    return str(value)
+
+
+def api_load_tokens(g):
+    """argocd.{reconciliationTimeout,reconciliationJitter,statusProcessors,operationProcessors} and
+    kyverno.{backgroundScanInterval,reportsResyncPeriod,admissionReports,backgroundScanSkipResourceFilters}: unset or empty = the
+    knob is left out (the templates' #@if lines), so the render is byte-identical to before; the tokens are then empty."""
+    def opt(key, check, **kw):
+        v = g(key, None)
+        return "" if v in (None, "") else check(v, key, **kw)
+    for key in ("kyverno.admissionReports", "kyverno.backgroundScanSkipResourceFilters"):
+        if g(key, None) not in (None, True, False):
+            raise ApronError(f"{key} is {g(key, None)!r}: true or false, or unset for the chart's default (true)")
+    return {
+        "ARGOCD_RECONCILIATION_TIMEOUT": opt("argocd.reconciliationTimeout", go_duration),
+        "ARGOCD_RECONCILIATION_JITTER": opt("argocd.reconciliationJitter", go_duration, zero_ok=True),
+        "ARGOCD_STATUS_PROCESSORS": opt("argocd.statusProcessors", positive_int),
+        "ARGOCD_OPERATION_PROCESSORS": opt("argocd.operationProcessors", positive_int),
+        "KYVERNO_BACKGROUND_SCAN_INTERVAL": opt("kyverno.backgroundScanInterval", go_duration),
+        "KYVERNO_REPORTS_RESYNC_PERIOD": opt("kyverno.reportsResyncPeriod", go_duration),
+    }
 
 
 def cron_schedule(value, key):

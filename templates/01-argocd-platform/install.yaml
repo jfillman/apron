@@ -31497,13 +31497,24 @@ subjects:
 ---
 apiVersion: v1
 data:
-#@if argocd.light
+#@if argocd.light and not argocd.reconciliationTimeout
   # argocd.light (profiles/prod.yaml, 2026-10-31): re-check each app every 10 min, spread over 2 more, instead of
   # every few minutes. On hangar-prod's thermally throttled single node, Argo CD's re-checks after every API server
   # restart were the node's biggest CPU load, starving the API server into the next restart. A merged release PR can
   # now wait up to ~12 min for its sync; Refresh in Tower or the Argo CD UI starts it at once.
   timeout.reconciliation: 600s
+#@end
+#@if argocd.light and not argocd.reconciliationJitter
   timeout.reconciliation.jitter: 120s
+#@end
+#@if argocd.reconciliationTimeout
+  # argocd.reconciliationTimeout (docs/control-plane-tuning.md, "Argo CD and Kyverno API load"): each Application's re-check
+  # interval; every re-check rewrites status.reconciledAt, one Application PATCH. Wins over argocd.light's 600s.
+  timeout.reconciliation: @@ARGOCD_RECONCILIATION_TIMEOUT@@
+#@end
+#@if argocd.reconciliationJitter
+  # argocd.reconciliationJitter: the re-checks are spread over this much more. Wins over argocd.light's 120s.
+  timeout.reconciliation.jitter: @@ARGOCD_RECONCILIATION_JITTER@@
 #@end
   resource.customizations.ignoreResourceUpdates.ConfigMap: |
     jqPathExpressions:
@@ -31884,9 +31895,23 @@ data:
   # argocd.light (see argocd-cm): at most 2 manifest builds at once (helm/kustomize), fewer controller workers (stock
   # 20 status / 10 operation), and a longer wait for the repo-server, since builds now queue.
   reposerver.parallelism.limit: "2"
+#@end
+#@if argocd.light and not argocd.statusProcessors
   controller.status.processors: "10"
+#@end
+#@if argocd.light and not argocd.operationProcessors
   controller.operation.processors: "5"
+#@end
+#@if argocd.light
   controller.repo.server.timeout.seconds: "180"
+#@end
+#@if argocd.statusProcessors
+  # argocd.statusProcessors: the controller's status workers (stock 20). Wins over argocd.light's 10.
+  controller.status.processors: "@@ARGOCD_STATUS_PROCESSORS@@"
+#@end
+#@if argocd.operationProcessors
+  # argocd.operationProcessors: the controller's sync workers (stock 10). Wins over argocd.light's 5.
+  controller.operation.processors: "@@ARGOCD_OPERATION_PROCESSORS@@"
 #@end
 ---
 apiVersion: v1
