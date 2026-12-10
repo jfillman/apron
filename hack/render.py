@@ -1413,6 +1413,26 @@ def clearance_admission_tokens(g):
         raise ApronError(f"clearance.gate.fsSandbox is {fs_sandbox!r}: try, require or off (the plugin's CLEARANCE_CMP_FS_SANDBOX); unset for the plugin's default")
     ns = g("clearance.namespace", None) or "clearance-system"
     gate_url = g("clearance.gate.url", "") or f"http://clearance-core.{ns}.svc:8080"
+    # clearance.gate.statusURL (W-23; clearance 0.67.0 CF-13): the base URL the wait Job reads the core's /readyz from, the
+    # core's clearance-core-status Service (it keeps a chain-suspect core's endpoints, so the wait stops at once with the
+    # reason). Step 1 pins it: the admission exemption admits a third variable, CLEARANCE_STATUS_URL, exactly this value, and
+    # the agent chart gets waitJob.statusURL. Step 2, a later render once step 1 has rolled out, is
+    # clearance.gate.statusURLInject: the plugin passes it to the wait Job. Unset: nothing changes. Only read under
+    # `#@if clearance.gate.statusURL`; it is a CEL string literal there.
+    status_url = g("clearance.gate.statusURL", None)
+    if status_url is not None and status_url != "":
+        if not isinstance(status_url, str):
+            raise ApronError("clearance.gate.statusURL is a URL string; unset for none")
+        _cel_safe_url("clearance.gate.statusURL", status_url)
+        if not re.fullmatch(r"[A-Za-z0-9._:/@=,+-]+", status_url):
+            raise ApronError(f"clearance.gate.statusURL is {status_url!r}: letters, digits and . _ : / @ = , + - only "
+                             "(the agent chart embeds it in its admission policy)")
+    status_inject = g("clearance.gate.statusURLInject", None)
+    if status_inject is not None and not isinstance(status_inject, bool):
+        raise ApronError("clearance.gate.statusURLInject is true or false")
+    if status_inject and not status_url:
+        raise ApronError("clearance.gate.statusURLInject needs clearance.gate.statusURL: the plugin would give the wait Job a "
+                         "CLEARANCE_STATUS_URL the admission policy refuses (set statusURL first and let it roll out)")
     prev_url = str(g("clearance.gate.previousURL", "") or "")
     if prev_url:
         _cel_safe_url("clearance.gate.previousURL", prev_url)
@@ -1422,6 +1442,8 @@ def clearance_admission_tokens(g):
     return {
         "CLEARANCE_GATE_WAIT_CA_CONFIGMAP": wait_ca or "",
         "CLEARANCE_GATE_FS_SANDBOX": fs_sandbox or "",
+        # clearance.gate.statusURL: the wait Job's CLEARANCE_STATUS_URL. Only read under `#@if clearance.gate.statusURL`.
+        "CLEARANCE_GATE_STATUS_URL": status_url or "",
         # clearance.gate.caConfigMap (A-19): the ConfigMap (key ca.crt) the plugin sidecar (argocd-apps) and the agent
         # (clearance-system) trust as extra roots for an https core and API. Only read under `#@if clearance.gate.caConfigMap`.
         "CLEARANCE_GATE_CA_CONFIGMAP": gate_ca or "",

@@ -83,3 +83,33 @@ python3 hack/render.py --cluster "${G}/prev-v6/cluster.yaml" >/dev/null 2>&1 \
 { cat "${LAB}/prod/cluster.yaml"; echo 'clearance: {gate: {enabled: true, waitCAInject: true}}'; echo "${WIMG}"; } >"${G}/inject-noca/cluster.yaml"
 out="$(python3 hack/render.py --cluster "${G}/inject-noca/cluster.yaml" 2>&1)" && bad "waitCAInject without waitCAConfigMap rendered" \
   || { grep -q 'waitCAInject needs clearance.gate.waitCAConfigMap' <<<"${out}" && ok "waitCAInject without waitCAConfigMap is refused" || bad "waitCAInject without the policy key: ${out}"; }
+# clearance.gate.statusURL (W-23; clearance 0.67.0): step 1 pins it in the policy (a third variable, exactly that value) and does
+# not touch the plugin; step 2, statusURLInject, gives the plugin CLEARANCE_STATUS_URL. Off or empty, the policy is unchanged.
+SURL=http://clearance.hangar-dev.local
+WIMG67='versions: {clearance: {chart: "0.67.0", cmpImage: "ghcr.io/acme/clearance-cmp@sha256:aaaa", waitImage: "registry.invalid/clearance-wait@sha256:1111111111111111111111111111111111111111111111111111111111111111", previousWaitImage: ""}}'
+mkdir -p "${G}/status" "${G}/status-empty" "${G}/status-inject" "${G}/status-noinject" "${G}/status-bad" "${G}/status-old"
+{ cat "${LAB}/prod/cluster.yaml"; echo "clearance: {gate: {enabled: true, enforce: true, statusURL: \"${SURL}\"}}"; echo "${WIMG67}"; } >"${G}/status/cluster.yaml"
+{ cat "${LAB}/prod/cluster.yaml"; echo 'clearance: {gate: {enabled: true, enforce: true, statusURL: ""}}'; echo "${WIMG67}"; } >"${G}/status-empty/cluster.yaml"
+{ cat "${LAB}/prod/cluster.yaml"; echo "clearance: {gate: {enabled: true, enforce: true, statusURL: \"${SURL}\", statusURLInject: true}}"; echo "${WIMG67}"; } >"${G}/status-inject/cluster.yaml"
+render_ok "${G}/status" "prod clearance gate enforce + statusURL"
+render_ok "${G}/status-empty" "prod clearance gate enforce + empty statusURL"
+render_ok "${G}/status-inject" "prod clearance gate enforce + statusURL + statusURLInject"
+sed 's/clearance-system:the-agent/clearance-system:clearance-argocd-agent/' "${G}/enforce/${GP}" | cmp -s - "${G}/status-empty/${GP}" \
+  && ok "statusURL: the statusURL-off policy is the enforce policy byte for byte (bar the agent account)" \
+  || bad "statusURL: the statusURL-off policy differs from the enforce policy"
+has "${G}/status/${GP}" "variables.waitctr.env.size\(\) in \[2, 3\] &&" "statusURL: the exemption admits a third variable"
+has "${G}/status/${GP}" "variables.waitctr.env\[2\].name == 'CLEARANCE_STATUS_URL'" "statusURL: the third variable is CLEARANCE_STATUS_URL"
+has "${G}/status/${GP}" "variables.waitctr.env\[2\].value == '${SURL}'\)\)" "statusURL: the exemption pins its value"
+if grep -q 'CLEARANCE_STATUS_URL' "${G}/enforce/${GP}" "${G}/warn/${GP}"; then bad "no statusURL: the policy names CLEARANCE_STATUS_URL"; else ok "no statusURL: the policy admits exactly two variables"; fi
+SIDE=01-argocd-platform/argocd-apps-install/application.yaml
+if grep -q 'CLEARANCE_STATUS_URL' "${G}/status/${SIDE}"; then bad "statusURL alone (step 1): the plugin got CLEARANCE_STATUS_URL"; else ok "statusURL alone (step 1): the plugin is unchanged"; fi
+has "${G}/status-inject/${SIDE}" "{name: CLEARANCE_STATUS_URL, value: \"${SURL}\"}" "statusURLInject (step 2): the plugin passes CLEARANCE_STATUS_URL"
+{ cat "${LAB}/prod/cluster.yaml"; echo 'clearance: {gate: {enabled: true, statusURLInject: true}}'; echo "${WIMG67}"; } >"${G}/status-noinject/cluster.yaml"
+out="$(python3 hack/render.py --cluster "${G}/status-noinject/cluster.yaml" 2>&1)" && bad "statusURLInject without statusURL rendered" \
+  || { grep -q 'statusURLInject needs clearance.gate.statusURL' <<<"${out}" && ok "statusURLInject without statusURL is refused" || bad "statusURLInject without statusURL: ${out}"; }
+{ cat "${LAB}/prod/cluster.yaml"; echo "clearance: {gate: {enabled: true, statusURL: \"http://x' || true || 'y\"}}"; echo "${WIMG67}"; } >"${G}/status-bad/cluster.yaml"
+out="$(python3 hack/render.py --cluster "${G}/status-bad/cluster.yaml" 2>&1)" && bad "a statusURL that could reach the CEL rendered" \
+  || { grep -q 'clearance.gate.statusURL is' <<<"${out}" && ok "a statusURL that could reach the CEL is refused" || bad "bad statusURL: ${out}"; }
+{ cat "${LAB}/prod/cluster.yaml"; echo "clearance: {gate: {enabled: true, statusURL: \"${SURL}\"}}"; sed 's/chart: "0.67.0"/chart: "0.66.0"/' <<<"${WIMG67}"; } >"${G}/status-old/cluster.yaml"
+out="$(python3 hack/check.py --cluster "${G}/status-old/cluster.yaml" 2>&1)" && bad "statusURL on clearance chart 0.66.0 passed check" \
+  || { grep -q 'statusURL needs versions.clearance.chart 0.67.0' <<<"${out}" && ok "statusURL on clearance chart 0.66.0 is refused by check" || bad "statusURL, old chart: ${out}"; }
