@@ -495,7 +495,7 @@ def violations(v, fleet=None):
     for key in CLIENT_URL_KEYS + CLIENT_CM_KEYS:
         # Only where the client is rendered (the agent: the gate with its agent), as render.py does.
         if key.startswith("clearance.gate.agent."):
-            client_on = on("clearance.gate.enabled") and bool(get(v, "clearance.gate.agent"))
+            client_on = (get(v, "zone") == "upper" or on("clearance.gate.lowerZone")) and on("clearance.gate.enabled") and bool(get(v, "clearance.gate.agent"))
         else:
             client_on = on(key.rsplit(".", 1)[0] + ".enabled")
         problem = client_setting_problem(key, get(v, key)) if client_on else ""
@@ -506,7 +506,10 @@ def violations(v, fleet=None):
         return str(url or "").lower().startswith("https://")
     def _in_cluster_https(url):
         # The chart's certificate names the core and the API as <name>, <name>.<ns>, <name>.<ns>.svc and <name>.<ns>.svc.cluster.local.
-        host = (urlparse(str(url or "")).hostname or "").rstrip(".") if _is_https(url) else ""
+        try:
+            host = (urlparse(str(url or "")).hostname or "").rstrip(".") if _is_https(url) else ""
+        except ValueError:  # a malformed URL: its own key's check names it
+            return ""
         if host.endswith((".svc", ".svc.cluster.local")) or re.fullmatch(r"clearance-(core|api)(\.[a-z0-9-]+)?", host):
             return host
         return ""
@@ -514,7 +517,7 @@ def violations(v, fleet=None):
     if gate_host and on("clearance.targets.enabled"):
         add(f"clearance.gate.url is https to the in-cluster core ({gate_host}), whose certificate a private CA signs, and the target registry "
             "publisher (clearance.targets.enabled) has no CA setting to trust it: keep clearance.gate.url on http until it has one")
-    agent_on = on("clearance.gate.enabled") and bool(get(v, "clearance.gate.agent"))
+    agent_on = (get(v, "zone") == "upper" or on("clearance.gate.lowerZone")) and on("clearance.gate.enabled") and bool(get(v, "clearance.gate.agent"))
     for key, who, urls, ca in (
             ("clearance.observe.enabled", "the audit collector", ("clearance.observe.coreURL", "clearance.gate.url"), "clearance.observe.caConfigMap"),
             ("clearance.observeAWS.enabled", "the AWS collector", ("clearance.observeAWS.coreURL", "clearance.gate.url"), "clearance.observeAWS.caConfigMap"),

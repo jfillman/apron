@@ -125,3 +125,7 @@ new "${TMP}/ct-agent-ca" prod hangar-prod kind --repo-url https://github.com/acm
   --set clearance.gate.agent.coreURL=https://clearance-core.clearance-system.svc:8443
 out="$(python3 hack/check.py --cluster "${TMP}/ct-agent-ca/cluster.yaml" 2>&1)" && bad "an in-cluster https agent coreURL without a CA passed check" \
   || { grep -qF "set clearance.gate.caConfigMap" <<<"${out}" && ok "the agent's in-cluster https coreURL without clearance.gate.caConfigMap is refused by check" || bad "agent CA: ${out}"; }
+# CodeRabbit round 5 on #357: a malformed agent apiURL does not raise; the agent's rules apply only where the agent is rendered.
+new "${TMP}/ct-agent-bad" prod hangar-prod kind --repo-url https://github.com/acme/gitops-cluster-hangar-prod --scm-owner acme "${AG[@]}" --set 'clearance.gate.agent.apiURL=https://['
+out="$(python3 hack/check.py --cluster "${TMP}/ct-agent-bad/cluster.yaml" 2>&1 || true)"
+if grep -q Traceback <<<"${out}"; then bad "a malformed agent apiURL raised: ${out}"; else ok "a malformed agent apiURL does not raise in check"; fi
