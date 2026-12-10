@@ -6,7 +6,7 @@ so a cluster is declared once ([Glidepath ADR-0024](https://github.com/<owner>/g
 
 | Reader | How | What it reads |
 |---|---|---|
-| Glidepath control plane | value file of `50-platform-cicd/platform-cicd-control-plane` | shared fields, `glidepath:` |
+| Glidepath control plane | value file of `50-glidepath/glidepath-control-plane`; Apron also renders `policyValidation.clusters` from it | shared fields, `glidepath:`, `tenantsRepo` |
 | Airframe cluster registry | value file of `00-bootstrap/cluster-registry` (Airframe `charts/cluster-registry`), rendering one `crossplane-system` ConfigMap per name and alias | shared fields, `airframe:` |
 
 Each reader ignores keys it does not know, so a fleet running only Glidepath, or only Airframe, writes only the
@@ -40,7 +40,10 @@ clusters:
   is always `lower`.
 - **`roles`**: `control-plane` (the fleet's one CI/CD control plane and Bootstrap-tier Crossplane; exactly one
   cluster), `workloads` (application environments), `platform-services` (Backstage, observability).
-- **`tenantsRepo`**: the cluster's tenants repo, when it is not `gitops-cluster-<name>-tenants`.
+- **`tenantsRepo`**: the cluster's tenants repo (where its tenant-onboarding ApplicationSet reads
+  `tenants/<app>/<env>/identity.yaml`): a repository name under the fleet's `scm.owner`, or a full `https://` URL. `apron fleet add`
+  writes it from the cluster's `cluster.yaml` (the same value its own render uses for `tenantsRepoURL`). Required on every record
+  except the control plane's; see "Glidepath control plane" below.
 - **`aliases`**: other names the cluster answers to. Each gets its own registry ConfigMap (annotated
   `hangar.io/alias-of`).
 - **`serviceAccountIssuer`**: the cluster's public ServiceAccount token issuer, set with `components.clusterIdentity`
@@ -84,6 +87,29 @@ Facts about a service the whole fleet shares go at the top level of the file, ne
   from `roles` (`control-plane` -> `dev`, else `upper`).
 - **`glidepath:`** `relaySecretName`, required on every record except the control plane's own: the Secret holding
   the token that cluster's notifications present to the release relay.
+
+### Glidepath control plane: each cluster's tenants repository
+
+The control plane's `50-glidepath/glidepath-control-plane/values.yaml` carries `policyValidation.clusters.<cluster>.tenantsRepoURL`
+for every record other than its own, rendered from each record's `tenantsRepo`:
+
+```yaml
+policyValidation:
+  clusters: {"hangar-prod": {"tenantsRepoURL": "https://github.com/<owner>/gitops-hangar-prod-tenants.git"}}
+```
+
+The Glidepath broker's `/policy-bundle` (glidepath#321) returns each environment's `identity.yaml` from that repository, so the
+Clearance gate renders the same tree the destination cluster's Argo CD deploys. Glidepath derives no default: without an entry the
+gate for any cluster but the control plane's fails closed. So a non-control-plane record with no `tenantsRepo` (or one that is
+neither a repository name nor an https URL) fails `apron render` of the control plane, naming the record, and `apron check --fleet`
+refuses it too. The control plane's own tenants repository is the top-level `tenantsRepoUrl` there, as before. Only `clusters` is
+set: the chart's `repoURL` (`gitops-{cluster}`), `path` (`30-policy`), `revision` and `tenantsRevision` (both `main`) still apply.
+With no `clusters.yaml` beside `cluster.yaml` (a cluster before `apron fleet add`) the block is left out.
+
+The broker reads each repository with an installation token of the GitHub App in `platform-system/github-app-creds`, narrowed to
+that one repository and `contents: read`. The App needs no new permission (it already reads each cluster's GitOps repository the
+same way), but it must be installed on every tenants repository named here: automatic when its installation covers all of the
+owner's repositories, otherwise add each tenants repository to the installation.
 
 - **`clearance:`** read by the cluster that runs the Clearance core (AW-7). A record with `gate: true` runs the Argo CD gate, so the
   core trusts that cluster's service-account tokens: Apron renders one `foreignClusters` entry (the core's

@@ -784,6 +784,10 @@ def fleet_violations(fleet, v=None):
             add(f"fleet file: {n}: zone must be lower or upper")
         if "control-plane" not in (r.get("roles") or []) and not get(r, "glidepath.relaySecretName"):
             add(f"fleet file: {n}: glidepath.relaySecretName is required on every record except the control plane's")
+        # glidepath#321: the control plane names this cluster's tenants repository to the broker (apronlib.fleet_tenants_repos).
+        if "control-plane" not in (r.get("roles") or []) and not r.get("tenantsRepo"):
+            add(f"fleet file: {n}: tenantsRepo is required on every record except the control plane's (the broker reads that "
+                "cluster's tenants repository for its Clearance gate, with no default)")
         if get(r, "airframe.autopilotReady") and "control-plane" not in (r.get("roles") or []):
             add(f"fleet file: {n}: airframe.autopilotReady is only allowed on the control-plane cluster")
         iss = r.get("serviceAccountIssuer")
