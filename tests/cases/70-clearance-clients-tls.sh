@@ -99,3 +99,12 @@ new "${TMP}/ct-upper" prod hangar-prod kind --repo-url https://github.com/acme/g
   --set 'clearance.observe.coreURL=HTTPS://clearance-core.clearance-system.svc:8443'
 out="$(python3 hack/check.py --cluster "${TMP}/ct-upper/cluster.yaml" 2>&1)" && bad "an uppercase scheme passed check" \
   || { grep -qF "a lowercase scheme" <<<"${out}" && ok "an uppercase URL scheme is refused by check" || bad "uppercase scheme: ${out}"; }
+# CodeRabbit round 3 on #357: a URL with @@ would read as a leftover token (refused by name); a trailing-dot in-cluster host is still in-cluster.
+new "${TMP}/ct-at" prod hangar-prod kind --repo-url https://github.com/acme/gitops-cluster-hangar-prod --scm-owner acme --fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev "${OBS_SET[@]}" \
+  --set 'clearance.observe.coreURL=https://example.com/@@region@@'
+out="$(python3 hack/check.py --cluster "${TMP}/ct-at/cluster.yaml" 2>&1)" && bad "a URL with @@ passed check" \
+  || { grep -qF "clearance.observe.coreURL is" <<<"${out}" && ok "a URL with @@ is refused by check" || bad "@@ URL: ${out}"; }
+new "${TMP}/ct-dot" prod hangar-prod kind --repo-url https://github.com/acme/gitops-cluster-hangar-prod --scm-owner acme --fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev "${OBS_SET[@]}" \
+  --set "clearance.observe.coreURL=https://clearance-core.clearance-system.svc.:8443" --set versions.clearance.observeK8sChart=0.68.0
+out="$(python3 hack/check.py --cluster "${TMP}/ct-dot/cluster.yaml" 2>&1)" && bad "a trailing-dot in-cluster host without a CA passed check" \
+  || { grep -qF "set clearance.observe.caConfigMap" <<<"${out}" && ok "a trailing-dot in-cluster host without a CA is refused by check" || bad "trailing dot: ${out}"; }

@@ -504,7 +504,7 @@ def violations(v, fleet=None):
             client_bad = True
     def _in_cluster_https(url):
         url = str(url or "")
-        host = (urlparse(url).hostname or "") if url.startswith("https://") else ""
+        host = (urlparse(url).hostname or "").rstrip(".") if url.startswith("https://") else ""
         return host if host.endswith((".svc", ".svc.cluster.local")) else ""
     gate_host = _in_cluster_https(get(v, "clearance.gate.url"))
     if gate_host and on("clearance.targets.enabled"):

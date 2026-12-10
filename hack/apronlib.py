@@ -31,8 +31,8 @@ def client_setting_problem(key, val):
         if isinstance(val, str) and len(val) <= 253 and re.fullmatch(r"[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*", val):
             return ""
         return f"{key} is {val!r}: a ConfigMap name (a DNS subdomain), the cluster CA's ConfigMap in clearance-system (key ca.crt); unset for none"
-    bad = f"{key} is {val!r}: an http(s) URL (a lowercase scheme, host, optional port and path) with no quote, backslash or space; unset for the default"
-    if not isinstance(val, str) or any(c in val for c in "'\"\\") or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in val):
+    bad = f"{key} is {val!r}: an http(s) URL (a lowercase scheme, host, optional port and path) with no quote, backslash, space or @@; unset for the default"
+    if not isinstance(val, str) or "@@" in val or any(c in val for c in "'\"\\") or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in val):
         return bad
     try:
         u = urllib.parse.urlsplit(val)
