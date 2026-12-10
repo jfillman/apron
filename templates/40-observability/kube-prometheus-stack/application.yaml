@@ -149,12 +149,14 @@ spec:
                           gauge:
                             path: [status, operationState]
                             valueFrom: [finishedAt]
-                            labelsFromPath:
-                              name: [metadata, name]
-                              exported_namespace: [metadata, namespace]
-                              phase: [status, operationState, phase]
-                              revision: [status, operationState, syncResult, revision]
-                              target_revision: [spec, source, targetRevision]
+                        # Metric-level labelsFromPath resolves from the Application root (a gauge's own labelsFromPath resolves
+                        # from gauge.path, status.operationState, where none of these would be found).
+                        labelsFromPath:
+                          name: [metadata, name]
+                          exported_namespace: [metadata, namespace]
+                          phase: [status, operationState, phase]
+                          revision: [status, operationState, syncResult, revision]
+                          target_revision: [spec, source, targetRevision]
         grafana:
 #@if not observability.full
           enabled: false

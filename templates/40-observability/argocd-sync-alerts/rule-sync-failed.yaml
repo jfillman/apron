@@ -32,5 +32,5 @@ spec:
               {{ $labels.revision }} (target {{ $labels.target_revision }}) over an hour ago and was not retried. If the Application is
               gated, its wait Job may have ended "still holding after 24h; nothing was applied": the release approval expired and
               nothing was applied. See what is held: `argocd app get {{ $labels.name }}` (conditions, last operation) and
-              `kubectl -n argocd get application {{ $labels.name }} -o jsonpath='{.status.operationState.message}'`. To retry:
+              `kubectl -n {{ $labels.exported_namespace }} get application {{ $labels.name }} -o jsonpath='{.status.operationState.message}'`. To retry:
               approve the change again, then sync. docs/sync-policies.md, "A held change".

@@ -71,7 +71,7 @@ person acts. After one hour `ArgoCDSyncFailed` fires, naming the Application and
 
 See the held change:
 
-- `kubectl --context <cluster> -n argocd get application <app> -o jsonpath='{.status.operationState.phase}{"\t"}{.status.operationState.message}{"\n"}'`:
+- `kubectl --context <cluster> -n <namespace> get application <app> -o jsonpath='{.status.operationState.phase}{"\t"}{.status.operationState.message}{"\n"}'`:
   `Failed` and the wait Job's message.
 - `argocd app get <app>`: the conditions and the last operation; `argocd app diff <app>` shows what the held revision would change.
 - The revision it tried is `status.operationState.syncResult.revision` (the alert's `revision` label).
