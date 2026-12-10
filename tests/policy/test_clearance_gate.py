@@ -4,13 +4,15 @@ kube-apiserver (envtest binaries). The full matrix lives in clearance's provider
 proves what Apron renders from clearance.gate.enforce: the Warn render warns and admits, the Deny render refuses, and
 the agent account is the configured one.
 
-    KUBEBUILDER_ASSETS=$(setup-envtest use 1.36.2 -p path) python3 tests/policy/test_clearance_gate.py WARN_DIR ENFORCE_DIR [CA_DIR [PREV_DIR]]
+    KUBEBUILDER_ASSETS=$(setup-envtest use 1.36.2 -p path) python3 tests/policy/test_clearance_gate.py WARN_DIR ENFORCE_DIR [CA_DIR [PREV_DIR [STATUS_DIR]]]
 
 WARN_DIR / ENFORCE_DIR are rendered cluster repos (tests/run.sh renders them; the enforce one sets
 agentServiceAccount clearance-system:the-agent). CA_DIR is an enforcing render with clearance.gate.waitCAConfigMap
 hangar-cluster-ca (I-43, A-17): the wait Job's optional CA volume is admitted exactly as the plugin builds it, and every
 other volume, path, source or writable mount is refused by the policy's own message, never by a CEL error. PREV_DIR is an
-enforcing render with clearance.gate.previousURL (A-19): a wait Job on the previous URL is admitted, any other URL refused. Without
+enforcing render with clearance.gate.previousURL (A-19): a wait Job on the previous URL is admitted, any other URL refused.
+STATUS_DIR is an enforcing render with clearance.gate.statusURL (W-23): a third variable CLEARANCE_STATUS_URL of exactly that
+value is admitted, any other value, name or a fourth variable refused; without the key the third variable is refused. Without
 KUBEBUILDER_ASSETS it prints "skipped" and exits 0; with APRON_REQUIRE_ENVTEST=1 (CI) a missing KUBEBUILDER_ASSETS fails.
 """
 import json
@@ -41,7 +43,7 @@ WAIT = "registry.invalid/clearance-wait@sha256:" + "1" * 64
 
 
 def wait_job(name, image, url, args=None, env_url=None, alias=False, ctr_extra=None, pod_extra=None, drop_mount=False, drop_volume=False,
-             ca=None, mutate=None):
+             ca=None, mutate=None, status=None):
     """The Job as the plugin builds it (clearance providers/argocd/cmp/job.go), with at most one deviation."""
     spec = {"restartPolicy": "Never", "automountServiceAccountToken": False,
             "securityContext": {"runAsNonRoot": True, "runAsUser": 65532, "runAsGroup": 65532,
@@ -60,6 +62,8 @@ def wait_job(name, image, url, args=None, env_url=None, alias=False, ctr_extra=N
         del spec["volumes"]
     if alias:
         spec["hostAliases"] = [{"ip": "10.9.9.9", "hostnames": ["x.invalid"]}]
+    if status is not None:  # cmp/job.go with CLEARANCE_STATUS_URL set: a third variable after the token file's
+        spec["containers"][0]["env"].append({"name": "CLEARANCE_STATUS_URL", "value": status})
     if ca:  # cmp/job.go with CLEARANCE_WAIT_CA_CONFIGMAP set: the CA mount and volume after the token's
         spec["containers"][0]["volumeMounts"].append({"name": "clearance-ca", "mountPath": "/etc/clearance-ca", "readOnly": True})
         spec["volumes"].append({"name": "clearance-ca", "configMap": {"name": ca, "items": [{"key": "ca.crt", "path": "ca.crt"}]}})
@@ -71,9 +75,9 @@ def wait_job(name, image, url, args=None, env_url=None, alias=False, ctr_extra=N
             "spec": {"template": {"spec": spec}}}
 
 
-def run(rendered, agent, deny, ca=None, prev=None):
+def run(rendered, agent, deny, ca=None, prev=None, status=None):
     res = []
-    mode = ("Deny" if deny else "Warn") + (" +CA" if ca else "") + (" +previousURL" if prev else "")
+    mode = ("Deny" if deny else "Warn") + (" +CA" if ca else "") + (" +previousURL" if prev else "") + (" +statusURL" if status else "")
     gate = Path(rendered) / "56-clearance-gate"
     # the pinned core URL: `value == '<url>'`, or the first of `value in ['<url>', '<previousURL>']`
     url = re.search(r"env\[0\]\.value (?:== |in \[)'(http[^']+)'", (gate / "admission.yaml").read_text()).group(1)
@@ -150,7 +154,10 @@ def run(rendered, agent, deny, ca=None, prev=None):
                           ("neither the mount nor the volume", wait_job("wait-neither", WAIT, url, drop_mount=True, drop_volume=True)),
                           ("a dnsConfig", wait_job("wait-dns", WAIT, url, pod_extra={"dnsConfig": {"nameservers": ["10.9.9.9"]}})),
                           # With no clearance.gate.waitCAConfigMap the policy is unchanged: the CA volume is one volume too many.
-                          *([] if ca else [("the CA volume when no CA is configured", wait_job("wait-ca-off", WAIT, url, ca="hangar-cluster-ca"))])):
+                          *([] if ca else [("the CA volume when no CA is configured", wait_job("wait-ca-off", WAIT, url, ca="hangar-cluster-ca"))]),
+                          # With no clearance.gate.statusURL the policy is unchanged: a third variable is one too many.
+                          *([] if status else [("CLEARANCE_STATUS_URL when none is pinned",
+                                                wait_job("wait-status-off", WAIT, url, status="http://clearance-core-status.clearance-system.svc:8080"))])):
             ok, out = k.kubectl(["create", "-f", "-"], job, ARGO)
             check(f"a labelled Job with {what} is " + ("refused" if deny else "warned"),
                   (not ok and "clearance-protected-writes" in out) if deny else (ok and "Warning" in out), out)
@@ -166,6 +173,25 @@ def run(rendered, agent, deny, ca=None, prev=None):
                 ok, out = k.kubectl(["create", "-f", "-"], wait_job(f"wait-prev-bad{i}", WAIT, url, env_url=other), ARGO)
                 # refused by the policy's own message (the Job is not exempt, so it needs a stamp), never by a CEL error
                 check(f"a wait Job on {what} is refused", not ok and "clearance-protected-writes" in out
+                      and "no clearance.hangar.io/rendered annotation on batch/Job/" in out, out)
+        if status:
+            # clearance.gate.statusURL (W-23): the plugin's third variable, exactly the pinned value; nothing else.
+            ok, out = k.kubectl(["create", "-f", "-"], wait_job("wait-status", WAIT, url, status=status), ARGO)
+            check("a wait Job with the pinned CLEARANCE_STATUS_URL is admitted without a stamp", ok and "Warning" not in out, out)
+
+            def renamed(spec):
+                spec["containers"][0]["env"][2]["name"] = "CLEARANCE_URL_2"
+
+            def fourth(spec):
+                spec["containers"][0]["env"].append({"name": "CLEARANCE_STATUS_URL", "value": status})
+            for i, (what, job) in enumerate((
+                    ("another status URL", wait_job("wait-st-bad0", WAIT, url, status="http://evil.example")),
+                    ("the status URL with a path", wait_job("wait-st-bad1", WAIT, url, status=status + "/x")),
+                    ("an empty status URL", wait_job("wait-st-bad2", WAIT, url, status="")),
+                    ("the third variable under another name", wait_job("wait-st-bad3", WAIT, url, status=status, mutate=renamed)),
+                    ("a fourth variable", wait_job("wait-st-bad4", WAIT, url, status=status, mutate=fourth)))):
+                ok, out = k.kubectl(["create", "-f", "-"], job, ARGO)
+                check(f"a wait Job with {what} is refused", not ok and "clearance-protected-writes" in out
                       and "no clearance.hangar.io/rendered annotation on batch/Job/" in out, out)
         ok, out = k.kubectl(["create", "-f", "-"], cm("by-other"), "system:serviceaccount:default:other")
         check("another writer is not matched", ok and "Warning" not in out, out)
@@ -298,6 +324,9 @@ def main():
     if len(sys.argv) > 4:
         prev = re.search(r"env\[0\]\.value in \['[^']+', '(http[^']+)'\]", (Path(sys.argv[4]) / "56-clearance-gate" / "admission.yaml").read_text()).group(1)
         res += run(sys.argv[4], "system:serviceaccount:clearance-system:clearance-argocd-agent", True, prev=prev)
+    if len(sys.argv) > 5:
+        status = re.search(r"env\[2\]\.value == '(http[^']+)'", (Path(sys.argv[5]) / "56-clearance-gate" / "admission.yaml").read_text()).group(1)
+        res += run(sys.argv[5], "system:serviceaccount:clearance-system:clearance-argocd-agent", True, status=status)
     print(f"{sum(res)}/{len(res)} checks passed")
     return 0 if all(res) else 1
 

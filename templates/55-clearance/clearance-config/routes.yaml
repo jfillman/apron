@@ -51,6 +51,18 @@ spec:
       backendRefs:
         - name: clearance-core
           port: @@CLEARANCE_BACKEND_PORT@@
+#@if clearance.statusRoute
+    # clearance.statusRoute (W-23; clearance 0.67.0): the core's /readyz through clearance-core-status, which keeps a
+    # not-ready core's endpoints, so another cluster's wait Job (clearance.gate.statusURL there, this host) reads a
+    # chain-suspect core's reason and stops at once. It shows the core's state and, when chain-suspect, the first bad
+    # record's seq and reason, to anyone who can reach this host.
+    - matches:
+        - path: {type: Exact, value: /readyz}
+          method: GET
+      backendRefs:
+        - name: clearance-core-status
+          port: @@CLEARANCE_BACKEND_PORT@@
+#@end
 #@if clearance.targets.publishers
     # Another cluster's Map target publisher (59-clearance-targets): its own source only. The core checks the provider's
     # `targets` right; this route only lets the PUT reach it (it 404'd at the Gateway before, 2026-11-13).

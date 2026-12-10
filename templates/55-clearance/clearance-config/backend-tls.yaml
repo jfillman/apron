@@ -33,3 +33,20 @@ spec:
     caCertificateRefs:
       - {group: "", kind: ConfigMap, name: hangar-cluster-ca}
     hostname: clearance-api.@@CLEARANCE_NAMESPACE@@.svc
+#@if clearance.statusRoute
+---
+# clearance.statusRoute: the -status Service's https port, the same certificate (the chart's names clearance-core-status).
+apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata:
+  name: clearance-core-status
+  namespace: @@CLEARANCE_NAMESPACE@@
+  labels: {hangar.io/component: clearance}
+spec:
+  targetRefs:
+    - {group: "", kind: Service, name: clearance-core-status, sectionName: https}
+  validation:
+    caCertificateRefs:
+      - {group: "", kind: ConfigMap, name: hangar-cluster-ca}
+    hostname: clearance-core-status.@@CLEARANCE_NAMESPACE@@.svc
+#@end

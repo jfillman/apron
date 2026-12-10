@@ -131,6 +131,11 @@ spec:
           previousImage: "@@CLEARANCE_GATE_PREVIOUS_WAIT_IMAGE@@"
 #@end
           url: "@@CLEARANCE_GATE_URL@@"
+#@if clearance.gate.statusURL
+          # clearance.gate.statusURL (W-23; agent chart 0.67.0): the wait Job's CLEARANCE_STATUS_URL, which the exception scan
+          # and the grant-expiry webhook then admit with exactly this value, as the admission exemption does.
+          statusURL: "@@CLEARANCE_GATE_STATUS_URL@@"
+#@end
           hostAlias: "@@CLEARANCE_GATE_HOST_ALIAS@@"
 #@if clearance.gate.waitCAInject
           # The wait Job's CA volume (plan step 5b): the agent's pin then expects exactly that shape, the one the plugin builds

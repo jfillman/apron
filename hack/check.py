@@ -63,6 +63,13 @@ def _agent_chart(v):
         return (0, 0, 0)
 
 
+def _clearance_chart(v):
+    try:
+        return tuple(int(x) for x in re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", str(get(v, "versions.clearance.chart") or "")).groups())
+    except AttributeError:
+        return (0, 0, 0)
+
+
 def gate_agent_i44_problems(v):
     """clearance.gate.agent.{grantExpiry, ha, statusHeartbeat, alerts} and the chart's gate.enforce rule (clearance
     docs/gate.md, "The grant-expiry webhook"). Called only with the gate and its agent on this cluster."""
@@ -427,6 +434,22 @@ def violations(v, fleet=None):
             and get(v, "versions.clearance.previousWaitImage") and _agent_chart(v) < (0, 56, 0)):
         add("versions.clearance.previousWaitImage with clearance.gate.agent needs versions.clearance.argocdAgentChart 0.56.0 or later "
             "(the agent chart's waitJob.previousImage, I-59): an older agent reports a held wait Job on the previous image as out-of-band")
+    # The wait's status URL (W-23; clearance 0.67.0, CF-13): the wait's CLEARANCE_STATUS_URL, the plugin's setting, the agent chart's
+    # waitJob.statusURL and the chart's clearance-core-status Service are all 0.67.0's. An older wait ignores the variable; an older
+    # agent reports a wait Job carrying it as out-of-band.
+    if on("clearance.gate.enabled") and (get(v, "clearance.gate.statusURL") or on("clearance.gate.statusURLInject")):
+        if _clearance_chart(v) < (0, 67, 0):
+            add("clearance.gate.statusURL needs versions.clearance.chart 0.67.0 or later (the wait's CLEARANCE_STATUS_URL and the "
+                "core's clearance-core-status Service)")
+        if get(v, "clearance.gate.agent") and _agent_chart(v) < (0, 67, 0):
+            add("clearance.gate.statusURL with clearance.gate.agent needs versions.clearance.argocdAgentChart 0.67.0 or later "
+                "(waitJob.statusURL): an older agent reports a wait Job that carries CLEARANCE_STATUS_URL as out-of-band")
+    if on("clearance.statusRoute"):
+        if not (on("components.clearance") and on("components.gatewayRoutes")):
+            add("clearance.statusRoute needs components.clearance and components.gatewayRoutes: it routes this cluster's core's "
+                "/readyz on the gate host")
+        if _clearance_chart(v) < (0, 67, 0):
+            add("clearance.statusRoute needs versions.clearance.chart 0.67.0 or later: older charts have no clearance-core-status Service")
     # The grant-expiry webhook, agent HA, the status heartbeat and the staleness alerts (I-44; agent chart 0.55.0). Unset: nothing renders.
     if on("clearance.gate.enabled") and get(v, "clearance.gate.agent"):
         out.extend(gate_agent_i44_problems(v))

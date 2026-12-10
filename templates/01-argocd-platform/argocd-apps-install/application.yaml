@@ -224,6 +224,12 @@ spec:
                 # which clearance-protected-writes admits only with clearance.gate.waitCAConfigMap (the same name; apron check).
                 - {name: CLEARANCE_WAIT_CA_CONFIGMAP, value: "@@CLEARANCE_GATE_WAIT_CA_CONFIGMAP@@"}
 #@end
+#@if clearance.gate.enabled and clearance.gate.statusURLInject
+                # clearance.gate.statusURLInject (W-23, step 2): the injected wait Job reads the core's /readyz from this base URL
+                # (CLEARANCE_STATUS_URL), which clearance-protected-writes and the agent admit only with clearance.gate.statusURL set
+                # to the same value and rolled out first (step 1).
+                - {name: CLEARANCE_STATUS_URL, value: "@@CLEARANCE_GATE_STATUS_URL@@"}
+#@end
 #@if clearance.gate.enabled and clearance.productDomain
                 # clearance.productDomain and clearance.gate.domainStep (clearance N-7, docs/product-domain.md): which prefixes the plugin
                 # stamps (step 1 the legacy one, 2 both, 3 the domain's). Unset: the legacy prefix only.
@@ -281,6 +287,9 @@ spec:
 #@end
 #@if clearance.gate.enabled and clearance.gate.canary.image and clearance.gate.waitCAInject
                 - {name: CLEARANCE_WAIT_CA_CONFIGMAP, value: "@@CLEARANCE_GATE_WAIT_CA_CONFIGMAP@@"}
+#@end
+#@if clearance.gate.enabled and clearance.gate.canary.image and clearance.gate.statusURLInject
+                - {name: CLEARANCE_STATUS_URL, value: "@@CLEARANCE_GATE_STATUS_URL@@"}
 #@end
 #@if clearance.gate.enabled and clearance.gate.canary.image and clearance.productDomain
                 - {name: CLEARANCE_PRODUCT_DOMAIN, value: "@@CLEARANCE_PRODUCT_DOMAIN@@"}
