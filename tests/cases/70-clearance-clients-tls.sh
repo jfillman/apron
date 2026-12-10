@@ -91,3 +91,11 @@ out="$(python3 hack/check.py --cluster "${TMP}/ct-bad-cm/cluster.yaml" 2>&1)" &&
 new "${TMP}/ct-off-bad" prod hangar-prod kind --repo-url https://github.com/acme/gitops-cluster-hangar-prod --scm-owner acme --fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev --set 'clearance.observe.coreURL=pending' \
   --set 'clearance.observeAWS.apiURL=pending' --set 'clearance.gate.agent.coreURL=pending' --set 'clearance.observeAWS.caConfigMap=Bad Name'
 render_ok "${TMP}/ct-off-bad" "clients off with unset-looking settings: render ignores them"
+# CodeRabbit round 2 on #357: a chart older than 0.66.0 is refused only where the collector is on; an uppercase scheme is refused.
+new "${TMP}/ct-old-off" prod hangar-prod kind --repo-url https://github.com/acme/gitops-cluster-hangar-prod --scm-owner acme --fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev \
+  --set clearance.observe.caConfigMap=hangar-cluster-ca --set versions.clearance.observeK8sChart=0.65.0 --set clearance.observeAWS.caConfigMap=hangar-cluster-ca --set versions.clearance.observeAWSChart=0.65.0
+render_ok "${TMP}/ct-old-off" "collectors off, old chart pins: the CA settings are not looked at"
+new "${TMP}/ct-upper" prod hangar-prod kind --repo-url https://github.com/acme/gitops-cluster-hangar-prod --scm-owner acme --fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev "${OBS_SET[@]}" \
+  --set 'clearance.observe.coreURL=HTTPS://clearance-core.clearance-system.svc:8443'
+out="$(python3 hack/check.py --cluster "${TMP}/ct-upper/cluster.yaml" 2>&1)" && bad "an uppercase scheme passed check" \
+  || { grep -qF "a lowercase scheme" <<<"${out}" && ok "an uppercase URL scheme is refused by check" || bad "uppercase scheme: ${out}"; }

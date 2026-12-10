@@ -430,7 +430,7 @@ def violations(v, fleet=None):
     # The collectors' CA (plan step 4): the observe charts' tls.caConfigMap is 0.66.0's (0.65.0 has no tls value, so it would be ignored).
     for key, chart_key, who in (("clearance.observe.caConfigMap", "versions.clearance.observeK8sChart", "the audit collector"),
                                 ("clearance.observeAWS.caConfigMap", "versions.clearance.observeAWSChart", "the AWS collector")):
-        if get(v, key):
+        if get(v, key) and on(key.rsplit(".", 1)[0] + ".enabled"):
             m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", str(get(v, chart_key) or ""))
             if not m or tuple(int(x) for x in m.groups()) < (0, 66, 0):
                 add(f"{key} needs {chart_key} 0.66.0 or later (the {who}'s chart tls.caConfigMap): an older chart ignores it")
