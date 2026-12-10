@@ -132,17 +132,20 @@ if command -v openssl >/dev/null 2>&1; then
     --set "clusterCA.trustedCAs=${PEMJSON}" --set clearance.gate.url=https://clearance.example.test --set clearance.gate.caConfigMap=hangar-cluster-ca
   render_ok "${TLSDIR}/rem" "clusterCA.trustedCAs"
   CAYAML="${TLSDIR}/rem/10-crds-operators/cluster-ca/ca.yaml"
-  if python3 - "${CAYAML}" "${PEM}" <<'PYB'
+  if [ "${HAVE_YAML}" = true ]; then
+    if python3 - "${CAYAML}" "${PEM}" <<'PYB'
 import sys, yaml
 b = next(d for d in yaml.safe_load_all(open(sys.argv[1])) if d and d.get("kind") == "Bundle")
 src = b["spec"]["sources"]
 assert src[0] == {"secret": {"name": "hangar-cluster-ca", "key": "ca.crt"}}, src
 assert [s["inLine"].strip() for s in src[1:]] == [sys.argv[2].strip()], src
 PYB
-  then ok "clusterCA.trustedCAs: the Bundle publishes the other cluster's CA beside its own"; else bad "clusterCA.trustedCAs: the Bundle sources are wrong"; fi
+    then ok "clusterCA.trustedCAs: the Bundle publishes the other cluster's CA beside its own"; else bad "clusterCA.trustedCAs: the Bundle sources are wrong"; fi
+  fi
   if grep -q inLine "${TLSDIR}/on/10-crds-operators/cluster-ca/ca.yaml"; then bad "clusterCA.trustedCAs unset: the Bundle has an inLine source"; else ok "clusterCA.trustedCAs unset: the Bundle is unchanged"; fi
   tls_refused "trustedCAs without the cluster CA" "clusterCA.trustedCAs needs components.clusterCA" --set "clusterCA.trustedCAs=${PEMJSON}"
 else
   ok "openssl missing: the clusterCA.trustedCAs render is skipped"
 fi
+tls_refused "trustedCAs with a body that is not a certificate" "clusterCA.trustedCAs[0] is one PEM CERTIFICATE block" --set components.trustManager=true --set components.clusterCA=true --set 'clusterCA.trustedCAs=["-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----"]'
 tls_refused "trustedCAs holding a key" "clusterCA.trustedCAs[0] is one PEM CERTIFICATE block" --set components.trustManager=true --set components.clusterCA=true --set 'clusterCA.trustedCAs=["-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----"]'

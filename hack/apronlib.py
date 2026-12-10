@@ -444,6 +444,18 @@ JWKS_TYPES = tuple(JWKS_PATHS) + ("explicit",)
 CA_PEM = re.compile(r"-----BEGIN CERTIFICATE-----\n[A-Za-z0-9+/=\n]+\n-----END CERTIFICATE-----\n?")
 
 
+def _pem_body_is_certificate(pem):
+    """The base64 body of a one-block PEM decodes to a DER certificate (the same structure check as caData's), so a body
+    such as `AAAA` is refused here and not by trust-manager once the Bundle is in the cluster."""
+    import base64
+    import binascii
+    try:
+        der = base64.b64decode("".join(pem.split("-----")[2].split()), validate=True)
+    except (binascii.Error, ValueError, IndexError):
+        return False
+    return _der_certificate_ok(der)
+
+
 def trusted_ca_problems(cas):
     """clusterCA.trustedCAs (SEC-7): other clusters' CA certificates, one PEM each, that this cluster's Bundle publishes beside
     its own CA. Returns the problems found (an empty list when it is unset or sound). Public certificates only: a PEM with
@@ -454,7 +466,7 @@ def trusted_ca_problems(cas):
         return ["clusterCA.trustedCAs is a list of PEM certificates (one CA certificate each), or unset"]
     out = []
     for i, pem in enumerate(cas):
-        if not (isinstance(pem, str) and len(pem) <= 8192 and CA_PEM.fullmatch(pem.strip() + "\n")):
+        if not (isinstance(pem, str) and len(pem) <= 8192 and CA_PEM.fullmatch(pem.strip() + "\n") and _pem_body_is_certificate(pem)):
             out.append(f"clusterCA.trustedCAs[{i}] is one PEM CERTIFICATE block (the CA's public certificate, never a key)")
     if len(set(c.strip() for c in cas if isinstance(c, str))) != len(cas):
         out.append("clusterCA.trustedCAs lists a certificate twice")
