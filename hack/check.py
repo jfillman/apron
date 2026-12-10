@@ -502,19 +502,26 @@ def violations(v, fleet=None):
         if problem:
             add(problem)
             client_bad = True
+    def _is_https(url):
+        return str(url or "").lower().startswith("https://")
     def _in_cluster_https(url):
-        url = str(url or "")
-        host = (urlparse(url).hostname or "").rstrip(".") if url.startswith("https://") else ""
-        return host if host.endswith((".svc", ".svc.cluster.local")) else ""
+        # The chart's certificate names the core and the API as <name>, <name>.<ns>, <name>.<ns>.svc and <name>.<ns>.svc.cluster.local.
+        host = (urlparse(str(url or "")).hostname or "").rstrip(".") if _is_https(url) else ""
+        if host.endswith((".svc", ".svc.cluster.local")) or re.fullmatch(r"clearance-(core|api)(\.[a-z0-9-]+)?", host):
+            return host
+        return ""
     gate_host = _in_cluster_https(get(v, "clearance.gate.url"))
     if gate_host and on("clearance.targets.enabled"):
         add(f"clearance.gate.url is https to the in-cluster core ({gate_host}), whose certificate a private CA signs, and the target registry "
             "publisher (clearance.targets.enabled) has no CA setting to trust it: keep clearance.gate.url on http until it has one")
+    agent_on = on("clearance.gate.enabled") and bool(get(v, "clearance.gate.agent"))
     for key, who, urls, ca in (
             ("clearance.observe.enabled", "the audit collector", ("clearance.observe.coreURL", "clearance.gate.url"), "clearance.observe.caConfigMap"),
             ("clearance.observeAWS.enabled", "the AWS collector", ("clearance.observeAWS.coreURL", "clearance.gate.url"), "clearance.observeAWS.caConfigMap"),
-            ("clearance.observeAWS.enabled", "the AWS collector", ("clearance.observeAWS.apiURL",), "clearance.observeAWS.caConfigMap")):
-        if not on(key) or get(v, ca) or client_bad:
+            ("clearance.observeAWS.enabled", "the AWS collector", ("clearance.observeAWS.apiURL",), "clearance.observeAWS.caConfigMap"),
+            ("clearance.gate.agent", "the gate's agent", ("clearance.gate.agent.coreURL", "clearance.gate.url"), "clearance.gate.caConfigMap"),
+            ("clearance.gate.agent", "the gate's agent", ("clearance.gate.agent.apiURL",), "clearance.gate.caConfigMap")):
+        if not (agent_on if key == "clearance.gate.agent" else on(key)) or get(v, ca) or client_bad:
             continue
         host = _in_cluster_https(next((get(v, u) for u in urls if get(v, u)), ""))
         if host:
@@ -566,22 +573,22 @@ def violations(v, fleet=None):
         # The AWS collector calls the API and the core: its own apiURL and coreURL (clearance.observeAWS.*), the core one falling back to clearance.gate.url.
         if on("clearance.observeAWS.enabled"):
             aws_core = str(get(v, "clearance.observeAWS.coreURL") or get(v, "clearance.gate.url") or "")
-            if not (str(get(v, "clearance.observeAWS.apiURL") or "").startswith("https://") and aws_core.startswith("https://")):
+            if not (_is_https(get(v, "clearance.observeAWS.apiURL") or "") and _is_https(aws_core)):
                 still.append("the AWS collector (clearance.observeAWS.apiURL or coreURL is plain http)")
         if on("components.glidepath") and on("components.clearance"):
             still.append("Glidepath's agent gates and deployment gate (the glidepath-catalog's clearanceUrl is plain http)")
         # The plugin, the wait Job, the audit collector and the target registry publisher all call clearance.gate.url.
-        gate_url_plain = not str(get(v, "clearance.gate.url") or "").startswith("https://")
+        gate_url_plain = not _is_https(get(v, "clearance.gate.url") or "")
         for key, who in (("clearance.gate.enabled", "the gate's plugin and wait Job"), ("clearance.targets.enabled", "the target registry publisher")):
             if on(key) and gate_url_plain:
                 still.append(f"{who} (clearance.gate.url is plain http)")
         # The audit collector and the agent each have their own core URL (clearance.observe.coreURL, clearance.gate.agent.coreURL), else clearance.gate.url.
-        if on("clearance.observe.enabled") and not str(get(v, "clearance.observe.coreURL") or get(v, "clearance.gate.url") or "").startswith("https://"):
+        if on("clearance.observe.enabled") and not _is_https(get(v, "clearance.observe.coreURL") or get(v, "clearance.gate.url") or ""):
             still.append("the audit collector (its core URL is plain http)")
         if on("clearance.gate.enabled") and get(v, "clearance.gate.agent"):
-            if not str(get(v, "clearance.gate.agent.apiURL") or "").startswith("https://"):
+            if not _is_https(get(v, "clearance.gate.agent.apiURL") or ""):
                 still.append("the gate's agent (clearance.gate.agent.apiURL is plain http)")
-            if not str(get(v, "clearance.gate.agent.coreURL") or get(v, "clearance.gate.url") or "").startswith("https://"):
+            if not _is_https(get(v, "clearance.gate.agent.coreURL") or get(v, "clearance.gate.url") or ""):
                 still.append("the gate's agent (its core URL is plain http)")
         if still:
             add("clearance.tls.plainHttp false would cut off callers that still use plain http: " + ", ".join(still))

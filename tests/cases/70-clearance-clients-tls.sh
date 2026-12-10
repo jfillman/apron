@@ -108,3 +108,20 @@ new "${TMP}/ct-dot" prod hangar-prod kind --repo-url https://github.com/acme/git
   --set "clearance.observe.coreURL=https://clearance-core.clearance-system.svc.:8443" --set versions.clearance.observeK8sChart=0.68.0
 out="$(python3 hack/check.py --cluster "${TMP}/ct-dot/cluster.yaml" 2>&1)" && bad "a trailing-dot in-cluster host without a CA passed check" \
   || { grep -qF "set clearance.observe.caConfigMap" <<<"${out}" && ok "a trailing-dot in-cluster host without a CA is refused by check" || bad "trailing dot: ${out}"; }
+# CodeRabbit round 4 on #357: a bad %-escape, the gate.url fallback's scheme case, the short service names, and the agent's private-CA rule.
+OBSF=(--fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev)
+new "${TMP}/ct-pct" prod hangar-prod kind --repo-url https://github.com/acme/gitops-cluster-hangar-prod --scm-owner acme "${OBSF[@]}" "${OBS_SET[@]}" --set 'clearance.observe.coreURL=https://example.com/a%zz'
+out="$(python3 hack/check.py --cluster "${TMP}/ct-pct/cluster.yaml" 2>&1)" && bad "a bad %-escape passed check" \
+  || { grep -qF "clearance.observe.coreURL is" <<<"${out}" && ok "a bad %-escape in a client URL is refused by check" || bad "%-escape: ${out}"; }
+new "${TMP}/ct-short" prod hangar-prod kind --repo-url https://github.com/acme/gitops-cluster-hangar-prod --scm-owner acme "${OBSF[@]}" "${OBS_SET[@]}" \
+  --set "clearance.observe.coreURL=https://clearance-core.clearance-system:8443" --set versions.clearance.observeK8sChart=0.68.0
+out="$(python3 hack/check.py --cluster "${TMP}/ct-short/cluster.yaml" 2>&1)" && bad "a short in-cluster name without a CA passed check" \
+  || { grep -qF "set clearance.observe.caConfigMap" <<<"${out}" && ok "a short in-cluster service name without a CA is refused by check" || bad "short name: ${out}"; }
+new "${TMP}/ct-gateup" prod hangar-prod kind --repo-url https://github.com/acme/gitops-cluster-hangar-prod --scm-owner acme "${OBSF[@]}" "${OBS_SET[@]}" \
+  --set "clearance.gate.url=HTTPS://clearance-core.clearance-system.svc:8443" --set versions.clearance.observeK8sChart=0.68.0
+out="$(python3 hack/check.py --cluster "${TMP}/ct-gateup/cluster.yaml" 2>&1)" && bad "an uppercase-scheme gate.url fallback without a CA passed check" \
+  || { grep -qF "set clearance.observe.caConfigMap" <<<"${out}" && ok "the gate.url fallback is classified by its scheme, any case" || bad "gate.url case: ${out}"; }
+new "${TMP}/ct-agent-ca" prod hangar-prod kind --repo-url https://github.com/acme/gitops-cluster-hangar-prod --scm-owner acme "${AG[@]}" \
+  --set clearance.gate.agent.coreURL=https://clearance-core.clearance-system.svc:8443
+out="$(python3 hack/check.py --cluster "${TMP}/ct-agent-ca/cluster.yaml" 2>&1)" && bad "an in-cluster https agent coreURL without a CA passed check" \
+  || { grep -qF "set clearance.gate.caConfigMap" <<<"${out}" && ok "the agent's in-cluster https coreURL without clearance.gate.caConfigMap is refused by check" || bad "agent CA: ${out}"; }
