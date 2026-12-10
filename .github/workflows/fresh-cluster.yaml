@@ -51,9 +51,9 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: fresh-cluster-${{ github.ref }}
-  # Only a newer push to the same pull request cancels a run. A push to main must not cancel the nightly run or another
-  # dispatch (every nightly since 12-07 was cancelled that way), so those queue behind the one in progress instead.
+  # Only a newer push to the same pull request cancels a run. Every other run (push to main, nightly, dispatch) gets a group
+  # of its own, so none is cancelled or replaced while pending (every nightly since 12-07 was cancelled by a push to main).
+  group: fresh-cluster-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   fresh-cluster:

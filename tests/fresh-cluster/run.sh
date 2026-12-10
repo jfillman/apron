@@ -219,7 +219,7 @@ rc=0
 # This test has no secret provider (no Infisical project or machine identity: a person makes them by hand), so the ClusterSecretStore
 # never becomes Ready and the apps that wait on its ExternalSecrets stay unhealthy. Say so, and let apps.py excuse exactly the
 # listed ones (SECRET_STORE_DEPENDENT, printing each); if the store is Ready, nothing is excused.
-store_ready="$(kc get clustersecretstore platform-secret-store -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null || true)"
+store_ready="$(timeout 60 kubectl --context "${CTX}" --request-timeout=30s get clustersecretstore platform-secret-store -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null || true)"
 echo "  ClusterSecretStore platform-secret-store Ready=${store_ready:-absent}"
 nostore=()
 [ "${store_ready}" = True ] || nostore=(--no-secret-store)

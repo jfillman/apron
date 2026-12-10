@@ -201,12 +201,17 @@ def report(failures, passed, out=sys.stdout):
         print(f"  {n}: {why}: {msg[:600]}", file=out)
 
 
-def kubectl_apps(context, tries=3):
-    """One `kubectl get` of every Application, retried: on 12-09 a loaded API server timed out at 60s."""
+def kubectl_apps(context, deadline=None, tries=3):
+    """One `kubectl get` of every Application, retried: on 12-09 a loaded API server timed out at 60s. Every attempt and pause
+    is bounded by the time left before `deadline` (epoch seconds), so retries never push a wait past its timeout."""
     for attempt in range(tries):
+        left = 120 if deadline is None else min(120, deadline - time.time())
+        if left < 5 and attempt > 0:
+            raise RuntimeError("no time left to retry kubectl")
         try:
             out = subprocess.run(["kubectl", "--context", context, "get", "applications.argoproj.io,applicationsets.argoproj.io",
-                                  "-A", "-o", "json", "--request-timeout=90s"], capture_output=True, text=True, timeout=120)
+                                  "-A", "-o", "json", f"--request-timeout={int(max(left, 5)) - 2}s"],
+                                 capture_output=True, text=True, timeout=max(left, 5))
         except subprocess.TimeoutExpired:
             if attempt == tries - 1:
                 raise
@@ -215,7 +220,7 @@ def kubectl_apps(context, tries=3):
             break
         if attempt == tries - 1:
             raise RuntimeError(out.stderr.strip())
-        time.sleep(5)
+        time.sleep(min(5, max(0, (deadline or time.time() + 5) - time.time())))
     data = json.loads(out.stdout)
     for item in data.get("items") or []:
         item.setdefault("kind", "Application")
@@ -254,7 +259,7 @@ def main():
     deadline, last = time.time() + a.timeout, None
     while True:
         try:
-            failures, passed = judge(decl, kubectl_apps(a.context), a.no_secret_store)
+            failures, passed = judge(decl, kubectl_apps(a.context, deadline), a.no_secret_store)
         except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
             print(f"kubectl: {e}", file=sys.stderr)
             failures, passed = [("(kubectl)", "unreachable", str(e))], 0
