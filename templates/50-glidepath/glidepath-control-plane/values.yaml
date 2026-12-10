@@ -35,6 +35,17 @@ clusterName: @@CLUSTER_NAME@@
 # held throwaway apps - NodeJSApplication's own Composition commits identity.yaml
 # straight into <this cluster's tenants repo> instead (idp-service-catalog v0.3.5+).
 tenantsRepoUrl: @@TENANTS_REPO_URL@@
+#@if fleetTenantsRepos
+
+# policyValidation.clusters.<cluster>.tenantsRepoURL (glidepath#321): the broker's /policy-bundle returns each environment's
+# tenants/<app>/<env>/identity.yaml from the destination cluster's tenants repository, so the clearance gate renders the tree
+# that cluster's Argo CD deploys. Glidepath derives no default: Apron names each repository, from every other cluster's record
+# in the fleet's clusters.yaml (tenantsRepo, written by `apron fleet add` from that cluster's cluster.yaml). This cluster's own
+# is tenantsRepoUrl above. repoURL/path/revision and tenantsRevision keep the chart's defaults (gitops-{cluster}, 30-policy, main).
+# The broker reads them with the GitHub App, which must be installed on each repository (docs/clusters-file.md).
+policyValidation:
+  clusters: @@GLIDEPATH_POLICY_VALIDATION_CLUSTERS@@
+#@end
 
 # selfManageNamespace: false since this Application's own CreateNamespace=true
 # syncOption already owns namespace creation - see platform-cicd's

@@ -13,7 +13,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from apronlib import ApronError, endpoint_problems, strict_safe_load  # noqa: E402
+from apronlib import ApronError, endpoint_problems, fleet_scm_host, fleet_tenants_repo, strict_safe_load  # noqa: E402
 
 try:
     from ruamel.yaml import YAML
@@ -50,13 +50,11 @@ def read_fleet(path):
     return load(path) if os.path.exists(path) else {}
 
 
-def record_for(v, api_server=None, ca_data=None):
+def record_for(v, api_server=None, ca_data=None, fleet_host="github.com"):
     name = v["name"]
     rec = {"name": name, "zone": v.get("zone"), "roles": list(v.get("roles") or [])}
-    tenants = v.get("tenantsRepo") or ""
-    tenants = tenants.rstrip("/").split("/")[-1]
-    if tenants.endswith(".git"):
-        tenants = tenants[:-4]
+    # A bare name only under the fleet's own host and owner; any other repository keeps its full URL (apronlib.fleet_tenants_repo).
+    tenants = fleet_tenants_repo(v, fleet_host)
     if tenants:
         rec["tenantsRepo"] = tenants
     rt_cfg = v.get("runtime")
@@ -104,7 +102,11 @@ def cmd_add(a):
     elif scm.get("owner") != owner:
         sys.exit(f"{a.fleet} has scm.owner {scm.get('owner')!r}, this cluster has {owner!r}: one owner per fleet")
     clusters = doc.setdefault("clusters", [])
-    new = record_for(v, a.api_server, a.ca_data)
+    try:
+        fleet_host = fleet_scm_host(doc)
+    except ApronError as e:
+        sys.exit(str(e))
+    new = record_for(v, a.api_server, a.ca_data, fleet_host)
     for rec in clusters:
         if rec.get("name") == new["name"]:
             # Update the shared fields; keep readiness flags a person already attested, and anything else.

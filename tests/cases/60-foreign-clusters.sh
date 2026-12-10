@@ -17,10 +17,12 @@ clusters:
   - name: eks-man
     zone: upper
     roles: [platform-services]
+    tenantsRepo: gitops-eks-man-tenants
     serviceAccountIssuer: ${ISS}/CCC3
   - name: eks-prod
     zone: upper
     roles: [workloads]
+    tenantsRepo: gitops-eks-prod-tenants
     serviceAccountIssuer: ${ISS}/BBB2
 ${2:-}
 YML
@@ -56,6 +58,7 @@ fleet "${FC}/dev/clusters.yaml" "    clearance: {gate: true}
   - name: eks-stg
     zone: upper
     roles: [workloads]
+    tenantsRepo: gitops-eks-stg-tenants
     serviceAccountIssuer: ${ISS}/DDD4
     clearance: {gate: true, serviceAccounts: [argocd-apps/argocd-apps-repo-server]}"
 rend >"${FC}/out" || bad "render with a fourth cluster failed: $(head -3 "${FC}/out")"
@@ -77,12 +80,14 @@ fleet "${FC}/dev/clusters.yaml" "    clearance: {gate: true}
   - name: eks-x
     zone: upper
     roles: [workloads]
+    tenantsRepo: gitops-eks-x-tenants
     clearance: {gate: true}"
 out="$(rend)" && bad "a gate record with no serviceAccountIssuer: accepted" || { grep -q "eks-x: clearance.gate needs serviceAccountIssuer" <<<"${out}" && ok "a gate record with no issuer is refused, naming the record" || bad "no-issuer refusal: ${out}"; }
 fleet "${FC}/dev/clusters.yaml" "    clearance: {gate: true}
   - name: eks-y
     zone: upper
     roles: [workloads]
+    tenantsRepo: gitops-eks-y-tenants
     serviceAccountIssuer: https://idp.example.com/oidc/eks-y
     clearance: {gate: true}"
 out="$(rend)" && bad "a non-EKS issuer of no known type: accepted" || { grep -q "issuerType" <<<"${out}" && ok "an issuer of no known type with no URL is refused (AW-3 helper)" || bad "non-EKS refusal: ${out}"; }
@@ -90,6 +95,7 @@ fleet "${FC}/dev/clusters.yaml" "    clearance: {gate: true}
   - name: eks-y
     zone: upper
     roles: [workloads]
+    tenantsRepo: gitops-eks-y-tenants
     serviceAccountIssuer: https://idp.example.com/oidc/eks-y
     clearance: {gate: true, issuerType: oidc}"
 rend >"${FC}/out" && jfc "${APP}" | grep -q "^eks-y https://idp.example.com/oidc/eks-y https://idp.example.com/oidc/eks-y/keys " \
@@ -98,6 +104,7 @@ fleet "${FC}/dev/clusters.yaml" "    clearance: {gate: true}
   - name: eks-z
     zone: upper
     roles: [workloads]
+    tenantsRepo: gitops-eks-z-tenants
     serviceAccountIssuer: ${ISS}/BBB2
     clearance: {gate: true}"
 out="$(rend)" && bad "two records with one issuer: accepted" || { grep -q "share issuer" <<<"${out}" && ok "two gate records with one issuer are refused" || bad "shared issuer refusal: ${out}"; }

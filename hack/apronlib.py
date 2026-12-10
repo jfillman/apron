@@ -527,6 +527,69 @@ def layered(cluster, root=ROOT):
     return deep_merge(v, cluster)
 
 
+def tenants_repo_url(tenants, scm_host, owner):
+    """A cluster's tenants repository as a clone URL: `tenantsRepo` is a bare repository name under <scm.host>/<owner>, or a
+    full https URL; ".git" is added when missing. "" when unset. The one rule behind @@TENANTS_REPO_URL@@ (the cluster's own
+    cluster.yaml) and policyValidation.clusters (the fleet's records, fleet_tenants_repos)."""
+    tenants = str(tenants or "").strip()
+    if tenants and not tenants.startswith("https://"):
+        tenants = f"https://{scm_host}/{owner}/{tenants}"
+    if tenants and not tenants.endswith(".git"):
+        tenants += ".git"
+    return tenants
+
+
+_REPO_NAME = re.compile(r"[A-Za-z0-9._-]+")
+# A DNS name: labels of letters, digits and inner hyphens (RFC 1123), at most 63 characters each and 253 in all, an optional
+# final dot. The one host pattern for check.py (host_port_problem, the fleet's scm.host) and a tenants repository URL's host.
+HOSTNAME = re.compile(r"(?=.{1,253}$)[A-Za-z0-9]([-A-Za-z0-9]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([-A-Za-z0-9]{0,61}[A-Za-z0-9])?)*\.?")
+_REPO_HTTPS = re.compile(r"https://([^/]+)/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+")
+
+
+def tenants_repo_problem(raw, name):
+    """None when a fleet record's tenantsRepo is a repository name or https://<host>/<owner>/<repo>, else what is wrong. Used by
+    the render (fleet_tenants_repos) and by `apron check --fleet`, so both accept the same values."""
+    raw = str(raw).strip()
+    m = _REPO_HTTPS.fullmatch(raw)
+    if _REPO_NAME.fullmatch(raw) or (m and HOSTNAME.fullmatch(m.group(1))):
+        return None
+    return f"tenantsRepo {raw!r} must be a repository name (e.g. gitops-{name}-tenants) or https://<host>/<owner>/<repo>"
+
+
+def fleet_scm_host(fleet):
+    """The host a bare `tenantsRepo` in the fleet's clusters.yaml lives on: the file's own `scm.host`, default github.com. Both
+    the writer (`apron fleet add`) and the reader (the control plane's render) use this one value, never either cluster's own
+    scm.host, so a record means the same repository to both whatever host each cluster's repos are on. A host that is not a DNS
+    name (HOSTNAME) is an ApronError: `apron render` runs check.py without the fleet file, so this is what keeps a malformed
+    host out of the control plane's policyValidation.clusters and out of a record `apron fleet add` writes."""
+    problem = fleet_scm_host_problem(fleet)
+    if problem:
+        raise ApronError(f"clusters.yaml: {problem}")
+    return str(get(fleet or {}, "scm.host") or "github.com")
+
+
+def fleet_scm_host_problem(fleet):
+    """None when the fleet file's scm.host is absent (github.com) or a DNS name, else what is wrong (check.py and fleet_scm_host)."""
+    host = get(fleet or {}, "scm.host")
+    if host is not None and not HOSTNAME.fullmatch(str(host)):
+        return f"scm.host {host!r} must be a host name (the host a bare tenantsRepo is under; default github.com)"
+    return None
+
+
+def fleet_tenants_repo(v, fleet_host="github.com"):
+    """The `tenantsRepo` `apron fleet add` writes on a cluster's record, from its resolved values: the bare repository name
+    only when the tenants repository is under <fleet_host>/<scm.owner> (fleet_scm_host; the owner is the fleet's, which fleet
+    add enforces), exactly what fleet_tenants_repos resolves a bare name to; else the full https URL, so a repository under
+    another owner or another host is rebuilt exactly by tenants_repo_url. "" when unset."""
+    url = tenants_repo_url(v.get("tenantsRepo"), get(v, "scm.host"), get(v, "scm.owner")).rstrip("/")
+    if not url:
+        return ""
+    base = url[:-4] if url.endswith(".git") else url
+    prefix = f"https://{fleet_host}/{get(v, 'scm.owner')}/"
+    rest = base[len(prefix):] if base.lower().startswith(prefix.lower()) else ""
+    return rest if rest and "/" not in rest else base
+
+
 def derive(v):
     """Fill every value that follows from the name plus the explicit inputs. Never overrides an explicit value."""
     v = json.loads(json.dumps(v))
@@ -545,16 +608,11 @@ def derive(v):
     default("scm.host", "github.com")
     default("registry.host", "ghcr.io")
     default("registry.owner", get(v, "scm.owner"))
-    scm = f"https://{get(v, 'scm.host')}/{get(v, 'scm.owner')}"
     repo = v.get("repoURL") or ""
     if not v.get("tenantsRepo") and repo:
         base = repo[:-4] if repo.endswith(".git") else repo
         v["tenantsRepo"] = base.rsplit("/", 1)[-1] + "-tenants"
-    tenants = v.get("tenantsRepo") or ""
-    if tenants and not tenants.startswith("https://"):
-        tenants = f"{scm}/{tenants}"
-    if tenants and not tenants.endswith(".git"):
-        tenants += ".git"
+    tenants = tenants_repo_url(v.get("tenantsRepo"), get(v, "scm.host"), get(v, "scm.owner"))
     v["tenantsRepoURL"] = tenants
     v["tenantsRepoName"] = tenants.rsplit("/", 1)[-1][:-4] if tenants else ""
     roles = v.get("roles") or []
@@ -659,6 +717,45 @@ def fleet_foreign_clusters(v, fleet_path):
     return out
 
 
+# glidepath#321: the broker's /policy-bundle returns each environment's tenants/<app>/<env>/identity.yaml, read from the
+# destination cluster's tenants repository, so the clearance gate renders the tree that cluster's Argo CD deploys. The broker
+# finds that repository through glidepath-control-plane policyValidation.clusters.<cluster>.tenantsRepoURL and has, by
+# Glidepath's rule, no derived default: a tenants repository is named when Apron builds the cluster. So the control plane's
+# values carry one entry per other cluster in the fleet, from that cluster's own record (`tenantsRepo`, which `apron fleet add`
+# copies from the cluster's cluster.yaml, the value behind its @@TENANTS_REPO_URL@@). A record without one is refused: the
+# gate for that cluster would fail closed on every release.
+
+
+def fleet_tenants_repos(v, fleet_path):
+    """{cluster: {"tenantsRepoURL": url}} for every record of the fleet's clusters.yaml other than this cluster's and the control
+    plane's, read only on the control plane with Glidepath. Empty without a fleet file. A record with no tenantsRepo, or one
+    that is neither a repository name nor an https URL, is an ApronError naming the record."""
+    if not v.get("isControlPlane") or not get(v, "components.glidepath") or not fleet_path or not os.path.exists(fleet_path):
+        return {}
+    fleet = load_yaml(fleet_path) or {}
+    owner = get(fleet, "scm.owner") or get(v, "scm.owner")
+    out = {}
+    for rec in (fleet.get("clusters") or []):
+        if not isinstance(rec, dict):
+            continue
+        name = str(rec.get("name") or "")
+        if not name or name == v.get("name") or "control-plane" in (rec.get("roles") or []):
+            continue
+        raw = rec.get("tenantsRepo")
+        what = f"fleet record {name} (clusters.yaml)"
+        if raw in (None, ""):
+            raise ApronError(f"{what}: tenantsRepo is required on every record except the control plane's: the Glidepath broker reads "
+                             f"that cluster's tenants repository (policyValidation.clusters.{name}.tenantsRepoURL) for its Clearance gate "
+                             f"and has no default, so the gate fails closed without it. Run `apron fleet add --from <{name}'s cluster repo>` "
+                             f"or set tenantsRepo: <repository name> on the record")
+        raw = str(raw).strip()
+        problem = tenants_repo_problem(raw, name)
+        if problem:
+            raise ApronError(f"{what}: {problem}")
+        out[name] = {"tenantsRepoURL": tenants_repo_url(raw, fleet_scm_host(fleet), owner)}
+    return out
+
+
 def resolve(cluster_path, root=ROOT):
     raw = load_yaml(cluster_path)
     v = fold_legacy_provenance(raw, derive(layered(raw, root)))
@@ -666,7 +763,9 @@ def resolve(cluster_path, root=ROOT):
     rt_file = os.path.join(root, "runtimes", f"{rt_name}.yaml")
     v["_runtimeOwnedSet"] = runtime_owned_set(raw, load_yaml(rt_file) if rt_name and os.path.exists(rt_file) else None)  # for apron check; dropped from the CLI's values
     # The fleet file beside cluster.yaml (the hub's repo carries it). Derived, never set in cluster.yaml.
-    v["fleetForeignClusters"] = fleet_foreign_clusters(v, os.path.join(os.path.dirname(os.path.abspath(cluster_path)), "clusters.yaml"))
+    fleet_path = os.path.join(os.path.dirname(os.path.abspath(cluster_path)), "clusters.yaml")
+    v["fleetForeignClusters"] = fleet_foreign_clusters(v, fleet_path)
+    v["fleetTenantsRepos"] = fleet_tenants_repos(v, fleet_path)
     return v
 
 

@@ -114,6 +114,9 @@ def tokens(v):
         "REPO_URL": v["repoURL"],
         "TENANTS_REPO_URL": v["tenantsRepoURL"],
         "TENANTS_REPO_NAME": v["tenantsRepoName"],
+        # glidepath#321: the control plane's policyValidation.clusters, one {tenantsRepoURL} per other cluster in the fleet's
+        # clusters.yaml (apronlib.fleet_tenants_repos), as a JSON flow map. Used only under `#@if fleetTenantsRepos`.
+        "GLIDEPATH_POLICY_VALIDATION_CLUSTERS": json.dumps(v.get("fleetTenantsRepos") or {}),
         "FLEET_REPO_URL": g("fleet.repoURL") or v["repoURL"],
         "SCM_HOST": scm_host,
         "SCM_HOST_RE": re.escape(scm_host or ""),

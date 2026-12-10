@@ -6,14 +6,14 @@ so a cluster is declared once ([Glidepath ADR-0024](https://github.com/<owner>/g
 
 | Reader | How | What it reads |
 |---|---|---|
-| Glidepath control plane | value file of `50-platform-cicd/platform-cicd-control-plane` | shared fields, `glidepath:` |
+| Glidepath control plane | value file of `50-glidepath/glidepath-control-plane`; Apron also renders `policyValidation.clusters` from it | shared fields, `glidepath:`, `tenantsRepo` |
 | Airframe cluster registry | value file of `00-bootstrap/cluster-registry` (Airframe `charts/cluster-registry`), rendering one `crossplane-system` ConfigMap per name and alias | shared fields, `airframe:` |
 
 Each reader ignores keys it does not know, so a fleet running only Glidepath, or only Airframe, writes only the
 shared fields and its product's section. Neither product reads the other's objects.
 
 ```yaml
-scm: { owner: <owner> }                  # required: Airframe copies it into every record as scmOwner
+scm: { owner: <owner> }                  # required: Airframe copies it into every record as scmOwner; host: optional, default github.com
 clusters:
   - name: hangar-dev                     # the cluster's identity, used everywhere (secrets projects, XRs, Tower)
     zone: lower                          # lower | upper
@@ -40,7 +40,14 @@ clusters:
   is always `lower`.
 - **`roles`**: `control-plane` (the fleet's one CI/CD control plane and Bootstrap-tier Crossplane; exactly one
   cluster), `workloads` (application environments), `platform-services` (Backstage, observability).
-- **`tenantsRepo`**: the cluster's tenants repo, when it is not `gitops-cluster-<name>-tenants`.
+- **`tenantsRepo`**: the cluster's tenants repo (where its tenant-onboarding ApplicationSet reads
+  `tenants/<app>/<env>/identity.yaml`): a repository name under `https://<fleet scm.host>/<fleet scm.owner>/`, or a full `https://`
+  URL. The fleet's `scm.host` is optional (default `github.com`) and is never either cluster's own host, so a bare name means the
+  same repository to the writer and the control plane. `apron fleet add` writes it from the cluster's `cluster.yaml` (the same
+  value its own render uses for `tenantsRepoURL`): the bare name only when the repository is under the fleet's host and owner, the
+  full URL otherwise (another owner, or a cluster whose repos are on another host). Required on every record
+  except the control plane's, and `apron check --fleet` refuses a value of any other shape on every record; see "Glidepath control
+  plane" below.
 - **`aliases`**: other names the cluster answers to. Each gets its own registry ConfigMap (annotated
   `hangar.io/alias-of`).
 - **`serviceAccountIssuer`**: the cluster's public ServiceAccount token issuer, set with `components.clusterIdentity`
@@ -85,6 +92,29 @@ Facts about a service the whole fleet shares go at the top level of the file, ne
 - **`glidepath:`** `relaySecretName`, required on every record except the control plane's own: the Secret holding
   the token that cluster's notifications present to the release relay.
 
+### Glidepath control plane: each cluster's tenants repository
+
+The control plane's `50-glidepath/glidepath-control-plane/values.yaml` carries `policyValidation.clusters.<cluster>.tenantsRepoURL`
+for every record other than its own, rendered from each record's `tenantsRepo`:
+
+```yaml
+policyValidation:
+  clusters: {"hangar-prod": {"tenantsRepoURL": "https://github.com/<owner>/gitops-hangar-prod-tenants.git"}}
+```
+
+The Glidepath broker's `/policy-bundle` (glidepath#321) returns each environment's `identity.yaml` from that repository, so the
+Clearance gate renders the same tree the destination cluster's Argo CD deploys. Glidepath derives no default: without an entry the
+gate for any cluster but the control plane's fails closed. So a non-control-plane record with no `tenantsRepo` (or one that is
+neither a repository name nor an https URL) fails `apron render` of the control plane, naming the record, and `apron check --fleet`
+refuses it too. The control plane's own tenants repository is the top-level `tenantsRepoUrl` there, as before. Only `clusters` is
+set: the chart's `repoURL` (`gitops-{cluster}`), `path` (`30-policy`), `revision` and `tenantsRevision` (both `main`) still apply.
+With no `clusters.yaml` beside `cluster.yaml` (a cluster before `apron fleet add`) the block is left out.
+
+The broker reads each repository with an installation token of the GitHub App in `platform-system/github-app-creds`, narrowed to
+that one repository and `contents: read`. The App needs no new permission (it already reads each cluster's GitOps repository the
+same way), but it must be installed on every tenants repository named here: automatic when its installation covers all of the
+owner's repositories, otherwise add each tenants repository to the installation.
+
 - **`clearance:`** read by the cluster that runs the Clearance core (AW-7). A record with `gate: true` runs the Argo CD gate, so the
   core trusts that cluster's service-account tokens: Apron renders one `foreignClusters` entry (the core's
   `CLEARANCE_FOREIGN_CLUSTERS`, Clearance 0.58.0+) with the record's `serviceAccountIssuer`, its key set (the one JWKS helper: an EKS
@@ -103,8 +133,12 @@ Facts about a service the whole fleet shares go at the top level of the file, ne
 
 ## Adding a cluster
 
-`apron fleet add --from <cluster repo> --fleet <hub repo>/clusters.yaml` writes or updates the record. Commit it in a PR, then
-sync the hub's `cluster-registry` Application (manual by design) and let the control plane sync.
+1. `apron fleet add --from <cluster repo> --fleet <hub repo>/clusters.yaml` writes or updates the record.
+2. `apron render --out <hub repo>`: the control plane's `50-glidepath/glidepath-control-plane/values.yaml` gains the record's
+   `policyValidation.clusters` entry only through this render (`apron fleet add` prints this step when the fleet file sits beside
+   the hub's `cluster.yaml`). Without it the new cluster's Clearance gate fails closed.
+3. Commit `clusters.yaml` and the rendered files together in one PR, then sync the hub's `cluster-registry` Application (manual
+   by design) and let the control plane sync.
 
 A cluster that composes SecretStores (any cluster with Crossplane and the catalog) also needs its own
 `00-bootstrap/cluster-registry` Application reading the hub's `clusters.yaml` (Apron renders it on every cluster with the service catalog): Crossplane
