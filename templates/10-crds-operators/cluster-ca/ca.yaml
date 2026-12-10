@@ -60,6 +60,11 @@ spec:
     - secret:
         name: hangar-cluster-ca
         key: ca.crt
+#@if clusterCA.trustedCAs
+    # clusterCA.trustedCAs (SEC-7): other clusters' CA certificates (public), published beside this cluster's own, so a caller
+    # here that reaches another cluster's Gateway over https trusts it through the ConfigMap it already mounts.
+@@CLUSTER_CA_TRUSTED_SOURCES@@
+#@end
   target:
     configMap:
       key: ca.crt
