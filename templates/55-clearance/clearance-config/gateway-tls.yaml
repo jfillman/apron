@@ -1,0 +1,21 @@
+# The Gateway's certificate for the core's and the API's hosts (clearance.tls.gatewayHTTPS, SEC-7). The https listeners
+# clearance-https and clearance-api-https (10-crds-operators/traefik/gateway.yaml) end TLS with it, and the BackendTLSPolicies
+# (backend-tls.yaml) re-encrypt to the core's and the API's 8443, so a caller on another cluster (the gate's wait Jobs and agent)
+# never speaks plain http across the Gateway. It is signed by the cluster CA's ClusterIssuer (components.clusterCA), 90 days,
+# renewed 30 days early; the callers trust that CA through their Bundle (clusterCA.trustedCAs on their cluster). The Secret is
+# in the Gateway's namespace, where Traefik reads it.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: clearance-gateway-tls
+  namespace: @@GATEWAY_NAMESPACE@@
+  labels: {hangar.io/component: clearance}
+spec:
+  secretName: clearance-gateway-tls
+  duration: 2160h
+  renewBefore: 720h
+  privateKey: {algorithm: ECDSA, size: 256, rotationPolicy: Always}
+  dnsNames:
+    - clearance.@@CLUSTER_DOMAIN@@
+    - clearance-api.@@CLUSTER_DOMAIN@@
+  issuerRef: {name: hangar-cluster-ca, kind: ClusterIssuer, group: cert-manager.io}

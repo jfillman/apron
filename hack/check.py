@@ -14,7 +14,7 @@ from urllib.parse import urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from apronlib import (CLIENT_CM_KEYS, CLIENT_URL_KEYS, client_setting_problem, RUNTIME_OWNED_KEYS, EKS_ISSUER, LAB_ONLY_KEYS, ApronError, product_domain_problems, clearance_slack_problems, clearance_vanta_mock_problems, endpoint_problems, gate_migration_window, gate_rule, gate_rule_problems, get, tenants_repo_problem, fleet_scm_host_problem, HOSTNAME,  # noqa: E402
-                      jwks_url, lab_networking, load_yaml, parse_vkey, resolve, tenant_sync_paused)
+                      jwks_url, lab_networking, load_yaml, parse_vkey, resolve, tenant_sync_paused, trusted_ca_problems)
 
 DEFAULT_ISSUER = "https://kubernetes.default.svc.cluster.local"
 DNS1123 = re.compile(r"^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$")
@@ -520,6 +520,15 @@ def violations(v, fleet=None):
         if host:
             add(f"{who} ({key}) calls https {host}, whose certificate a private CA signs, and {ca} is not set to trust it: "
                 f"set {ca} (the cluster CA's ConfigMap) or keep its URL on http")
+    # SEC-7: the Gateway's https listener for the core's and the API's hosts, and the other cluster's CA a caller trusts it with.
+    if get(v, "clearance.tls.gatewayHTTPS") is not None and not isinstance(get(v, "clearance.tls.gatewayHTTPS"), bool):
+        add("clearance.tls.gatewayHTTPS is true or false")
+    if on("clearance.tls.gatewayHTTPS") and not on("clearance.tls.gatewayBackendTLS"):
+        add("clearance.tls.gatewayHTTPS needs clearance.tls.gatewayBackendTLS: it ends TLS at the Gateway for the routes that re-encrypt to 8443 "
+            "(and so clearance.tls.enabled, components.clusterCA and components.gatewayRoutes)")
+    out.extend(trusted_ca_problems(get(v, "clusterCA.trustedCAs")))
+    if get(v, "clusterCA.trustedCAs") and not on("components.clusterCA"):
+        add("clusterCA.trustedCAs needs components.clusterCA: it adds sources to the cluster CA's Bundle")
     for k in ("enabled", "plainHttp", "gatewayBackendTLS"):
         if get(v, f"clearance.tls.{k}") is not None and not isinstance(get(v, f"clearance.tls.{k}"), bool):
             add(f"clearance.tls.{k} is true or false")
