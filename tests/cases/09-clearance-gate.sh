@@ -70,6 +70,14 @@ render_ok "${G}/prev" "prod clearance gate enforce + previousURL"
 has "${G}/prev/${GP}" "variables.waitctr.env\[0\].value in \['https://clearance-core.clearance-system.svc:8443', 'http://clearance-core.clearance-system.svc:8080'\] &&" "previousURL: the exemption admits the current and the previous URL"
 has "${G}/enforce/${GP}" "variables.waitctr.env\[0\].value == '" "no previousURL: the single-URL test as before"
 if grep -q 'env\[0\].value in' "${G}/enforce/${GP}" "${G}/warn/${GP}"; then bad "no previousURL: the URL test renders a list"; else ok "no previousURL: no URL list"; fi
+# SEC-8: the one-release window closes. The same cluster with previousURL removed (the next release) renders a policy that
+# admits only the current URL; the previous URL appears nowhere in it, so a wait Job still carrying it is refused.
+mkdir -p "${G}/prev-dropped"
+grep -v 'previousURL' "${G}/prev/cluster.yaml" >"${G}/prev-dropped/cluster.yaml"
+{ echo 'clearance: {gate: {enabled: true, enforce: true, url: "https://clearance-core.clearance-system.svc:8443"}}'; } >>"${G}/prev-dropped/cluster.yaml"
+render_ok "${G}/prev-dropped" "prod clearance gate enforce, previousURL dropped"
+has "${G}/prev-dropped/${GP}" "variables.waitctr.env\[0\].value == 'https://clearance-core.clearance-system.svc:8443' &&" "previousURL dropped: the exemption admits the current URL only"
+if grep -q 'clearance-core.clearance-system.svc:8080' "${G}/prev-dropped/${GP}"; then bad "previousURL dropped: the previous URL is still in the policy"; else ok "previousURL dropped: the previous URL is gone from the policy"; fi
 { cat "${LAB}/prod/cluster.yaml"; echo 'clearance: {gate: {enabled: true, url: "http://clearance.hangar-dev.local", previousURL: "http://clearance.hangar-dev.local"}}'; echo "${WIMG}"; } >"${G}/prev-same/cluster.yaml"
 out="$(python3 hack/render.py --cluster "${G}/prev-same/cluster.yaml" 2>&1)" && bad "previousURL equal to gate.url rendered" \
   || { grep -q 'previousURL equals' <<<"${out}" && ok "previousURL equal to gate.url is refused" || bad "previousURL equal: ${out}"; }
