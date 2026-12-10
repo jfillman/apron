@@ -52,7 +52,9 @@ permissions:
   contents: read
 concurrency:
   group: fresh-cluster-${{ github.ref }}
-  cancel-in-progress: true
+  # Only a newer push to the same pull request cancels a run. A push to main must not cancel the nightly run or another
+  # dispatch (every nightly since 12-07 was cancelled that way), so those queue behind the one in progress instead.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   fresh-cluster:
     name: ${{ matrix.name }}
@@ -107,6 +109,19 @@ jobs:
           df -h /
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
           df -h /
+      - name: host ports 80 and 443 are free (kind publishes them)
+        if: steps.need.outputs.run == 'true'
+        run: |
+          set -uo pipefail
+          sudo ss -ltnp 'sport = :80 or sport = :443' || true
+          for svc in apache2 nginx haproxy; do
+            if systemctl is-active --quiet "${svc}" 2>/dev/null; then echo "stopping the runner's ${svc}"; sudo systemctl stop "${svc}"; fi
+          done
+          if [ -n "$(sudo ss -ltnH 'sport = :80 or sport = :443')" ]; then
+            echo "::error::something other than a known runner service (apache2, nginx, haproxy) listens on port 80 or 443; kind cannot publish them:"
+            sudo ss -ltnp 'sport = :80 or sport = :443'
+            exit 1
+          fi
       - name: kind, argocd (pinned, checksummed)
         if: steps.need.outputs.run == 'true'
         run: |

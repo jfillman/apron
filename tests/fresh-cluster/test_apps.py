@@ -121,6 +121,27 @@ class Judge(unittest.TestCase):
         self.assertEqual(failures, [("tenant-shop-dev", "sync=OutOfSync health=Healthy",
                                      "ComparisonError: repo unreachable")])
 
+    def test_secret_store_dependent_app_is_excused_for_health_only(self):
+        items = [i for i in self.healthy()["items"] if i["metadata"]["name"] != "glidepath-control-plane"]
+        items.append(live("glidepath-control-plane", health="Degraded"))
+        down = {"items": items}
+        failures, _ = apps.judge(self.decl, down)  # store Ready (or unknown): nothing excused
+        self.assertEqual([f[0] for f in failures], ["glidepath-control-plane"])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            failures, _ = apps.judge(self.decl, down, secret_store_down=True)
+        self.assertEqual(failures, [])
+        self.assertIn("excused glidepath-control-plane", out.getvalue())
+        # a failed sync (the negative's fulcio-system) is never excused, nor is an app that is not Synced or not created
+        items[-1] = live("glidepath-control-plane", sync="OutOfSync", health="Missing", op="Failed", message="namespace fulcio-system not found")
+        failures, _ = apps.judge(self.decl, {"items": items}, secret_store_down=True)
+        self.assertEqual([f[0] for f in failures], ["glidepath-control-plane"])
+        failures, _ = apps.judge(self.decl, {"items": items[:-1]}, secret_store_down=True)
+        self.assertEqual([f[1] for f in failures], ["not created"])
+
+    def test_the_two_required_objects_are_never_excused(self):
+        self.assertFalse({"glidepath-catalog", "cdevents-broker-auth"} & set(apps.SECRET_STORE_DEPENDENT))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)
