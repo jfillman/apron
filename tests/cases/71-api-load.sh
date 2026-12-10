@@ -91,3 +91,5 @@ al_refused "a text operation-processors count" "argocd.operationProcessors is 'm
 al_refused "a scan interval in days" "kyverno.backgroundScanInterval is '1d'" --set kyverno.backgroundScanInterval=1d
 al_refused "a text resync period" "kyverno.reportsResyncPeriod is 'soon'" --set kyverno.reportsResyncPeriod=soon
 al_refused "admissionReports as text" "kyverno.admissionReports is 'no'" --set kyverno.admissionReports=no
+al_refused "admissionReports as 0" "kyverno.admissionReports is 0" --set kyverno.admissionReports=0
+al_refused "backgroundScanSkipResourceFilters as 1" "kyverno.backgroundScanSkipResourceFilters is 1" --set kyverno.backgroundScanSkipResourceFilters=1

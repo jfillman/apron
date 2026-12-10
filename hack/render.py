@@ -1362,7 +1362,7 @@ def api_load_tokens(g):
         v = g(key, None)
         return "" if v in (None, "") else check(v, key, **kw)
     for key in ("kyverno.admissionReports", "kyverno.backgroundScanSkipResourceFilters"):
-        if g(key, None) not in (None, True, False):
+        if g(key, None) is not None and not isinstance(g(key, None), bool):
             raise ApronError(f"{key} is {g(key, None)!r}: true or false, or unset for the chart's default (true)")
     return {
         "ARGOCD_RECONCILIATION_TIMEOUT": opt("argocd.reconciliationTimeout", go_duration),
