@@ -36,6 +36,31 @@ spec:
         features:
           ttlController:
             reconciliationInterval: @@KYVERNO_TTL_INTERVAL@@
+#@if kyverno.admissionReports == false
+          # kyverno.admissionReports: false (docs/control-plane-tuning.md, "Argo CD and Kyverno API load"): no per-admission
+          # EphemeralReport, so no list/aggregate churn from them; reports then come from the background scan alone.
+          admissionReports:
+            enabled: false
+#@end
+#@if kyverno.backgroundScanInterval or kyverno.backgroundScanSkipResourceFilters == false
+          # kyverno.backgroundScanInterval: how often the reports controller re-evaluates every resource (chart 1h); each pass
+          # rewrites the PolicyReports. Reports of changed resources still come from admission.
+          # kyverno.backgroundScanSkipResourceFilters: false makes the scan honour the resourceFilters (ReplicaSet, Node, ... are
+          # not scanned); the chart's true scans them too.
+          backgroundScan:
+#@end
+#@if kyverno.backgroundScanInterval
+            backgroundScanInterval: @@KYVERNO_BACKGROUND_SCAN_INTERVAL@@
+#@end
+#@if kyverno.backgroundScanSkipResourceFilters == false
+            skipResourceFilters: false
+#@end
+#@if kyverno.reportsResyncPeriod and isControlPlane
+        # kyverno.reportsResyncPeriod: the reports controller's informer resync (chart 15m): every period it re-reconciles every
+        # report it watches (a GET and often a PUT each). Where the controller is off (not isControlPlane) there is nothing to set.
+        reportsController:
+          resyncPeriod: @@KYVERNO_REPORTS_RESYNC_PERIOD@@
+#@end
 #@if not isControlPlane
         backgroundController:
           enabled: false

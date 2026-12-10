@@ -118,3 +118,36 @@ hangar-dev fell over under load that came in waves on :00/:30. What changed, by 
 - **Argo CD refreshes.** Clearance's k8s observer stamps an annotation on `clearance-observe-heartbeat` (ConfigMap) and
   `clearance-observe-canary` (Secret) every 30 s: 360 refreshes of `clearance-observe-k8s` in 90 minutes. Argo CD's
   `resource.customizations.ignoreResourceUpdates` (platform instance) ignores that one annotation. `/status` of every kind was already ignored.
+
+## Argo CD and Kyverno API load (2026-12-10)
+
+On a one-node lab cluster the API server was starved at about 24 requests/s: Argo CD's application controller made ~118k
+Application PATCHes in two days (about 1.2 cores of its own), and Kyverno's reports controller ~212k PolicyReport PUTs and ~218k GETs
+and ~218k EphemeralReport LISTs. Sampled read-only: the Applications' `status.reconciledAt` was 90-400 s old (median ~180 s, the
+stock re-check interval), and what changed between two samples was `status.reconciledAt` and `status.health`, so each re-check is one
+PATCH. The PolicyReports that changed were Deployments' and each rewrite changed only a result timestamp (`result: skip`, a policy
+that did not apply), not a finding; 294 of 723 reports were for ReplicaSets, which the webhook filters skip but the background scan
+(`skipResourceFilters: true`, the chart's default) still scans. Status-only churn of the *watched* resources is already ignored: both
+instances carry `resource.customizations.ignoreResourceUpdates.all` with `/status` (the platform instance in `install.yaml`, the second
+from the chart's defaults), plus the per-kind lists above, so no further kind was added.
+
+Every key is optional; unset renders exactly what it did before. To go back, remove the key.
+
+| `cluster.yaml` key | Sets | Default (unset) | Upstream |
+|---|---|---|---|
+| `argocd.reconciliationTimeout` | both instances' `argocd-cm` `timeout.reconciliation` | `argocd.light`'s `600s`, else Argo CD's own (120s) | [Reconcile optimisation](https://argo-cd.readthedocs.io/en/stable/operator-manual/high_availability/) and the [argocd-cm reference](https://argo-cd.readthedocs.io/en/stable/operator-manual/argocd-cm-yaml/) |
+| `argocd.reconciliationJitter` | `timeout.reconciliation.jitter` | `argocd.light`'s `120s`, else Argo CD's own (60s) | same |
+| `argocd.statusProcessors` | `argocd-cmd-params-cm` `controller.status.processors` | `argocd.light`'s 10, else 20 | [High availability](https://argo-cd.readthedocs.io/en/stable/operator-manual/high_availability/#argocd-application-controller) |
+| `argocd.operationProcessors` | `controller.operation.processors` | `argocd.light`'s 5, else 10 | same |
+| `kyverno.backgroundScanInterval` | `features.backgroundScan.backgroundScanInterval` | the chart's `1h` | [Kyverno container flags](https://kyverno.io/docs/installation/customization/#container-flags) |
+| `kyverno.backgroundScanSkipResourceFilters` | `features.backgroundScan.skipResourceFilters` | the chart's `true` (`false` stops scanning the filtered kinds, such as ReplicaSets) | same |
+| `kyverno.reportsResyncPeriod` | `reportsController.resyncPeriod` (only where the reports controller runs) | the chart's `15m` | same |
+| `kyverno.admissionReports` | `features.admissionReports.enabled` | the chart's `true` (`false`: no EphemeralReports; reports then come from the scan alone) | same, and the [policy reports guide](https://kyverno.io/docs/policy-reports/) |
+
+The trade-offs: a longer `reconciliationTimeout` delays the detection of drift and of a new commit the webhook did not refresh (a
+Refresh in the UI, `argocd app get --refresh` or a webhook starts a check at once); with `600s` and `120s` jitter a check comes every
+10-12 minutes, about a fifth of the stock rate. Fewer `statusProcessors` slow a burst of changes, not the steady state. A longer
+`backgroundScanInterval` delays the report of a resource that was already admitted and then went out of policy (admission still
+evaluates every create and update, and `Enforce` policies are not touched by any of these keys). `backgroundScanSkipResourceFilters:
+false` stops reporting on the kinds Kyverno's `resourceFilters` list (ReplicaSet, Node, Event, ...). `admissionReports: false` removes
+the report a resource gets the moment it is admitted until the next scan.
