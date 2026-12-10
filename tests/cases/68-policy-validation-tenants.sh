@@ -143,3 +143,39 @@ python3 hack/apron_fleet.py add --fleet "${PV}/dev/clusters.yaml" \
   --values-json "$(python3 hack/render.py --cluster "${PV}/xo/cluster.yaml" --print-values)" >/dev/null 2>&1 || bad "fleet add for a same-owner URL failed"
 grep -q 'tenantsRepo: own-tenants$' "${PV}/dev/clusters.yaml" && ok "fleet add writes a same-owner URL as its bare name" \
   || bad "same-owner record: $(grep tenantsRepo "${PV}/dev/clusters.yaml")"
+
+# 10. a cluster whose repos are on another SCM host than the fleet's: fleet add keeps the full URL (a bare name would be rebuilt
+# under the fleet's host, another repository), so the control plane renders exactly the repository the cluster uses
+fleet "${PV}/dev/clusters.yaml"
+python3 hack/render.py --cluster "${PV}/prod/cluster.yaml" --print-values \
+  | python3 -c 'import json,sys; v=json.load(sys.stdin); v["scm"]["host"]="git.example.com"; v["tenantsRepo"]="prod-tenants"; print(json.dumps(v))' >"${PV}/otherhost.json"
+python3 hack/apron_fleet.py add --fleet "${PV}/dev/clusters.yaml" --values-json "$(cat "${PV}/otherhost.json")" >/dev/null 2>&1 || bad "fleet add for a cluster on another host failed"
+grep -q 'tenantsRepo: https://git.example.com/acme/prod-tenants$' "${PV}/dev/clusters.yaml" \
+  && ok "fleet add keeps the full URL for a cluster whose repos are on another host than the fleet's" || bad "other-host record: $(grep tenantsRepo "${PV}/dev/clusters.yaml")"
+rend >"${PV}/out" || bad "render with an other-host record failed: $(head -3 "${PV}/out")"
+[ "$(pv "${VALS}")" = "hangar-prod https://git.example.com/acme/prod-tenants.git" ] \
+  && ok "the control plane renders the other host's repository, not one under its own host" || bad "other-host render: $(pv "${VALS}")"
+
+# 11. a bare name resolves under the fleet's scm.host (default github.com), never the control plane's own host
+fleet "${PV}/dev/clusters.yaml"
+sed -i.bak 's#^scm: {owner: acme}$#scm: {owner: acme, host: git.example.com}#' "${PV}/dev/clusters.yaml"; rm -f "${PV}/dev/clusters.yaml.bak"
+rend >"${PV}/out" || bad "render with a fleet scm.host failed: $(head -3 "${PV}/out")"
+[ "$(pv "${VALS}")" = "hangar-prod https://git.example.com/acme/gitops-cluster-hangar-prod-tenants.git" ] \
+  && ok "a bare tenantsRepo resolves under the fleet's scm.host" || bad "fleet host render: $(pv "${VALS}")"
+python3 hack/apron_fleet.py add --fleet "${PV}/dev/clusters.yaml" \
+  --values-json "$(python3 hack/render.py --cluster "${PV}/prod/cluster.yaml" --print-values)" >/dev/null 2>&1 || bad "fleet add into a git.example.com fleet failed"
+grep -q 'tenantsRepo: https://github.com/acme/gitops-cluster-hangar-prod-tenants$' "${PV}/dev/clusters.yaml" \
+  && ok "fleet add into a fleet on another host writes a github.com cluster's full URL" || bad "fleet-host record: $(grep tenantsRepo "${PV}/dev/clusters.yaml")"
+fleet "${PV}/fleet-host.yaml"
+sed -i.bak 's#^scm: {owner: acme}$#scm: {owner: acme, host: "not a host"}#' "${PV}/fleet-host.yaml"; rm -f "${PV}/fleet-host.yaml.bak"
+fleet "${PV}/dev/clusters.yaml"
+errs="$(python3 hack/check.py --cluster "${PV}/dev/cluster.yaml" --fleet "${PV}/fleet-host.yaml" 2>&1)"
+grep -q "fleet file: scm.host 'not a host' must be a host name" <<<"${errs}" && ok "apron check --fleet refuses a malformed fleet scm.host" || bad "fleet host check: ${errs}"
+
+# 12. apron fleet add into the hub's own clusters.yaml names the render that carries the record into policyValidation.clusters
+fleet "${PV}/dev/clusters.yaml"
+out="$(./apron fleet add --from "${PV}/prod" --fleet "${PV}/dev/clusters.yaml" 2>&1)" || bad "apron fleet add failed: ${out}"
+grep -q "next: apron render --out .*policy-validation-tenants/dev, then commit clusters.yaml and the rendered files in one PR" <<<"${out}" \
+  && ok "apron fleet add prints the hub render step" || bad "no render step: ${out}"
+out="$(./apron fleet add --from "${PV}/prod" --fleet "${PV}/elsewhere.yaml" 2>&1)" || bad "apron fleet add (no hub beside) failed: ${out}"
+grep -q "next: apron render" <<<"${out}" && bad "render step printed for a fleet file with no cluster.yaml beside it" || ok "no render step for a fleet file outside a cluster repo"

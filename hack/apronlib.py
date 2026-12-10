@@ -552,16 +552,23 @@ def tenants_repo_problem(raw, name):
     return f"tenantsRepo {raw!r} must be a repository name (e.g. gitops-{name}-tenants) or https://<host>/<owner>/<repo>"
 
 
-def fleet_tenants_repo(v):
+def fleet_scm_host(fleet):
+    """The host a bare `tenantsRepo` in the fleet's clusters.yaml lives on: the file's own `scm.host`, default github.com. Both
+    the writer (`apron fleet add`) and the reader (the control plane's render) use this one value, never either cluster's own
+    scm.host, so a record means the same repository to both whatever host each cluster's repos are on."""
+    return str(get(fleet or {}, "scm.host") or "github.com")
+
+
+def fleet_tenants_repo(v, fleet_host="github.com"):
     """The `tenantsRepo` `apron fleet add` writes on a cluster's record, from its resolved values: the bare repository name
-    when the tenants repository is under the cluster's own <scm.host>/<scm.owner> (what fleet_tenants_repos resolves under
-    the fleet's owner), else the full https URL, so a repository under another owner or host keeps that owner through
-    tenants_repo_url. "" when unset."""
+    only when the tenants repository is under <fleet_host>/<scm.owner> (fleet_scm_host; the owner is the fleet's, which fleet
+    add enforces), exactly what fleet_tenants_repos resolves a bare name to; else the full https URL, so a repository under
+    another owner or another host is rebuilt exactly by tenants_repo_url. "" when unset."""
     url = tenants_repo_url(v.get("tenantsRepo"), get(v, "scm.host"), get(v, "scm.owner")).rstrip("/")
     if not url:
         return ""
     base = url[:-4] if url.endswith(".git") else url
-    prefix = f"https://{get(v, 'scm.host')}/{get(v, 'scm.owner')}/"
+    prefix = f"https://{fleet_host}/{get(v, 'scm.owner')}/"
     rest = base[len(prefix):] if base.lower().startswith(prefix.lower()) else ""
     return rest if rest and "/" not in rest else base
 
@@ -728,7 +735,7 @@ def fleet_tenants_repos(v, fleet_path):
         problem = tenants_repo_problem(raw, name)
         if problem:
             raise ApronError(f"{what}: {problem}")
-        out[name] = {"tenantsRepoURL": tenants_repo_url(raw, get(v, "scm.host"), owner)}
+        out[name] = {"tenantsRepoURL": tenants_repo_url(raw, fleet_scm_host(fleet), owner)}
     return out
 
 

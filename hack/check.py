@@ -766,6 +766,9 @@ def fleet_violations(fleet, v=None):
     if not get(fleet, "scm.owner"):
         add("fleet file: a top-level scm: {owner: <owner>} block is required (Airframe's cluster-registry chart "
             "copies it into every record)")
+    host = get(fleet, "scm.host")
+    if host is not None and not re.fullmatch(r"[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?", str(host)):
+        add(f"fleet file: scm.host {host!r} must be a host name (the host a bare tenantsRepo is under; default github.com)")
     recs = fleet.get("clusters") or []
     names = [r.get("name") for r in recs if isinstance(r, dict)]
     for n in sorted({n for n in names if names.count(n) > 1}):

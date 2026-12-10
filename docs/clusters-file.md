@@ -13,7 +13,7 @@ Each reader ignores keys it does not know, so a fleet running only Glidepath, or
 shared fields and its product's section. Neither product reads the other's objects.
 
 ```yaml
-scm: { owner: <owner> }                  # required: Airframe copies it into every record as scmOwner
+scm: { owner: <owner> }                  # required: Airframe copies it into every record as scmOwner; host: optional, default github.com
 clusters:
   - name: hangar-dev                     # the cluster's identity, used everywhere (secrets projects, XRs, Tower)
     zone: lower                          # lower | upper
@@ -41,9 +41,11 @@ clusters:
 - **`roles`**: `control-plane` (the fleet's one CI/CD control plane and Bootstrap-tier Crossplane; exactly one
   cluster), `workloads` (application environments), `platform-services` (Backstage, observability).
 - **`tenantsRepo`**: the cluster's tenants repo (where its tenant-onboarding ApplicationSet reads
-  `tenants/<app>/<env>/identity.yaml`): a repository name under the fleet's `scm.owner`, or a full `https://` URL. `apron fleet add`
-  writes it from the cluster's `cluster.yaml` (the same value its own render uses for `tenantsRepoURL`): the bare name when the
-  repository is under the cluster's own `scm.owner`, the full URL when it is under another owner or host. Required on every record
+  `tenants/<app>/<env>/identity.yaml`): a repository name under `https://<fleet scm.host>/<fleet scm.owner>/`, or a full `https://`
+  URL. The fleet's `scm.host` is optional (default `github.com`) and is never either cluster's own host, so a bare name means the
+  same repository to the writer and the control plane. `apron fleet add` writes it from the cluster's `cluster.yaml` (the same
+  value its own render uses for `tenantsRepoURL`): the bare name only when the repository is under the fleet's host and owner, the
+  full URL otherwise (another owner, or a cluster whose repos are on another host). Required on every record
   except the control plane's, and `apron check --fleet` refuses a value of any other shape on every record; see "Glidepath control
   plane" below.
 - **`aliases`**: other names the cluster answers to. Each gets its own registry ConfigMap (annotated
@@ -131,8 +133,12 @@ owner's repositories, otherwise add each tenants repository to the installation.
 
 ## Adding a cluster
 
-`apron fleet add --from <cluster repo> --fleet <hub repo>/clusters.yaml` writes or updates the record. Commit it in a PR, then
-sync the hub's `cluster-registry` Application (manual by design) and let the control plane sync.
+1. `apron fleet add --from <cluster repo> --fleet <hub repo>/clusters.yaml` writes or updates the record.
+2. `apron render --out <hub repo>`: the control plane's `50-glidepath/glidepath-control-plane/values.yaml` gains the record's
+   `policyValidation.clusters` entry only through this render (`apron fleet add` prints this step when the fleet file sits beside
+   the hub's `cluster.yaml`). Without it the new cluster's Clearance gate fails closed.
+3. Commit `clusters.yaml` and the rendered files together in one PR, then sync the hub's `cluster-registry` Application (manual
+   by design) and let the control plane sync.
 
 A cluster that composes SecretStores (any cluster with Crossplane and the catalog) also needs its own
 `00-bootstrap/cluster-registry` Application reading the hub's `clusters.yaml` (Apron renders it on every cluster with the service catalog): Crossplane

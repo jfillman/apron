@@ -652,7 +652,13 @@ cmd_fleet() {
     add) need_cluster_dir "${from}"; load_values "${from}"
          fleet_endpoint "${api}" "${ca}"
          "${PYTHON}" "${APRON_ROOT}/hack/apron_fleet.py" add --fleet "${fleet}" --values-json "${VALUES}" \
-           ${FLEET_API:+--api-server "${FLEET_API}"} ${FLEET_CA:+--ca-data "${FLEET_CA}"} ;;
+           ${FLEET_API:+--api-server "${FLEET_API}"} ${FLEET_CA:+--ca-data "${FLEET_CA}"} || exit 1
+         # The control plane's values carry every other record's tenants repository (policyValidation.clusters): a record
+         # reaches them only through a render of the hub, committed in the same PR as clusters.yaml (docs/clusters-file.md).
+         local hub; hub="$(cd "$(dirname "${fleet}")" && pwd)"
+         if [ -f "${hub}/cluster.yaml" ]; then
+           step "next: apron render --out ${hub}, then commit clusters.yaml and the rendered files in one PR (the control plane's policyValidation.clusters)"
+         fi ;;
     set-infisical) [ -n "${org}" ] && [ -n "${url}" ] || die "fleet set-infisical: --org-id and --url are required"
          "${PYTHON}" "${APRON_ROOT}/hack/apron_fleet.py" set-infisical --fleet "${fleet}" --org-id "${org}" --url "${url}" \
            ${incl:+--in-cluster-url "${incl}"} ;;
