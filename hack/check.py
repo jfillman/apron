@@ -13,7 +13,7 @@ import sys
 from urllib.parse import urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from apronlib import (RUNTIME_OWNED_KEYS, EKS_ISSUER, LAB_ONLY_KEYS, ApronError, product_domain_problems, clearance_slack_problems, clearance_vanta_mock_problems, endpoint_problems, gate_migration_window, gate_rule, gate_rule_problems, get, tenants_repo_problem, fleet_scm_host_problem, HOSTNAME,  # noqa: E402
+from apronlib import (CLIENT_CM_KEYS, CLIENT_URL_KEYS, client_setting_problem, RUNTIME_OWNED_KEYS, EKS_ISSUER, LAB_ONLY_KEYS, ApronError, product_domain_problems, clearance_slack_problems, clearance_vanta_mock_problems, endpoint_problems, gate_migration_window, gate_rule, gate_rule_problems, get, tenants_repo_problem, fleet_scm_host_problem, HOSTNAME,  # noqa: E402
                       jwks_url, lab_networking, load_yaml, parse_vkey, resolve, tenant_sync_paused)
 
 DEFAULT_ISSUER = "https://kubernetes.default.svc.cluster.local"
@@ -490,6 +490,18 @@ def violations(v, fleet=None):
     # the in-cluster core is signed by a private CA it cannot trust (CodeRabbit on #270). The audit collector and the AWS collector
     # have one (clearance.observe.caConfigMap, clearance.observeAWS.caConfigMap) and their own core URL (clearance.observe.coreURL,
     # clearance.observeAWS.coreURL, else clearance.gate.url); the AWS collector's clearance-api URL too (clearance.observeAWS.apiURL).
+    # The new client settings are checked here first, so the classification below parses only a value render accepts.
+    client_bad = False
+    for key in CLIENT_URL_KEYS + CLIENT_CM_KEYS:
+        # Only where the client is rendered (the agent: the gate with its agent), as render.py does.
+        if key.startswith("clearance.gate.agent."):
+            client_on = on("clearance.gate.enabled") and bool(get(v, "clearance.gate.agent"))
+        else:
+            client_on = on(key.rsplit(".", 1)[0] + ".enabled")
+        problem = client_setting_problem(key, get(v, key)) if client_on else ""
+        if problem:
+            add(problem)
+            client_bad = True
     def _in_cluster_https(url):
         url = str(url or "")
         host = (urlparse(url).hostname or "") if url.startswith("https://") else ""
@@ -502,7 +514,7 @@ def violations(v, fleet=None):
             ("clearance.observe.enabled", "the audit collector", ("clearance.observe.coreURL", "clearance.gate.url"), "clearance.observe.caConfigMap"),
             ("clearance.observeAWS.enabled", "the AWS collector", ("clearance.observeAWS.coreURL", "clearance.gate.url"), "clearance.observeAWS.caConfigMap"),
             ("clearance.observeAWS.enabled", "the AWS collector", ("clearance.observeAWS.apiURL",), "clearance.observeAWS.caConfigMap")):
-        if not on(key) or get(v, ca):
+        if not on(key) or get(v, ca) or client_bad:
             continue
         host = _in_cluster_https(next((get(v, u) for u in urls if get(v, u)), ""))
         if host:

@@ -79,3 +79,15 @@ has "${AGI}" '^        coreURL: "https://clearance-core[.]hangar-dev[.]local:844
 has "${AGI}" '^          url: "http://clearance.hangar-dev.local"$' "agent on: the wait Job's url stays clearance.gate.url"
 has "${AGI}" '^          caConfigMap: "hangar-cluster-ca"$' "agent on: tls.caConfigMap (clearance.gate.caConfigMap)"
 if grep -q 'clearance-core.hangar-dev.local:8443' "${TMP}/ct-ag-on/56-clearance-gate/admission.yaml"; then bad "agent on: the admission policy's pinned URL moved"; else ok "agent on: the admission policy's pinned URL did not move"; fi
+# A malformed value is named by check (not a traceback) where the client is on; where it is off, the render does not look at it (CodeRabbit on #357).
+new "${TMP}/ct-bad-url" prod hangar-prod kind --repo-url https://github.com/acme/gitops-cluster-hangar-prod --scm-owner acme --fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev "${OBS_SET[@]}" \
+  --set 'clearance.observe.coreURL=https://[' --set clearance.observe.caConfigMap=hangar-cluster-ca
+out="$(python3 hack/check.py --cluster "${TMP}/ct-bad-url/cluster.yaml" 2>&1)" && bad "collector with a malformed coreURL passed check" \
+  || { grep -qF "clearance.observe.coreURL is 'https://['" <<<"${out}" && ! grep -q Traceback <<<"${out}" && ok "collector: a malformed coreURL is named by check, no traceback" || bad "collector, malformed URL: ${out}"; }
+new "${TMP}/ct-bad-cm" prod hangar-prod kind --repo-url https://github.com/acme/gitops-cluster-hangar-prod --scm-owner acme --fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev "${OBS_SET[@]}" \
+  --set "clearance.observe.caConfigMap=Bad Name"
+out="$(python3 hack/check.py --cluster "${TMP}/ct-bad-cm/cluster.yaml" 2>&1)" && bad "collector with a bad ConfigMap name passed check" \
+  || { grep -qF "clearance.observe.caConfigMap is" <<<"${out}" && ok "collector: a bad ConfigMap name is named by check" || bad "collector, bad ConfigMap name: ${out}"; }
+new "${TMP}/ct-off-bad" prod hangar-prod kind --repo-url https://github.com/acme/gitops-cluster-hangar-prod --scm-owner acme --fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev --set 'clearance.observe.coreURL=pending' \
+  --set 'clearance.observeAWS.apiURL=pending' --set 'clearance.gate.agent.coreURL=pending' --set 'clearance.observeAWS.caConfigMap=Bad Name'
+render_ok "${TMP}/ct-off-bad" "clients off with unset-looking settings: render ignores them"
