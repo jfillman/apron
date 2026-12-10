@@ -27,8 +27,8 @@ ON=(--set argocd.reconciliationTimeout=15m --set argocd.reconciliationJitter=3m 
     --set kyverno.admissionReports=false)
 new "${AL}/on" dev hangar-dev kiac --repo-url https://github.com/acme/gitops-cluster-hangar-dev --scm-owner acme --tower-cluster hangar-prod "${ON[@]}"
 render_ok "${AL}/on" "dev api-load knobs on"
-has "${AL}/on/${AI}" '^  timeout\.reconciliation: 15m$' "api-load: platform argocd-cm timeout.reconciliation"
-has "${AL}/on/${AI}" '^  timeout\.reconciliation\.jitter: 3m$' "api-load: platform argocd-cm jitter"
+has "${AL}/on/${AI}" '^  timeout\.reconciliation: "15m"$' "api-load: platform argocd-cm timeout.reconciliation"
+has "${AL}/on/${AI}" '^  timeout\.reconciliation\.jitter: "3m"$' "api-load: platform argocd-cm jitter"
 has "${AL}/on/${AI}" '^  controller\.status\.processors: "8"$' "api-load: platform status processors"
 has "${AL}/on/${AI}" '^  controller\.operation\.processors: "4"$' "api-load: platform operation processors"
 has "${AL}/on/${AA}" '^            timeout\.reconciliation: 15m$' "api-load: argocd-apps cm timeout.reconciliation"
@@ -63,7 +63,7 @@ new "${AL}/light" prod hangar-prod kind --repo-url https://github.com/acme/gitop
   --set argocd.reconciliationTimeout=30m --set argocd.statusProcessors=5
 render_ok "${AL}/light" "prod argocd.light with an explicit timeout and processors"
 for f in "${AI}" "${AA}"; do
-  has "${AL}/light/${f}" '^ *timeout\.reconciliation: 30m$' "api-load: ${f##*/}: the explicit timeout"
+  has "${AL}/light/${f}" '^ *timeout\.reconciliation: "?30m"?$' "api-load: ${f##*/}: the explicit timeout"
   [ "$(grep -cE '^ *timeout\.reconciliation: ' "${AL}/light/${f}")" = 1 ] && [ "$(grep -cE '^ *controller\.status\.processors: ' "${AL}/light/${f}")" = 1 ] \
     && ok "api-load: ${f##*/}: one timeout and one status-processors key (no duplicate beside argocd.light's)" || bad "api-load: ${f##*/}: duplicate keys"
   has "${AL}/light/${f}" '^ *timeout\.reconciliation\.jitter: 120s$' "api-load: ${f##*/}: argocd.light's jitter kept"

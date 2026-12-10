@@ -31509,12 +31509,13 @@ data:
 #@end
 #@if argocd.reconciliationTimeout
   # argocd.reconciliationTimeout (docs/control-plane-tuning.md, "Argo CD and Kyverno API load"): each Application's re-check
-  # interval; every re-check rewrites status.reconciledAt, one Application PATCH. Wins over argocd.light's 600s.
-  timeout.reconciliation: @@ARGOCD_RECONCILIATION_TIMEOUT@@
+  # interval; every re-check rewrites status.reconciledAt, one Application PATCH. Wins over argocd.light's 600s. (Quoted: the
+  # gated-set test reads this file unrendered, as YAML.)
+  timeout.reconciliation: "@@ARGOCD_RECONCILIATION_TIMEOUT@@"
 #@end
 #@if argocd.reconciliationJitter
   # argocd.reconciliationJitter: the re-checks are spread over this much more. Wins over argocd.light's 120s.
-  timeout.reconciliation.jitter: @@ARGOCD_RECONCILIATION_JITTER@@
+  timeout.reconciliation.jitter: "@@ARGOCD_RECONCILIATION_JITTER@@"
 #@end
   resource.customizations.ignoreResourceUpdates.ConfigMap: |
     jqPathExpressions:
