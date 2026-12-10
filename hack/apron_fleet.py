@@ -13,7 +13,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from apronlib import ApronError, endpoint_problems, strict_safe_load  # noqa: E402
+from apronlib import ApronError, endpoint_problems, fleet_tenants_repo, strict_safe_load  # noqa: E402
 
 try:
     from ruamel.yaml import YAML
@@ -53,10 +53,8 @@ def read_fleet(path):
 def record_for(v, api_server=None, ca_data=None):
     name = v["name"]
     rec = {"name": name, "zone": v.get("zone"), "roles": list(v.get("roles") or [])}
-    tenants = v.get("tenantsRepo") or ""
-    tenants = tenants.rstrip("/").split("/")[-1]
-    if tenants.endswith(".git"):
-        tenants = tenants[:-4]
+    # A bare name under the cluster's own owner; a repository under another owner or host keeps its full URL (apronlib).
+    tenants = fleet_tenants_repo(v)
     if tenants:
         rec["tenantsRepo"] = tenants
     rt_cfg = v.get("runtime")

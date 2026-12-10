@@ -110,3 +110,36 @@ sed -i.bak '/gitops-cluster-hangar-dev-tenants/d' "${PV}/fleet-check.yaml"; rm -
 errs="$(python3 hack/check.py --cluster "${PV}/dev/cluster.yaml" --fleet "${PV}/fleet-check.yaml" 2>&1)"
 grep -q "fleet file: hangar-stg: tenantsRepo is required" <<<"${errs}" && ok "apron check: refuses a non-control-plane record with no tenantsRepo" || bad "check did not refuse: ${errs}"
 grep -q "fleet file: hangar-dev: tenantsRepo" <<<"${errs}" && bad "apron check: refused the control plane's record without tenantsRepo" || ok "apron check: the control plane's record needs no tenantsRepo"
+
+# 8. apron check --fleet validates every record's tenantsRepo format, also when the cluster checked is a workload cluster (whose
+# render never reads the records) and the fleet is a separate file
+fleet "${PV}/fleet-bad.yaml" "  - name: hangar-stg
+    zone: upper
+    roles: [workloads]
+    tenantsRepo: 'other/stg tenants'
+    glidepath: {relaySecretName: cluster-hangar-stg-relay-token}"
+errs="$(python3 hack/check.py --cluster "${PV}/prod/cluster.yaml" --fleet "${PV}/fleet-bad.yaml" 2>&1)" && bad "check --fleet on a workload cluster: a malformed tenantsRepo passed" \
+  || { grep -q "fleet file: hangar-stg: tenantsRepo 'other/stg tenants' must be a repository name" <<<"${errs}" \
+       && ok "apron check --fleet (workload cluster, separate file): refuses a malformed tenantsRepo" || bad "malformed check: ${errs}"; }
+
+# 9. a tenants repository under another owner keeps that owner: fleet add writes the full URL, and the control plane renders the
+# URL the cluster itself uses; one under the cluster's own owner is still written as a bare name
+rm -f "${PV}/prod/clusters.yaml"
+mkdir -p "${PV}/xo"; cp "${PV}/prod/cluster.yaml" "${PV}/xo/cluster.yaml"
+printf 'tenantsRepo: https://github.com/other-owner/stg-tenants\n' >>"${PV}/xo/cluster.yaml"
+own="$(python3 hack/render.py --cluster "${PV}/xo/cluster.yaml" --print-values | python3 -c 'import json,sys; print(json.load(sys.stdin)["tenantsRepoURL"])')"
+fleet "${PV}/dev/clusters.yaml"
+python3 hack/apron_fleet.py add --fleet "${PV}/dev/clusters.yaml" \
+  --values-json "$(python3 hack/render.py --cluster "${PV}/xo/cluster.yaml" --print-values)" >/dev/null 2>&1 || bad "fleet add for a cross-owner tenants repo failed"
+grep -q 'tenantsRepo: https://github.com/other-owner/stg-tenants$' "${PV}/dev/clusters.yaml" \
+  && ok "fleet add keeps a tenants repo URL under another owner whole" || bad "fleet add record: $(grep tenantsRepo "${PV}/dev/clusters.yaml")"
+rend >"${PV}/out" || bad "render with a cross-owner record failed: $(head -3 "${PV}/out")"
+[ "${own}" = "https://github.com/other-owner/stg-tenants.git" ] && [ "$(pv "${VALS}")" = "hangar-prod ${own}" ] \
+  && ok "the control plane renders the cross-owner URL the cluster itself uses (${own})" || bad "cross-owner render: $(pv "${VALS}") vs ${own}"
+cp "${PV}/prod/cluster.yaml" "${PV}/xo/cluster.yaml"
+printf 'tenantsRepo: https://github.com/acme/own-tenants.git\n' >>"${PV}/xo/cluster.yaml"
+fleet "${PV}/dev/clusters.yaml"
+python3 hack/apron_fleet.py add --fleet "${PV}/dev/clusters.yaml" \
+  --values-json "$(python3 hack/render.py --cluster "${PV}/xo/cluster.yaml" --print-values)" >/dev/null 2>&1 || bad "fleet add for a same-owner URL failed"
+grep -q 'tenantsRepo: own-tenants$' "${PV}/dev/clusters.yaml" && ok "fleet add writes a same-owner URL as its bare name" \
+  || bad "same-owner record: $(grep tenantsRepo "${PV}/dev/clusters.yaml")"

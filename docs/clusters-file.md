@@ -42,8 +42,10 @@ clusters:
   cluster), `workloads` (application environments), `platform-services` (Backstage, observability).
 - **`tenantsRepo`**: the cluster's tenants repo (where its tenant-onboarding ApplicationSet reads
   `tenants/<app>/<env>/identity.yaml`): a repository name under the fleet's `scm.owner`, or a full `https://` URL. `apron fleet add`
-  writes it from the cluster's `cluster.yaml` (the same value its own render uses for `tenantsRepoURL`). Required on every record
-  except the control plane's; see "Glidepath control plane" below.
+  writes it from the cluster's `cluster.yaml` (the same value its own render uses for `tenantsRepoURL`): the bare name when the
+  repository is under the cluster's own `scm.owner`, the full URL when it is under another owner or host. Required on every record
+  except the control plane's, and `apron check --fleet` refuses a value of any other shape on every record; see "Glidepath control
+  plane" below.
 - **`aliases`**: other names the cluster answers to. Each gets its own registry ConfigMap (annotated
   `hangar.io/alias-of`).
 - **`serviceAccountIssuer`**: the cluster's public ServiceAccount token issuer, set with `components.clusterIdentity`

@@ -539,6 +539,33 @@ def tenants_repo_url(tenants, scm_host, owner):
     return tenants
 
 
+_REPO_NAME = re.compile(r"[A-Za-z0-9._-]+")
+_REPO_HTTPS = re.compile(r"https://[A-Za-z0-9.-]+/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+")
+
+
+def tenants_repo_problem(raw, name):
+    """None when a fleet record's tenantsRepo is a repository name or https://<host>/<owner>/<repo>, else what is wrong. Used by
+    the render (fleet_tenants_repos) and by `apron check --fleet`, so both accept the same values."""
+    raw = str(raw).strip()
+    if _REPO_NAME.fullmatch(raw) or _REPO_HTTPS.fullmatch(raw):
+        return None
+    return f"tenantsRepo {raw!r} must be a repository name (e.g. gitops-{name}-tenants) or https://<host>/<owner>/<repo>"
+
+
+def fleet_tenants_repo(v):
+    """The `tenantsRepo` `apron fleet add` writes on a cluster's record, from its resolved values: the bare repository name
+    when the tenants repository is under the cluster's own <scm.host>/<scm.owner> (what fleet_tenants_repos resolves under
+    the fleet's owner), else the full https URL, so a repository under another owner or host keeps that owner through
+    tenants_repo_url. "" when unset."""
+    url = tenants_repo_url(v.get("tenantsRepo"), get(v, "scm.host"), get(v, "scm.owner")).rstrip("/")
+    if not url:
+        return ""
+    base = url[:-4] if url.endswith(".git") else url
+    prefix = f"https://{get(v, 'scm.host')}/{get(v, 'scm.owner')}/"
+    rest = base[len(prefix):] if base.lower().startswith(prefix.lower()) else ""
+    return rest if rest and "/" not in rest else base
+
+
 def derive(v):
     """Fill every value that follows from the name plus the explicit inputs. Never overrides an explicit value."""
     v = json.loads(json.dumps(v))
@@ -673,8 +700,6 @@ def fleet_foreign_clusters(v, fleet_path):
 # values carry one entry per other cluster in the fleet, from that cluster's own record (`tenantsRepo`, which `apron fleet add`
 # copies from the cluster's cluster.yaml, the value behind its @@TENANTS_REPO_URL@@). A record without one is refused: the
 # gate for that cluster would fail closed on every release.
-_REPO_NAME = re.compile(r"[A-Za-z0-9._-]+")
-_REPO_HTTPS = re.compile(r"https://[A-Za-z0-9.-]+/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+")
 
 
 def fleet_tenants_repos(v, fleet_path):
@@ -700,8 +725,9 @@ def fleet_tenants_repos(v, fleet_path):
                              f"and has no default, so the gate fails closed without it. Run `apron fleet add --from <{name}'s cluster repo>` "
                              f"or set tenantsRepo: <repository name> on the record")
         raw = str(raw).strip()
-        if not (_REPO_NAME.fullmatch(raw) or _REPO_HTTPS.fullmatch(raw)):
-            raise ApronError(f"{what}: tenantsRepo {raw!r} must be a repository name (e.g. gitops-{name}-tenants) or https://<host>/<owner>/<repo>")
+        problem = tenants_repo_problem(raw, name)
+        if problem:
+            raise ApronError(f"{what}: {problem}")
         out[name] = {"tenantsRepoURL": tenants_repo_url(raw, get(v, "scm.host"), owner)}
     return out
 

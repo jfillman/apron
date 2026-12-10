@@ -13,7 +13,7 @@ import sys
 from urllib.parse import urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from apronlib import (RUNTIME_OWNED_KEYS, EKS_ISSUER, LAB_ONLY_KEYS, ApronError, product_domain_problems, clearance_slack_problems, clearance_vanta_mock_problems, endpoint_problems, gate_migration_window, gate_rule, gate_rule_problems, get,  # noqa: E402
+from apronlib import (RUNTIME_OWNED_KEYS, EKS_ISSUER, LAB_ONLY_KEYS, ApronError, product_domain_problems, clearance_slack_problems, clearance_vanta_mock_problems, endpoint_problems, gate_migration_window, gate_rule, gate_rule_problems, get, tenants_repo_problem,  # noqa: E402
                       jwks_url, lab_networking, load_yaml, parse_vkey, resolve, tenant_sync_paused)
 
 DEFAULT_ISSUER = "https://kubernetes.default.svc.cluster.local"
@@ -788,6 +788,10 @@ def fleet_violations(fleet, v=None):
         if "control-plane" not in (r.get("roles") or []) and not r.get("tenantsRepo"):
             add(f"fleet file: {n}: tenantsRepo is required on every record except the control plane's (the broker reads that "
                 "cluster's tenants repository for its Clearance gate, with no default)")
+        elif r.get("tenantsRepo"):  # the render's own format rule, on every record of the file given, whichever cluster is checked
+            problem = tenants_repo_problem(r.get("tenantsRepo"), n)
+            if problem:
+                add(f"fleet file: {n}: {problem}")
         if get(r, "airframe.autopilotReady") and "control-plane" not in (r.get("roles") or []):
             add(f"fleet file: {n}: airframe.autopilotReady is only allowed on the control-plane cluster")
         iss = r.get("serviceAccountIssuer")
