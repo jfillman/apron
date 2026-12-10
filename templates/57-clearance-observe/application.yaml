@@ -24,7 +24,7 @@ spec:
           repository: @@CLEARANCE_OBSERVE_IMAGE_REPOSITORY@@
           tag: "@@CLEARANCE_OBSERVE_IMAGE_TAG@@"
         cluster: "@@CLUSTER_NAME@@"
-        coreURL: "@@CLEARANCE_GATE_URL@@"
+        coreURL: "@@CLEARANCE_OBSERVE_CORE_URL@@"
         protectedNamespaces: @@CLEARANCE_OBSERVE_PROTECTED_NAMESPACES@@
 #@if not clearance.gate.enabled
         # No Argo CD gate on this cluster (no agent, no ClearanceGrant CRD): the collector lists no grants (clearance 0.41.1).
@@ -58,6 +58,12 @@ spec:
             clusterIP: "@@CLEARANCE_OBSERVE_SERVICE_IP@@"
         auditPolicyMirror: kube-system/audit-policy
         hostAliases: @@CLEARANCE_GATE_HOST_ALIASES@@
+#@if clearance.observe.caConfigMap
+        # TLS to the core (clearance.observe.caConfigMap; chart 0.66.0+): extra roots for an https coreURL, the cluster CA's
+        # ConfigMap in clearance-system (key ca.crt), mounted and read as CLEARANCE_CA_FILE.
+        tls:
+          caConfigMap: "@@CLEARANCE_OBSERVE_CA_CONFIGMAP@@"
+#@end
   destination:
     server: https://kubernetes.default.svc
     namespace: clearance-system

@@ -836,6 +836,10 @@ def clearance_gate_tokens(g):
         # The chart builds <repository>:<tag>, so the digest pin goes in the tag.
         "CLEARANCE_AGENT_IMAGE_TAG": f"v{agent_chart}@{agent_digest}" if agent_digest else "",
         "CLEARANCE_AGENT_API_URL": agent_api,
+        # clearance.gate.agent.coreURL: the agent's own core URL (agent chart coreURL), apart from clearance.gate.url, which the plugin,
+        # the wait Job and the admission policy's pin keep. Unset: clearance.gate.url, as before.
+        "CLEARANCE_AGENT_CORE_URL": _url_setting(g, "clearance.gate.agent.coreURL",
+                                                 g("clearance.gate.url", "") or f"http://clearance-core.{ns}.svc:8080"),
         "CLEARANCE_AGENT_PROJECTS": json.dumps(agent_projects),
         "CLEARANCE_AGENT_PROTECTED_NAMESPACES": json.dumps(agent_namespaces),
         # clearance.gate.agent.rule (W-42; agent chart 0.56.0 gateRule) verbatim, and ruleOptions (gateRuleOptions, only the keys
@@ -989,6 +993,11 @@ def clearance_observe_tokens(v, g):
     platform_subjects = [f"system:serviceaccount:{platform_ns}:argocd-application-controller"] if platform_ns else []
     return {
         "CLEARANCE_OBSERVE_CHART_VERSION": chart,
+        # clearance.observe.coreURL: the collector's own core URL (chart coreURL), apart from clearance.gate.url. Unset: clearance.gate.url.
+        "CLEARANCE_OBSERVE_CORE_URL": _url_setting(g, "clearance.observe.coreURL",
+                                                   g("clearance.gate.url", "") or f"http://clearance-core.{targets_namespace(g)}.svc:8080"),
+        # clearance.observe.caConfigMap: the chart's tls.caConfigMap. Only read under `#@if clearance.observe.caConfigMap`.
+        "CLEARANCE_OBSERVE_CA_CONFIGMAP": _cm_setting(g, "clearance.observe.caConfigMap"),
         "CLEARANCE_OBSERVE_IMAGE_REPOSITORY": repo,
         # The chart builds <repository>:<tag>, so the digest pin goes in the tag.
         "CLEARANCE_OBSERVE_IMAGE_TAG": f"v{chart}@{digest}" if digest else "",
@@ -1025,6 +1034,14 @@ def clearance_observe_aws_tokens(g):
     jl = lambda key, d=(): json.dumps([str(x) for x in (k(key, list(d)) or [])])  # noqa: E731
     return {
         "CLEARANCE_OBSERVE_AWS_CHART_VERSION": chart,
+        # clearance.observeAWS.apiURL / coreURL: the collector's own URLs (chart apiURL, coreURL). Unset: the in-cluster http
+        # clearance-api and clearance.gate.url, as before.
+        "CLEARANCE_OBSERVE_AWS_API_URL": _url_setting(g, "clearance.observeAWS.apiURL",
+                                                      f"http://clearance-api.{targets_namespace(g)}.svc:8080"),
+        "CLEARANCE_OBSERVE_AWS_CORE_URL": _url_setting(g, "clearance.observeAWS.coreURL",
+                                                       g("clearance.gate.url", "") or f"http://clearance-core.{targets_namespace(g)}.svc:8080"),
+        # clearance.observeAWS.caConfigMap: the chart's tls.caConfigMap. Only read under `#@if clearance.observeAWS.caConfigMap`.
+        "CLEARANCE_OBSERVE_AWS_CA_CONFIGMAP": _cm_setting(g, "clearance.observeAWS.caConfigMap"),
         "CLEARANCE_OBSERVE_AWS_IMAGE_REPOSITORY": repo,
         "CLEARANCE_OBSERVE_AWS_IMAGE_TAG": f"v{chart}@{digest}" if digest else "",
         "CLEARANCE_OBSERVE_AWS_ACCOUNT": json.dumps(account),
@@ -1376,6 +1393,29 @@ def _cel_safe_url(key, url):
         raise bad from None
     if u.scheme not in ("http", "https") or not u.hostname or u.username is not None or u.password is not None or u.query or u.fragment:
         raise bad
+
+
+def _cm_setting(g, key):
+    """An optional ConfigMap name setting (a DNS subdomain), "" when unset."""
+    val = g(key, None)
+    if val is None or val == "":
+        return ""
+    if not (isinstance(val, str) and len(val) <= 253 and
+            re.fullmatch(r"[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*", val)):
+        raise ApronError(f"{key} is {val!r}: a ConfigMap name (a DNS subdomain), the cluster CA's ConfigMap in clearance-system "
+                         "(key ca.crt); unset for none")
+    return val
+
+
+def _url_setting(g, key, default):
+    """An optional http(s) URL setting; `default` (today's value) when unset."""
+    val = g(key, None)
+    if val is None or val == "":
+        return default
+    if not isinstance(val, str):
+        raise ApronError(f"{key} is a URL string; unset for the default")
+    _cel_safe_url(key, val)
+    return val
 
 
 def clearance_admission_tokens(g):

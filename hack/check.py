@@ -427,6 +427,13 @@ def violations(v, fleet=None):
         if agent_v < (0, 54, 0):
             add("clearance.gate.caConfigMap and clearance.gate.waitCAInject need versions.clearance.argocdAgentChart 0.54.0 or later "
                 "(the agent chart's tls.caConfigMap and waitJob.caConfigMap): an older chart ignores them")
+    # The collectors' CA (plan step 4): the observe charts' tls.caConfigMap is 0.66.0's (0.65.0 has no tls value, so it would be ignored).
+    for key, chart_key, who in (("clearance.observe.caConfigMap", "versions.clearance.observeK8sChart", "the audit collector"),
+                                ("clearance.observeAWS.caConfigMap", "versions.clearance.observeAWSChart", "the AWS collector")):
+        if get(v, key):
+            m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", str(get(v, chart_key) or ""))
+            if not m or tuple(int(x) for x in m.groups()) < (0, 66, 0):
+                add(f"{key} needs {chart_key} 0.66.0 or later (the {who}'s chart tls.caConfigMap): an older chart ignores it")
     # The previous wait image (I-59, clearance#218): render passes versions.clearance.previousWaitImage to the agent chart as
     # waitJob.previousImage, which the agent chart has from 0.56.0. An older agent accepts only waitImage, so during the rollover
     # it reports every held wait Job still on the previous image as an out-of-band exception, a false record.
@@ -479,14 +486,28 @@ def violations(v, fleet=None):
     # clearance.gate.rolloutOrder (I-77): the rollout-order hook in argocd-apps-install, on by default with the gate; false turns it off.
     if on("clearance.gate.enabled") and get(v, "clearance.gate.rolloutOrder") is not None and not isinstance(get(v, "clearance.gate.rolloutOrder"), bool):
         add("clearance.gate.rolloutOrder is true or false (README.md, \"Rollout order for Clearance releases\")")
-    # The audit collector and the target registry publisher call clearance.gate.url and have no CA setting (their charts in
-    # clearance 0.54.0): an https URL to the in-cluster core is signed by a private CA they cannot trust (CodeRabbit on #270).
-    gate_host = (urlparse(str(get(v, "clearance.gate.url") or "")).hostname or "") if str(get(v, "clearance.gate.url") or "").startswith("https://") else ""
-    if gate_host.endswith((".svc", ".svc.cluster.local")):
-        for key, who in (("clearance.observe.enabled", "the audit collector"), ("clearance.targets.enabled", "the target registry publisher")):
-            if on(key):
-                add(f"clearance.gate.url is https to the in-cluster core ({gate_host}), whose certificate a private CA signs, and {who} "
-                    f"({key}) has no CA setting to trust it: keep clearance.gate.url on http until it has one")
+    # The target registry publisher calls clearance.gate.url and has no CA setting (its chart in clearance 0.54.0): an https URL to
+    # the in-cluster core is signed by a private CA it cannot trust (CodeRabbit on #270). The audit collector and the AWS collector
+    # have one (clearance.observe.caConfigMap, clearance.observeAWS.caConfigMap) and their own core URL (clearance.observe.coreURL,
+    # clearance.observeAWS.coreURL, else clearance.gate.url); the AWS collector's clearance-api URL too (clearance.observeAWS.apiURL).
+    def _in_cluster_https(url):
+        url = str(url or "")
+        host = (urlparse(url).hostname or "") if url.startswith("https://") else ""
+        return host if host.endswith((".svc", ".svc.cluster.local")) else ""
+    gate_host = _in_cluster_https(get(v, "clearance.gate.url"))
+    if gate_host and on("clearance.targets.enabled"):
+        add(f"clearance.gate.url is https to the in-cluster core ({gate_host}), whose certificate a private CA signs, and the target registry "
+            "publisher (clearance.targets.enabled) has no CA setting to trust it: keep clearance.gate.url on http until it has one")
+    for key, who, urls, ca in (
+            ("clearance.observe.enabled", "the audit collector", ("clearance.observe.coreURL", "clearance.gate.url"), "clearance.observe.caConfigMap"),
+            ("clearance.observeAWS.enabled", "the AWS collector", ("clearance.observeAWS.coreURL", "clearance.gate.url"), "clearance.observeAWS.caConfigMap"),
+            ("clearance.observeAWS.enabled", "the AWS collector", ("clearance.observeAWS.apiURL",), "clearance.observeAWS.caConfigMap")):
+        if not on(key) or get(v, ca):
+            continue
+        host = _in_cluster_https(next((get(v, u) for u in urls if get(v, u)), ""))
+        if host:
+            add(f"{who} ({key}) calls https {host}, whose certificate a private CA signs, and {ca} is not set to trust it: "
+                f"set {ca} (the cluster CA's ConfigMap) or keep its URL on http")
     for k in ("enabled", "plainHttp", "gatewayBackendTLS"):
         if get(v, f"clearance.tls.{k}") is not None and not isinstance(get(v, f"clearance.tls.{k}"), bool):
             add(f"clearance.tls.{k} is true or false")
@@ -518,20 +539,29 @@ def violations(v, fleet=None):
             still.append("the Gateway's routes (set clearance.tls.gatewayBackendTLS)")
         for key, who in (("clearance.web.enabled", "the web UI"), ("clearance.slack.enabled", "clearance-slack"),
                          ("components.autopilot", "the Autopilot gateway and read API"),
-                         # its apiURL is the in-cluster http clearance-api (58-clearance-observe-aws)
-                         ("clearance.observeAWS.enabled", "the AWS collector")):
+                         ):
             if on(key):
                 still.append(who)
+        # The AWS collector calls the API and the core: its own apiURL and coreURL (clearance.observeAWS.*), the core one falling back to clearance.gate.url.
+        if on("clearance.observeAWS.enabled"):
+            aws_core = str(get(v, "clearance.observeAWS.coreURL") or get(v, "clearance.gate.url") or "")
+            if not (str(get(v, "clearance.observeAWS.apiURL") or "").startswith("https://") and aws_core.startswith("https://")):
+                still.append("the AWS collector (clearance.observeAWS.apiURL or coreURL is plain http)")
         if on("components.glidepath") and on("components.clearance"):
             still.append("Glidepath's agent gates and deployment gate (the glidepath-catalog's clearanceUrl is plain http)")
         # The plugin, the wait Job, the audit collector and the target registry publisher all call clearance.gate.url.
         gate_url_plain = not str(get(v, "clearance.gate.url") or "").startswith("https://")
-        for key, who in (("clearance.gate.enabled", "the gate's plugin and wait Job"), ("clearance.observe.enabled", "the audit collector"),
-                         ("clearance.targets.enabled", "the target registry publisher")):
+        for key, who in (("clearance.gate.enabled", "the gate's plugin and wait Job"), ("clearance.targets.enabled", "the target registry publisher")):
             if on(key) and gate_url_plain:
                 still.append(f"{who} (clearance.gate.url is plain http)")
-        if on("clearance.gate.enabled") and get(v, "clearance.gate.agent") and not str(get(v, "clearance.gate.agent.apiURL") or "").startswith("https://"):
-            still.append("the gate's agent (clearance.gate.agent.apiURL is plain http)")
+        # The audit collector and the agent each have their own core URL (clearance.observe.coreURL, clearance.gate.agent.coreURL), else clearance.gate.url.
+        if on("clearance.observe.enabled") and not str(get(v, "clearance.observe.coreURL") or get(v, "clearance.gate.url") or "").startswith("https://"):
+            still.append("the audit collector (its core URL is plain http)")
+        if on("clearance.gate.enabled") and get(v, "clearance.gate.agent"):
+            if not str(get(v, "clearance.gate.agent.apiURL") or "").startswith("https://"):
+                still.append("the gate's agent (clearance.gate.agent.apiURL is plain http)")
+            if not str(get(v, "clearance.gate.agent.coreURL") or get(v, "clearance.gate.url") or "").startswith("https://"):
+                still.append("the gate's agent (its core URL is plain http)")
         if still:
             add("clearance.tls.plainHttp false would cut off callers that still use plain http: " + ", ".join(still))
     if on("components.autopilot") and not (on("components.serviceCatalog.enabled")

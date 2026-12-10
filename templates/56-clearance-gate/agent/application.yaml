@@ -44,7 +44,7 @@ spec:
           tag: "@@CLEARANCE_AGENT_IMAGE_TAG@@"
         cluster: "@@CLUSTER_NAME@@"
         apiURL: "@@CLEARANCE_AGENT_API_URL@@"
-        coreURL: "@@CLEARANCE_GATE_URL@@"
+        coreURL: "@@CLEARANCE_AGENT_CORE_URL@@"
         argocd:
           namespace: argocd-apps
           projects: @@CLEARANCE_AGENT_PROJECTS@@

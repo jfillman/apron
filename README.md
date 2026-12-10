@@ -169,6 +169,7 @@ Application (clearance `docs/gate.md`, "The Argo CD plugin"). Two things render:
 | `clearance.gate.apps` | limits the plugin to these apps, to turn the gate on one app at a time; empty: every app in a protected environment |
 | `clearance.gate.canary` | optional, off by default: try a new `clearance-cmp` on some apps first. `image` (a digest, `<repo>@sha256:<64 hex>`) and `apps` (a non-empty list, each also in `clearance.gate.apps` when that is set). Renders a second sidecar `clearance-cmp-canary` (same settings and security context as the first, its own `/tmp` volume; it registers the image's `config-canary/plugin.yaml` as plugin `clearance-canary`) and the ApplicationSet gives the listed apps `plugin.name: clearance-canary`, every other app `clearance`. Unset, the render is unchanged. Promote by moving `versions.clearance.cmpImage` to the new digest and deleting the block; roll back an app by removing it from `apps`, or delete the whole `clearance.gate.canary` block when it was the last one (an empty `apps` is refused). Needs a `clearance-cmp` image from the clearance release that ships `config-canary` (clearance `docs/gate.md`, "Rolling out a plugin release") |
 | `clearance.gate.agent` | renders the Argo CD agent (`56-clearance-gate/agent/`): `apiURL` (clearance-api), `projects`, `protectedNamespaces` (with `rule` set, either may be left out and is derived from the rule's literal values: see "The platform's gate rule" below); needs `versions.clearance.argocdAgentImage` and `argocdAgentChart` |
+| `clearance.gate.agent.coreURL` | unset by default: the agent's `coreURL` is `clearance.gate.url`, as before. A URL (`https://...:8443`) for the agent's core calls alone, so the agent can move to https while `clearance.gate.url` (the plugin, the wait Job's `waitJob.url` and the admission policy's pin) stays http until the wait Jobs move. The agent trusts the CA of `clearance.gate.caConfigMap`. Unset it to go back | SEC-3a step 4 |
 | `clearance.gate.agent.optIn` | default off. `true` turns on the agent's annotation opt-in (clearance `docs/gate.md`, "Annotation opt-in", G-ARGO-10c; chart `optIn.enabled`): an Application annotated `clearance.hangar.io/protect: "true"` in one of `projects` and targeting one of `protectedNamespaces` is switched to the plugin and its namespace labelled protected once its merged grant is active. Needs `versions.clearance.argocdAgentChart` 0.49.0 or later, and, on the cluster that runs the core, a `clearance.extraProviders` entry whose `protection` lists the agent's principal and this cluster (`["clearance-system/clearance-argocd-agent=<cluster>"]`) and whose own `principals` list that principal (`render` refuses without both): without them the core refuses the agent's reports. Order: the CRD (rendered with the gate, schema revision 2), then the agent, then `optIn`. **Tenant Applications only through the gated set** (`gatedSet` below): tenant-onboarding itself sets neither `ignoreApplicationDifferences` (`/spec/source`, `/spec/sources`) nor `preservedFields.annotations` (`clearance.hangar.io/switched`), so the agent blocks an Application it generated ("does not ignore /spec/source"); `projects` should name only the projects of Applications whose own ApplicationSet or app-of-apps says what clearance `docs/gate.md` "What the parent must say" asks |
 | `clearance.gate.agent.gatedSet` | default off (W-43). `true` (needs the gate, the agent and `optIn` on this cluster: `zone: upper` or `lowerZone`; and `clearance.gate.tenantPlugin: false`, or the migration window, `clearance.gate.migration`, below) renders a second ApplicationSet, `tenant-onboarding-gated`, for the environments whose identity.yaml says `clearanceGate: true` (Airframe `ApplicationEnvironment` `spec.clearanceGate`), and tenant-onboarding stops generating them. Only the gated set carries the agent's parent entries and the opt-in annotation. Off, the tenant-onboarding chart is byte-for-byte what it was. See "Gated environments" below: an existing environment changes sets only through a handover |
 | `clearance.gate.agent.gatedSetHandover` | default off; needs `gatedSet`. The handover window: both sets render `syncPolicy.applicationsSync: create-update`, so neither deletes an Application it stops generating. Turn it on only for a handover and off again after |
@@ -739,6 +740,13 @@ out-of-band) and `argocdNamespace` (default `argocd` on the control plane, else 
 for another cluster's collector, `foreignServiceAccounts`. The TLS Secret and the API server flags are node work:
 [docs/observe-audit.md](docs/observe-audit.md).
 
+*TLS to the core (SEC-3a step 4, [plan](https://github.com/jfillman/hangar/blob/main/specs/plans/a17-clearance-tls-rollout.md)).* Both are unset by
+default: the render is byte for byte as without them (the collector's `coreURL` is `clearance.gate.url`). `clearance.observe.caConfigMap` (a
+ConfigMap name, the cluster CA's `hangar-cluster-ca`) gives the chart's `tls.caConfigMap`: the CA mounted from `clearance-system`, read as
+`CLEARANCE_CA_FILE`; `clearance.observe.coreURL` gives the chart's `coreURL` on its own, so the collector can move to the https URL
+without `clearance.gate.url` (which the plugin, the wait Job and the policy's pin keep). Chart 0.66.0 or later (`apron check` says). To go back,
+unset both. `apron check` refuses an https in-cluster core URL while no CA ConfigMap is set.
+
 **The AWS collector (`clearance.observeAWS.enabled`).** `58-clearance-observe-aws/` installs Clearance's AWS collector
 into `clearance-system` (fixed: the AWS roles trust `clearance-system:clearance-observe-aws`). Set
 `clearance.observeAWS.account`, `queueURL`, `roleARN`, `applyRoles` (required), and optionally `region`, `environment`,
@@ -747,6 +755,12 @@ The core and clearance-api admit its pod. Registering it is yours, in cluster.ya
 named `observe-aws` (principal `clearance-system/clearance-observe-aws`; kinds observation, assessment, resolution,
 observation.health, observation.verification, deploy.exception) and `clearance.extraAuditors:
 [clearance-system/clearance-observe-aws]` (principal globs appended verbatim after the `user:` auditors).
+
+*TLS to the core and the API (SEC-3a step 4).* All three are unset by default: the render is byte for byte as without them.
+`clearance.observeAWS.caConfigMap` (the cluster CA's ConfigMap, `hangar-cluster-ca`) gives the chart's `tls.caConfigMap`;
+`clearance.observeAWS.apiURL` replaces the in-cluster `http://clearance-api.<namespace>.svc:8080`; `clearance.observeAWS.coreURL` replaces
+`clearance.gate.url` for this collector only. Chart 0.66.0 or later. To go back, unset them. `apron check` refuses an https in-cluster URL
+while no CA ConfigMap is set.
 
 **The witness, on a protected cluster (`hangar-prod`, zone upper).** `56-clearance-witness/` is one Argo CD Application with two
 sources. The published chart `oci://<registry>/<owner>/charts/clearance-witness`, at `versions.clearance.chart` (0.65.0 is the
