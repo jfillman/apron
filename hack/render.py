@@ -22,7 +22,7 @@ import urllib.parse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tower_reads import catalog_rules  # noqa: E402
 from apronlib import (FOREIGN_CLUSTERS_MIN_CHART, LAB_ONLY_KEYS, ROOT, ApronError, product_domain_problems, clearance_slack_problems, clearance_slack_url, clearance_vanta_mock_problems, evaluate, gate_agent_ceiling,  # noqa: E402
-                      gate_migration_window, gate_rule, get, jwks_url, lab_networking, parse_vkey, resolve, tenant_sync_paused)
+                      gate_migration_window, gate_rule, get, jwks_url, lab_networking, parse_vkey, resolve, tenant_sync_paused, trusted_ca_problems)
 
 TOKEN = re.compile(r"@@([A-Z0-9_]+)@@")
 STATE = ".apron-rendered"
@@ -233,6 +233,7 @@ def tokens(v):
         **clearance_tokens(g),
         **clearance_product_domain_tokens(g),
         **clearance_tls_tokens(g),
+        **cluster_ca_tokens(g),
         **clearance_slack_tokens(v, g),
         **clearance_vanta_mock_tokens(v, g),
         **clearance_gate_tokens(g),
@@ -571,6 +572,20 @@ def clearance_tls_tokens(g):
                                       else "the chart's own namespaced CA (no components.clusterCA)"),
         "CLEARANCE_BACKEND_PORT": "8443" if (g("clearance.tls.enabled", False) and g("clearance.tls.gatewayBackendTLS", False)) else "8080",
     }
+
+
+def cluster_ca_tokens(g):
+    """clusterCA.trustedCAs (SEC-7): the Bundle's extra `inLine` sources, so a cluster whose callers reach another cluster's
+    Gateway over https trusts that cluster's CA through the ConfigMap they already mount (hangar-cluster-ca). Empty (and only
+    used under `#@if clusterCA.trustedCAs`) when unset, so the Bundle renders what it did before."""
+    cas = g("clusterCA.trustedCAs", None)
+    problems = trusted_ca_problems(cas)
+    if problems:
+        raise ApronError(problems[0])
+    items = []
+    for pem in cas or []:
+        items.append("    - inLine: |\n" + "\n".join("        " + line for line in pem.strip().split("\n")))
+    return {"CLUSTER_CA_TRUSTED_SOURCES": "\n".join(items)}
 
 
 def clearance_vanta_mock_tokens(v, g):

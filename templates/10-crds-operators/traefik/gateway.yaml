@@ -65,6 +65,34 @@ spec:
       allowedRoutes:
         namespaces:
           from: All
+#@if components.clearance and clearance.tls.gatewayHTTPS and clearance.tls.gatewayBackendTLS and components.gatewayRoutes
+    # clearance.tls.gatewayHTTPS (SEC-7): the Gateway ends TLS for the core's and the API's hosts, with the certificate in
+    # clearance-gateway-tls (55-clearance/clearance-config/gateway-tls.yaml, the cluster CA's ClusterIssuer), and re-encrypts to
+    # their 8443 (backend-tls.yaml). One listener per host, both on 443 (Traefik's websecure). The routes attach to every
+    # listener that matches their host, so the plain `web` listener keeps answering until the callers have moved.
+    - name: clearance-https
+      port: 443
+      protocol: HTTPS
+      hostname: clearance.@@CLUSTER_DOMAIN@@
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - {kind: Secret, name: clearance-gateway-tls}
+      allowedRoutes:
+        namespaces:
+          from: All
+    - name: clearance-api-https
+      port: 443
+      protocol: HTTPS
+      hostname: clearance-api.@@CLUSTER_DOMAIN@@
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - {kind: Secret, name: clearance-gateway-tls}
+      allowedRoutes:
+        namespaces:
+          from: All
+#@end
 #@if runtime.labNetworking and clearance.slack.enabled and clearance.slack.tls.mode == 'dns01-route53'
     # The Slack service's host over https (clearance.slack.tls.mode: dns01-route53): TLS ends here, with the certificate
     # cert-manager issues into clearance-slack-tls (55-clearance/clearance-config/slack-tls.yaml). Only this host; Traefik's

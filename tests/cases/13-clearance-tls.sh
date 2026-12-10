@@ -88,3 +88,61 @@ if grep -qF "target registry publisher (clearance.gate.url is plain http)" <<<"$
 # ...but an https gate.url to the in-cluster core is refused while the publisher (or the audit collector) cannot trust its private CA.
 grep -qF "the target registry publisher (clearance.targets.enabled) has no CA setting" <<<"${out}" \
   && ok "https gate.url to the in-cluster core: refused while the publisher has no CA setting (CodeRabbit on #270)" || bad "https gate.url, publisher without a CA: ${out}"
+# SEC-7: the Gateway ends TLS for the core's and the API's hosts (gatewayHTTPS), and another cluster's CA is a Bundle source.
+GW="10-crds-operators/traefik/gateway.yaml"
+GWT="55-clearance/clearance-config/gateway-tls.yaml"
+expect "${TLSDIR}/on" "gatewayHTTPS off" '!'"${GWT}"
+if grep -q 'clearance-https' "${TLSDIR}/on/${GW}"; then bad "gatewayHTTPS off: the Gateway has an https listener for the core"; else ok "gatewayHTTPS off: no https listener, no certificate"; fi
+new "${TLSDIR}/gw" dev hangar-dev kiac "${TLS_BASE[@]}" --set components.trustManager=true --set components.clusterCA=true \
+  --set clearance.tls.enabled=true --set clearance.tls.gatewayBackendTLS=true --set clearance.tls.gatewayHTTPS=true
+render_ok "${TLSDIR}/gw" "dev clearance gatewayHTTPS"
+expect "${TLSDIR}/gw" "gatewayHTTPS on" "${GWT}" 55-clearance/clearance-config/backend-tls.yaml
+has "${TLSDIR}/gw/${GW}" 'name: clearance-https' "gatewayHTTPS on: the core's host has an https listener"
+has "${TLSDIR}/gw/${GW}" 'name: clearance-api-https' "gatewayHTTPS on: the API's host has an https listener"
+has "${TLSDIR}/gw/${GWT}" 'issuerRef: \{name: hangar-cluster-ca, kind: ClusterIssuer, group: cert-manager.io\}' "gatewayHTTPS on: the certificate is the cluster CA's"
+if [ "${HAVE_YAML}" = true ]; then
+  if out="$(python3 - "${TLSDIR}/gw/${GW}" "${TLSDIR}/gw/${GWT}" <<'PY' 2>&1
+import sys, yaml
+gw = next(d for d in yaml.safe_load_all(open(sys.argv[1])) if d and d.get("kind") == "Gateway")
+cert = next(d for d in yaml.safe_load_all(open(sys.argv[2])) if d)
+ls = {l["name"]: l for l in gw["spec"]["listeners"]}
+bad = []
+for n in ("clearance-https", "clearance-api-https"):
+    l = ls.get(n)
+    if not l:
+        bad.append(n + " missing"); continue
+    if (l["protocol"], l["port"], l["tls"]["mode"]) != ("HTTPS", 443, "Terminate"):
+        bad.append(f"{n}: {l['protocol']} {l['port']} {l['tls']['mode']}")
+    if l["tls"]["certificateRefs"][0]["name"] != cert["spec"]["secretName"]:
+        bad.append(n + ": certificate Secret differs")
+    if l["hostname"] not in cert["spec"]["dnsNames"]:
+        bad.append(n + ": host not in the certificate")
+if bad:
+    print("; ".join(bad)); sys.exit(1)
+PY
+  )"; then ok "gatewayHTTPS on: HTTPS/443/Terminate listeners whose hosts are in the certificate's names"; else bad "gatewayHTTPS: ${out}"; fi
+fi
+tls_refused "gatewayHTTPS without gatewayBackendTLS" "clearance.tls.gatewayHTTPS needs clearance.tls.gatewayBackendTLS" --set clearance.tls.enabled=true --set clearance.tls.gatewayHTTPS=true
+tls_refused "gatewayHTTPS not a bool" "clearance.tls.gatewayHTTPS is true or false" --set clearance.tls.gatewayHTTPS=yes
+# The caller's cluster: the core's cluster CA beside its own in the Bundle (and nowhere when unset).
+if command -v openssl >/dev/null 2>&1; then
+  PEM="$(openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -subj '/CN=other cluster CA' -days 2 -keyout /dev/null 2>/dev/null)"
+  PEMJSON="$(python3 -c 'import json,sys; print(json.dumps([sys.argv[1]]))' "${PEM}")"
+  new "${TLSDIR}/rem" dev hangar-dev kiac "${TLS_BASE[@]}" --set components.trustManager=true --set components.clusterCA=true \
+    --set "clusterCA.trustedCAs=${PEMJSON}" --set clearance.gate.url=https://clearance.example.test --set clearance.gate.caConfigMap=hangar-cluster-ca
+  render_ok "${TLSDIR}/rem" "clusterCA.trustedCAs"
+  CAYAML="${TLSDIR}/rem/10-crds-operators/cluster-ca/ca.yaml"
+  if python3 - "${CAYAML}" "${PEM}" <<'PYB'
+import sys, yaml
+b = next(d for d in yaml.safe_load_all(open(sys.argv[1])) if d and d.get("kind") == "Bundle")
+src = b["spec"]["sources"]
+assert src[0] == {"secret": {"name": "hangar-cluster-ca", "key": "ca.crt"}}, src
+assert [s["inLine"].strip() for s in src[1:]] == [sys.argv[2].strip()], src
+PYB
+  then ok "clusterCA.trustedCAs: the Bundle publishes the other cluster's CA beside its own"; else bad "clusterCA.trustedCAs: the Bundle sources are wrong"; fi
+  if grep -q inLine "${TLSDIR}/on/10-crds-operators/cluster-ca/ca.yaml"; then bad "clusterCA.trustedCAs unset: the Bundle has an inLine source"; else ok "clusterCA.trustedCAs unset: the Bundle is unchanged"; fi
+  tls_refused "trustedCAs without the cluster CA" "clusterCA.trustedCAs needs components.clusterCA" --set "clusterCA.trustedCAs=${PEMJSON}"
+else
+  ok "openssl missing: the clusterCA.trustedCAs render is skipped"
+fi
+tls_refused "trustedCAs holding a key" "clusterCA.trustedCAs[0] is one PEM CERTIFICATE block" --set components.trustManager=true --set components.clusterCA=true --set 'clusterCA.trustedCAs=["-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----"]'

@@ -114,6 +114,8 @@
 55-clearance/clearance-config/github-app.yaml  components.clearance and (clearance.githubApp or autopilot.githubApp) and components.gatewayRoutes
 # The Gateway re-encrypts to the core's and the API's https port (clearance.tls.gatewayBackendTLS, A-19): off by default
 55-clearance/clearance-config/backend-tls.yaml  components.clearance and clearance.tls.gatewayBackendTLS and components.gatewayRoutes
+# The Gateway ends TLS for the core's and the API's hosts (clearance.tls.gatewayHTTPS, SEC-7): off by default; its listeners are traefik/gateway.yaml's
+55-clearance/clearance-config/gateway-tls.yaml  components.clearance and clearance.tls.gatewayHTTPS and clearance.tls.gatewayBackendTLS and components.gatewayRoutes
 55-clearance/clearance-config/web-secret.yaml  components.clearance and clearance.web.enabled
 55-identity/people-dex/clearance-web-secret.yaml  clearance.web.enabled
 55-identity/people-dex/tls.yaml  autopilot.peopleTls
