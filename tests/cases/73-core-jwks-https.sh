@@ -3,7 +3,7 @@
 # secs: 25
 # needs: lab
 # SEC-2 part 2: where people-dex serves its keys over https on the cluster CA (autopilot.peopleTls with peopleTlsClusterCA), Clearance's
-# core, API and Slack fetch them over https too, trusting a second Bundle (the public roots plus the cluster CA) through SSL_CERT_FILE.
+# core and API fetch them over https too, trusting a second Bundle (the public roots plus the cluster CA) through SSL_CERT_FILE.
 # Off (every other cluster), nothing of it renders. No new cluster.yaml key.
 echo "== 73. clearance: people-dex keys over https (SEC-2 part 2)"
 J="${TMP}/jwks-https"
@@ -23,9 +23,10 @@ a["people"] = ["acme-user"]
 a["gateway"] = {"implementation": "go", "go": {"tag": "gateway-go-v0.1.0", "digest": "sha256:" + "a" * 64, "brokerUrl": "https://broker.example.dev",
     "githubOwners": ["acme"], "airframeUpperClusters": ["prod-a"], "agentXRs": {"namespaces": ["app-gate-api-cicd"], "names": {"gate-reader": "app-gate-api-cicd"}},
     "egress": {"apiServerCIDRs": ["203.0.113.10/32"]}, "plainHttp": {"glidepath": True, "logs": True, "jwks": True, "clearanceApi": True, "catalog": True}}}
-d.setdefault("clearance", {})["slack"] = {"enabled": True, "publicUrl": "https://slack.clearance.example.com", "slackClientId": "11111111111.22222222222",
-    "tls": {"mode": "dns01-route53", "dns01": {"hostedZoneID": "ZEXAMPLE", "email": "ops@example.com", "auth": "serviceAccount", "roleARN": "arn:aws:iam::111111111111:role/example"}},
-    "idp": {"hostAlias": "192.0.2.10"}}
+if "slack" in sys.argv[2:]:
+    d.setdefault("clearance", {})["slack"] = {"enabled": True, "publicUrl": "https://slack.clearance.example.com", "slackClientId": "11111111111.22222222222",
+        "tls": {"mode": "dns01-route53", "dns01": {"hostedZoneID": "ZEXAMPLE", "email": "ops@example.com", "auth": "serviceAccount", "roleARN": "arn:aws:iam::111111111111:role/example"}},
+        "idp": {"hostAlias": "192.0.2.10"}}
 if "peopleTls" in sys.argv[2:]:
     a["peopleTls"] = True
 if "peopleTlsClusterCA" in sys.argv[2:]:
@@ -81,9 +82,6 @@ for c in ("core", "api"):
         bad.append(f"{c}.extraVolumes {x.get('extraVolumes')}")
     if x.get("extraVolumeMounts") != [{"name": "hangar-ca", "mountPath": "/etc/hangar-ca", "readOnly": True}]:
         bad.append(f"{c}.extraVolumeMounts {x.get('extraVolumeMounts')}")
-s = v["slack"]
-if s.get("tls") != {"caConfigMap": "hangar-cluster-ca-with-public-roots", "caKey": "bundle.pem"} or s.get("extraEnv") != [{"name": "SSL_CERT_FILE", "value": "/etc/clearance-ca/bundle.pem"}]:
-    bad.append(f"slack {s.get('tls')} {s.get('extraEnv')}")
 if v["oidc"]["jwksURL"] != "https://people-dex.autopilot-system.svc:5557/dex/keys":
     bad.append("oidc.jwksURL")
 ports = []
@@ -100,7 +98,7 @@ if not ports or any(p[:2] != [5556, 5557] for p in ports):
 if bad:
     print("; ".join(bad)); sys.exit(1)
 PY
-  )"; then ok "on: the second Bundle (public roots + cluster CA, bundle.pem, clearance namespace only), the old Bundle untouched, SSL_CERT_FILE on core, api and slack, egress to 5557"; else bad "on: ${out}"; fi
+  )"; then ok "on: the second Bundle (public roots + cluster CA, bundle.pem, clearance namespace only), the old Bundle untouched, SSL_CERT_FILE on core and api, egress to 5557"; else bad "on: ${out}"; fi
 fi
 # The Clearance namespace is the selector, not a literal: a non-default namespace follows it.
 mkpeople "${J}/ns" peopleTls peopleTlsClusterCA
@@ -113,3 +111,10 @@ PY
 if python3 hack/render.py --cluster "${J}/ns/cluster.yaml" >/dev/null 2>&1; then
   has "${J}/ns/${CA}" 'kubernetes.io/metadata.name: "clr-ns"' "namespace: the Bundle follows clearance.namespace"
 else ok "namespace: clearance.namespace is not a cluster.yaml key here (nothing to follow)"; fi
+# clearance-slack reads the same oidc.jwksURL and cannot take the bundle yet: check refuses the combination, and takes Slack alone as before.
+mkpeople "${J}/slack" peopleTls peopleTlsClusterCA slack
+out="$(python3 hack/check.py --cluster "${J}/slack/cluster.yaml" 2>&1)" && bad "slack: peopleTls + peopleTlsClusterCA with clearance.slack.enabled passed check" \
+  || { grep -qF "cannot be set while clearance.slack.enabled" <<<"${out}" && ok "slack: the combination is refused with the reason" || bad "slack: refusal text: ${out}"; }
+mkpeople "${J}/slack-http" peopleTls slack
+out="$(python3 hack/check.py --cluster "${J}/slack-http/cluster.yaml" 2>&1)"; grep -qF "cannot be set while clearance.slack.enabled" <<<"${out}" \
+  && bad "slack: peopleTls without the cluster CA is refused" || ok "slack: peopleTls without peopleTlsClusterCA is not refused for Slack"

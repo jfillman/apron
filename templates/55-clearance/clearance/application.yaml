@@ -119,9 +119,9 @@ spec:
           jwksURL: "http://people-dex.autopilot-system.svc:5556/dex/keys"
 #@end
 #@if (clearance.people or autopilot.people) and components.gatewayRoutes and autopilot.peopleTls and autopilot.peopleTlsClusterCA
-          # https on people-dex's internal listener (autopilot.peopleTls with peopleTlsClusterCA; SEC-2). The core, the API and Slack
-          # read this one value. Their HTTP client uses the system roots, so each gets SSL_CERT_FILE: Bundle
-          # hangar-cluster-ca-with-public-roots (the public roots plus the cluster CA, 10-crds-operators/cluster-ca), mounted below.
+          # https on people-dex's internal listener (autopilot.peopleTls with peopleTlsClusterCA; SEC-2). The core and the API read
+          # this one value and trust Bundle hangar-cluster-ca-with-public-roots through SSL_CERT_FILE (mounted below). clearance-slack
+          # reads it too and cannot take the bundle yet, so apron check refuses this setting while clearance.slack.enabled.
           jwksURL: "https://people-dex.autopilot-system.svc:5557/dex/keys"
 #@end
 #@if (clearance.people or autopilot.people) and components.gatewayRoutes
@@ -231,12 +231,6 @@ spec:
           idpClientId: clearance-slack
           routes: @@CLEARANCE_SLACK_ROUTES@@
           hostAliases: @@CLEARANCE_SLACK_HOST_ALIASES@@
-#@end
-#@if clearance.slack.enabled and (autopilot.peopleTls and autopilot.peopleTlsClusterCA and (clearance.people or autopilot.people) and components.gatewayRoutes)
-          # Slack has no extra volumes: its tls.caConfigMap mounts the ConfigMap at /etc/clearance-ca, and SSL_CERT_FILE points at
-          # the same file, so the key fetch from people-dex (https) trusts the cluster CA and the public roots.
-          tls: {caConfigMap: hangar-cluster-ca-with-public-roots, caKey: bundle.pem}
-          extraEnv: [{name: SSL_CERT_FILE, value: /etc/clearance-ca/bundle.pem}]
 #@end
 #@if clearance.vantaMock.enabled
         # clearance-grc (P-4; clearance docs/grc-push.md) pointed at the Vanta TEST DOUBLE in vanta-mock (55-clearance/vanta-mock;
@@ -458,7 +452,7 @@ spec:
               - to:
                   - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: autopilot-system}}
                     podSelector: {matchLabels: {app.kubernetes.io/name: people-dex}}
-                ports: [{protocol: TCP, port: 5556}, {protocol: TCP, port: 5557}]
+                ports: [{protocol: TCP, port: 5556}]
               - to: @@CLEARANCE_SLACK_IDP_PEERS@@
                 ports: [{protocol: TCP, port: @@CLEARANCE_SLACK_IDP_PORT@@}]
 #@end

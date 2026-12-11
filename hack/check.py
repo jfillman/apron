@@ -403,6 +403,10 @@ def violations(v, fleet=None):
             add("autopilot.peopleTlsClusterCA needs autopilot.peopleTls: it changes who signs people-dex's https certificate")
         if not on("components.clusterCA"):
             add("autopilot.peopleTlsClusterCA needs components.clusterCA: the ClusterIssuer hangar-cluster-ca and its Bundle ConfigMap")
+    if get(v, "autopilot.peopleTls") and on("autopilot.peopleTlsClusterCA") and on("clearance.slack.enabled"):
+        add("autopilot.peopleTls with autopilot.peopleTlsClusterCA cannot be set while clearance.slack.enabled: the Clearance chart renders one "
+            "oidc.jwksURL for the core, the API and clearance-slack, which moves to https :5557, and clearance-slack cannot take the public-roots "
+            "bundle until its chart has extraVolumes (a Clearance request is pending)")
     # trust-manager and the cluster CA (A-19, 10-crds-operators/trust-manager and cluster-ca)
     if on("components.trustManager"):
         if not on("components.certManager"):
