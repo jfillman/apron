@@ -106,10 +106,10 @@ and says, in cluster.yaml, what the Python gateway defaulted or assumed:
 The Go path renders no `hostAliases`, `.local` host or LAN address off a lab (a lab with `tower.hostAliasIP` gets the same alias as the Python gateway).
 The Go gateway also gets `get` on namespaces (`gateway-go-extras.yaml`).
 
-## The cluster CA (`components.trustManager`, `components.clusterCA`, off by default)
+## The cluster CA (`components.trustManager`, `components.clusterCA`, on by default with Clearance)
 
 One private CA for in-cluster https (A-19; hangar `specs/plans/a17-clearance-tls-rollout.md`, steps 1 and 2). cert-manager makes
-it and trust-manager publishes its certificate. Both switches are off by default, and with them off nothing here renders.
+it and trust-manager publishes its certificate. With `components.clearance` and `components.certManager` on, both switches default to true (SEC-3c, A-26; `docs/release-notes.md`); set either to `false` to restore the old behaviour. Elsewhere they are off, and with them off nothing here renders.
 
 | Key | Renders | Turn it on when |
 |---|---|---|
@@ -121,7 +121,9 @@ Kubernetes audit collector (`clearance.observe`) still sees trust-manager write 
 watches (once, and again when the CA changes): those writes show as out-of-band until a noise rule covers them. Remove the
 Bundle only after every workload that mounts its ConfigMap is gone, then the CA.
 
-## Clearance over https (`clearance.tls`, off by default)
+## Clearance over https (`clearance.tls`, on by default with the cluster CA)
+
+SEC-3c (A-26): with `components.clearance`, `components.certManager`, `components.trustManager` and `components.clusterCA` on (the first two turn the last two on) and charts that have the https values, `clearance.tls.enabled` defaults to true, `clearance.gate.url` to `https://clearance-core.<namespace>.svc:8443`, and each in-cluster client's CA ConfigMap to `hangar-cluster-ca`. Every default is in `apronlib.clearance_https_defaults`, which `apron render` and `apron check` share; a key in `cluster.yaml` always wins. The restore values are in `docs/release-notes.md`.
 
 The clearance chart's `tls.*` (clearance `docs/tls.md`, I-43; hangar `specs/plans/a17-clearance-tls-rollout.md`, steps 3 and 7).
 Unset, the render is unchanged.

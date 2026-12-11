@@ -38,7 +38,8 @@ new "${TMP}/ct-obs-bad" prod hangar-prod kind --repo-url https://github.com/acme
 out="$(python3 hack/render.py --cluster "${TMP}/ct-obs-bad/cluster.yaml" 2>&1 || true)"
 grep -qF "clearance.observe.caConfigMap is" <<<"${out}" && ok "collector: a bad ConfigMap name is refused" || bad "collector, bad name: ${out}"
 # The AWS collector
-new "${TMP}/ct-aws-off" dev hangar-dev kiac --repo-url https://github.com/acme/gitops-cluster-hangar-dev --scm-owner acme --tower-cluster hangar-prod "${AWS_SET[@]}"
+new "${TMP}/ct-aws-off" dev hangar-dev kiac --repo-url https://github.com/acme/gitops-cluster-hangar-dev --scm-owner acme --tower-cluster hangar-prod "${AWS_SET[@]}" \
+  --set clearance.tls.enabled=false   # SEC-3c: tls is on by default; false restores these http URLs
 render_ok "${TMP}/ct-aws-off" "AWS collector, TLS settings off"
 AO="${TMP}/ct-aws-off/58-clearance-observe-aws/application.yaml"
 has "${AO}" 'apiURL: "http://clearance-api[.]clearance-system[.]svc:8080"' "AWS collector off: apiURL is the in-cluster http one"
@@ -58,7 +59,7 @@ new "${TMP}/ct-aws-old" dev hangar-dev kiac --repo-url https://github.com/acme/g
 out="$(python3 hack/check.py --cluster "${TMP}/ct-aws-old/cluster.yaml" 2>&1)" && bad "AWS collector caConfigMap on chart 0.65.0 passed check" \
   || { grep -qF "observeAWSChart 0.66.0 or later" <<<"${out}" && ok "AWS collector: caConfigMap on chart 0.65.0 is refused by check" || bad "AWS collector, old chart: ${out}"; }
 new "${TMP}/ct-aws-nocm" dev hangar-dev kiac --repo-url https://github.com/acme/gitops-cluster-hangar-dev --scm-owner acme --tower-cluster hangar-prod "${AWS_SET[@]}" \
-  --set "clearance.observeAWS.apiURL=${AS}" --set versions.clearance.observeAWSChart=0.68.0
+  --set "clearance.observeAWS.apiURL=${AS}" --set versions.clearance.observeAWSChart=0.68.0 --set 'clearance.observeAWS.caConfigMap=""'
 out="$(python3 hack/check.py --cluster "${TMP}/ct-aws-nocm/cluster.yaml" 2>&1)" && bad "AWS collector https apiURL without caConfigMap passed check" \
   || { grep -qF "set clearance.observeAWS.caConfigMap" <<<"${out}" && ok "AWS collector: an https in-cluster apiURL without caConfigMap is refused by check" || bad "AWS collector, https without CA: ${out}"; }
 # The agent: coreURL apart from clearance.gate.url (the wait Job's url and the policy's pin stay on it)

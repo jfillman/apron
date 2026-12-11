@@ -74,8 +74,13 @@ spec:
             - name: GATEWAY_DSN
               valueFrom: {secretKeyRef: {name: autopilot-pg-app, key: uri}}
             # The Clearance core (55-clearance) decides every call and records it; its token is the projected one below.
-            - {name: CLEARANCE_CORE_URL, value: "http://clearance-core.@@CLEARANCE_NAMESPACE@@.svc:8080"}
+            - {name: CLEARANCE_CORE_URL, value: "@@AUTOPILOT_CLEARANCE_CORE_URL@@"}
             - {name: AUTOPILOT_AUDIENCE, value: clearance}
+#@if autopilot.gateway.clearanceCAConfigMap
+            # autopilot.gateway.clearanceCAConfigMap: the cluster CA (trust-manager's ConfigMap, key ca.crt) for the https Clearance URLs.
+            # SSL_CERT_FILE names the roots loaded for them; the image's /etc/ssl/certs directory is still read, so public hosts verify.
+            - {name: SSL_CERT_FILE, value: /etc/clearance-ca/ca.crt}
+#@end
             - {name: GLIDEPATH_API_URL, value: "http://glidepath-api.platform-system.svc:8080"}
             - {name: GLIDEPATH_ON_BEHALF_OF, value: "1"}
             - {name: AIRFRAME_CLUSTER, value: "@@CLUSTER_NAME@@"}
@@ -161,11 +166,20 @@ spec:
             readOnlyRootFilesystem: true
             capabilities: {drop: ["ALL"]}
           volumeMounts:
+#@if autopilot.gateway.clearanceCAConfigMap
+            - {name: clearance-ca, mountPath: /etc/clearance-ca, readOnly: true}
+#@end
             - {name: tmp, mountPath: /tmp}
             - {name: clearance-tokens, mountPath: /var/run/clearance, readOnly: true}
             - {name: core-token, mountPath: /var/run/secrets/tokens, readOnly: true}
             - {name: model-key, mountPath: /etc/clearance-model, readOnly: true}
       volumes:
+#@if autopilot.gateway.clearanceCAConfigMap
+        - name: clearance-ca
+          configMap:
+            name: "@@AUTOPILOT_CLEARANCE_CA_CONFIGMAP@@"
+            items: [{key: ca.crt, path: ca.crt}]
+#@end
         - name: tmp
           emptyDir: {sizeLimit: 16Mi}
         # Clearance's tokens, rotated by the kubelet: toward the broker's /agent-installation-token, and toward Tower's
