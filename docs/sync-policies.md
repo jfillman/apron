@@ -36,6 +36,15 @@ Made automated by AW-11 (they were manual): `argocd-platform-repo-creds`, `minio
 the control-plane cluster (`isControlPlane`) and stays manual elsewhere. To move an app from one list to the other, change its
 template, its line in the inventory and this table together.
 
+## Applications that need another Application's CRDs (OPS-4)
+
+On a fresh cluster Argo CD syncs every Application at once, so one can start before the CRDs it renders are served, and its default
+retry (5 tries) runs out ("failed to discover server resources for group version ... retried 5 times"). `sloth` (kube-prometheus-stack's
+PodMonitor and PrometheusRule), `opentelemetry-operator` (cert-manager's CRDs), `mongodb-kubernetes` and `analysis-catalog` (argo-rollouts'
+ClusterAnalysisTemplate) carry the same policy as `gateway`, `gateway-routes` and `trust-manager`: `SkipDryRunOnMissingResource=true`, and
+`retry` with limit 15, backoff 30s doubling to 5m (about an hour). The retry is the fix for any cluster, whatever the order the providers come up in;
+sync waves do not order separate Applications here, and a wave cannot wait for a manual provider. `tests/cases/72-crd-consumers-retry.sh` holds it.
+
 ## The alert
 
 `40-observability/argocd-sync-alerts/` renders, on every cluster with `components.observability`, a ServiceMonitor for Argo CD's

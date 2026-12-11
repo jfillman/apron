@@ -58,7 +58,17 @@ spec:
     server: https://kubernetes.default.svc
     namespace: sloth-system
   syncPolicy:
+    # OPS-4: on a fresh cluster this syncs before kube-prometheus-stack has installed the PodMonitor and PrometheusRule CRDs
+    # (monitoring.coreos.com/v1), and Argo CD gave up ("failed to discover server resources ... retried 5 times"). SkipDryRunOnMissingResource
+    # lets the rest apply; the retry (15 tries, 30s doubling to 5m: about an hour) runs it again until the CRDs are served.
     automated:
       selfHeal: true
     syncOptions:
+      - SkipDryRunOnMissingResource=true
       - CreateNamespace=true
+    retry:
+      limit: 15
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

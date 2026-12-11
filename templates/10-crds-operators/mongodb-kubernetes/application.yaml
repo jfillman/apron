@@ -108,6 +108,15 @@ spec:
     server: https://kubernetes.default.svc
     namespace: mongodb-kubernetes-system
   syncPolicy:
+    # OPS-4: on a fresh cluster its first sync can start before a CRD it needs is served, and gave up after the default 5 tries ("failed to discover server resources").
+    # SkipDryRunOnMissingResource and the retry (15 tries, 30s doubling to 5m: about an hour) cover the first sync on a fresh cluster.
     syncOptions:
+      - SkipDryRunOnMissingResource=true
       - CreateNamespace=true
       - ServerSideApply=true
+    retry:
+      limit: 15
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m
