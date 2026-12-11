@@ -111,6 +111,40 @@ if [ "${WORKERS}" -gt 0 ]; then
   echo "kind config: $(yq '.nodes | length' "${REPO}/hack/kind-config.yaml") nodes"
 fi
 
+# Capacity, part two (I-8): on the 4-CPU runner the platform Argo CD's repo-server is starved while ~100 apps render at once, and
+# its git and render calls hit their stock deadlines (run 48740267015: "DeadlineExceeded", "Failed to checkout FETCH_HEAD",
+# apps stuck at ComparisonError until the 2700s wait ran out). A slow runner is not a product defect, so only this test's copy
+# of the platform install.yaml changes (the render in templates/ and every profile are untouched): longer git, exec and
+# repo-server call deadlines, and the repo-server's parallelism 2, the value argocd.light already uses, so the builds queue
+# instead of thrashing. No pass/fail criterion below changes. The apps instance (argocd-apps) is left alone: its configuration
+# is a chart value its own self-healing Application owns, and none of the failing apps are read by it.
+# What the logs measured, and what they did not (run 48740267015, job "fresh cluster syncs (dev profile on kind)"):
+#   07:57:29.9Z  deployment.apps/argocd-repo-server serverside-applied (the repo-server's start; step 2)
+#   08:25:18.9Z  "== 6. every Argo CD app Synced and Healthy (up to 2700s)"
+#   09:10:35.5Z  "timed out after 2700s"; infisical: "ComparisonError: Failed to load target state: failed to generate manifest
+#                for source 1 of 1: rpc error: code = DeadlineExceeded desc = context deadline exceeded"
+#   09:10:40.4Z  glidepath-catalog, glidepath-control-plane, rekor: "Failed to checkout FETCH_HEAD: ... `git checkout --force
+#                FETCH_HEAD` failed exit status 128"
+#   09:10:48.2Z  argocd/argocd-repo-server-dcd7d5cc4-64tv5 "Readiness probe failed: ... context deadline exceeded"
+# Neither the repo-server's ready time nor any manifest-generation duration was logged, so the values below are not fitted to
+# a measured time: they are 4-20x the stock deadlines (git request 15s, exec 90s, repo-server wait 60s) chosen to clear a
+# starved runner, and the three runs on apron#372 are the evidence they suffice.
+INSTALL="${REPO}/01-argocd-platform/install.yaml"
+[ "$(grep -c '^  reposerver.repo.cache.expiration: 3m$' "${INSTALL}")" = 1 ] || die "argocd-cmd-params-cm anchor not found once in ${INSTALL}"
+[ "$(grep -c '^        - name: ARGOCD_GIT_REQUEST_TIMEOUT$' "${INSTALL}")" = 1 ] || die "repo-server env anchor not found once in ${INSTALL}"
+awk '
+  /^  reposerver.repo.cache.expiration: 3m$/ {
+    print
+    print "  reposerver.git.request.timeout: \"120s\""
+    print "  reposerver.parallelism.limit: \"2\""
+    print "  controller.repo.server.timeout.seconds: \"300\""
+    print "  server.repo.server.timeout.seconds: \"300\""
+    next }
+  /^        - name: ARGOCD_GIT_REQUEST_TIMEOUT$/ { print "        - name: ARGOCD_EXEC_TIMEOUT"; print "          value: 300s" }
+  { print }' "${INSTALL}" >"${INSTALL}.new" && mv "${INSTALL}.new" "${INSTALL}"
+publish "Argo CD timeouts and repo-server parallelism for the slow runner (CI capacity)"
+echo "argocd repo-server: git request timeout 120s, exec timeout 300s, parallelism 2; controller and server wait 300s"
+
 step "2. apron up (cluster, Calico, Argo CD; stops at the hand-planted Secrets)"
 "${APRON}/apron" up --out "${REPO}" --yes
 
