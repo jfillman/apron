@@ -111,6 +111,29 @@ if [ "${WORKERS}" -gt 0 ]; then
   echo "kind config: $(yq '.nodes | length' "${REPO}/hack/kind-config.yaml") nodes"
 fi
 
+# Capacity, part two (I-8): on the 4-CPU runner the platform Argo CD's repo-server is starved while ~100 apps render at once, and
+# its git and render calls hit their stock deadlines (run 48740267015: "DeadlineExceeded", "Failed to checkout FETCH_HEAD",
+# apps stuck at ComparisonError until the 2700s wait ran out). A slow runner is not a product defect, so only this test's copy
+# of the platform install.yaml changes (the render in templates/ and every profile are untouched): longer git, exec and
+# repo-server call deadlines, and the repo-server's parallelism 2, the value argocd.light already uses, so the builds queue
+# instead of thrashing. No pass/fail criterion below changes. The apps instance (argocd-apps) is left alone: its configuration
+# is a chart value its own self-healing Application owns, and none of the failing apps are read by it.
+INSTALL="${REPO}/01-argocd-platform/install.yaml"
+[ "$(grep -c '^  reposerver.repo.cache.expiration: 3m$' "${INSTALL}")" = 1 ] || die "argocd-cmd-params-cm anchor not found once in ${INSTALL}"
+[ "$(grep -c '^        - name: ARGOCD_GIT_REQUEST_TIMEOUT$' "${INSTALL}")" = 1 ] || die "repo-server env anchor not found once in ${INSTALL}"
+awk '
+  /^  reposerver.repo.cache.expiration: 3m$/ {
+    print
+    print "  reposerver.git.request.timeout: \"120s\""
+    print "  reposerver.parallelism.limit: \"2\""
+    print "  controller.repo.server.timeout.seconds: \"300\""
+    print "  server.repo.server.timeout.seconds: \"300\""
+    next }
+  /^        - name: ARGOCD_GIT_REQUEST_TIMEOUT$/ { print "        - name: ARGOCD_EXEC_TIMEOUT"; print "          value: 300s" }
+  { print }' "${INSTALL}" >"${INSTALL}.new" && mv "${INSTALL}.new" "${INSTALL}"
+publish "Argo CD timeouts and repo-server parallelism for the slow runner (CI capacity)"
+echo "argocd repo-server: git request timeout 120s, exec timeout 300s, parallelism 2; controller and server wait 300s"
+
 step "2. apron up (cluster, Calico, Argo CD; stops at the hand-planted Secrets)"
 "${APRON}/apron" up --out "${REPO}" --yes
 
