@@ -154,7 +154,7 @@ def store_wait(message):
 def excusable(app):
     """A secret-store-dependent app is excused only for health that is a wait on the store. Never excused: an app that does
     not exist, one with a ComparisonError (or other *Error) condition, one whose operation phase is Error, any resource whose
-    sync failed (SyncFailed, or a hook that Failed/Errored) whatever its kind, and one whose operation Failed without an
+    sync failed (SyncFailed, or a hook that Failed/Errored) whatever its kind, except an ExternalSecret whose message is a store wait, and one whose operation Failed without an
     applied ExternalSecret whose health message is a store wait to account for it. A missing namespace, a bad manifest or an
     apply error is a render bug, so it stays a failure. Its sync status may be OutOfSync while hooks retry."""
     if app is None:
@@ -169,6 +169,8 @@ def excusable(app):
     for r in results:
         # Argo CD 3.5 also writes hookPhase=Failed on an ordinary resource whose health is Degraded, so a failed hook phase
         # counts only for a resource that is a hook (hookType set); SyncFailed counts for every resource.
+        if r.get("kind") == "ExternalSecret" and r.get("status") == "SyncFailed" and not r.get("hookType") and store_wait(r.get("message")):
+            continue  # Argo CD marks an ExternalSecret that is Degraded waiting on the store as SyncFailed with that health message
         if r.get("status") == "SyncFailed" or (r.get("hookType") and r.get("hookPhase") in ("Failed", "Error")):
             return False
     if op.get("phase") == "Failed":
