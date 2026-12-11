@@ -34,6 +34,32 @@ has "${TP}" 'cidr": "192.0.2.1/32"' "targets (prod): egress to the core's addres
 has "${TP}" 'schedule: "3-59/15 \* \* \* \*"' "targets (prod): every 15 minutes, at minute 3"
 if grep -qE 'automountServiceAccountToken: true|hostNetwork|privileged: true' "${TP}"; then bad "targets (prod): the publisher is not locked down"; else ok "targets (prod): the Job mounts no default token, no host network, no privilege"; fi
 has "${TMP}/tgt-prod/59-clearance-targets/application.yaml" 'path: 59-clearance-targets' "targets (prod): its own Application"
+# clearance.gate.caConfigMap (SEC-7): the publisher mounts the CA and verifies against it; unset, the render has no CA wiring.
+if grep -qE 'clearance-ca|SSL_CERT_FILE|caConfigMap|#@' "${TP}"; then bad "targets (prod): CA wiring rendered without clearance.gate.caConfigMap"; else ok "targets (prod): no CA wiring without clearance.gate.caConfigMap"; fi
+mkdir -p "${TMP}/tgt-prod-ca"
+python3 - "${TMP}/tgt-prod/cluster.yaml" "${TMP}/tgt-prod-ca/cluster.yaml" <<'PY'
+import sys, yaml
+c = yaml.safe_load(open(sys.argv[1]))
+c["clearance"]["gate"]["caConfigMap"] = "hangar-cluster-ca"
+c["clearance"]["gate"]["url"] = "https://clearance.hangar-dev.local"
+yaml.safe_dump(c, open(sys.argv[2], "w"))
+PY
+render_ok "${TMP}/tgt-prod-ca" "targets on (prod), https gate.url and caConfigMap"
+TPC="${TMP}/tgt-prod-ca/59-clearance-targets/publisher.yaml"
+has "${TPC}" 'value: "https://clearance.hangar-dev.local"' "targets (ca): publishes to the https gate URL"
+has "${TPC}" '\{name: SSL_CERT_FILE, value: /etc/clearance-ca/ca.crt\}' "targets (ca): urllib verifies against the mounted CA (SSL_CERT_FILE)"
+has "${TPC}" '\{name: clearance-ca, mountPath: /etc/clearance-ca, readOnly: true\}' "targets (ca): the CA is mounted read-only"
+has "${TPC}" 'name: "hangar-cluster-ca"' "targets (ca): the volume is the cluster CA's ConfigMap"
+has "${TPC}" 'items: \[\{key: ca.crt, path: ca.crt\}\]' "targets (ca): only ca.crt is projected"
+python3 - "${TPC}" <<'PY' && ok "targets (ca): the CronJob parses; volume and mount agree" || bad "targets (ca): CronJob CA wiring inconsistent"
+import sys, yaml
+cj = next(d for d in yaml.safe_load_all(open(sys.argv[1])) if d and d["kind"] == "CronJob")
+pod = cj["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+c = pod["containers"][0]
+assert {"name": "SSL_CERT_FILE", "value": "/etc/clearance-ca/ca.crt"} in c["env"]
+assert any(m["name"] == "clearance-ca" and m["readOnly"] for m in c["volumeMounts"])
+assert any(v["name"] == "clearance-ca" and v["configMap"]["name"] == "hangar-cluster-ca" for v in pod["volumes"])
+PY
 # enforce mode flips the Argo CD gate's declared mode; an unprotected environment's Glidepath gate flags
 mkdir -p "${TMP}/tgt-prod-enf"
 python3 - "${TMP}/tgt-prod/cluster.yaml" "${TMP}/tgt-prod-enf/cluster.yaml" <<'PY'
@@ -60,6 +86,36 @@ new "${TMP}/tgt-dev" dev hangar-dev kiac --repo-url https://github.com/acme/gito
 render_ok "${TMP}/tgt-dev" "targets on (dev, the core)"
 EXPECT_DEV='{"targets": [{"env": "lab", "gates": [{"instance": "github:repo:acme/infra:ref:refs/heads/main", "mode": "enforce", "type": "g-tf"}], "group": "111122223333", "id": "aws.111122223333", "kind": "aws-account", "name": "aws-lab", "observers": [{"provider": "observe-aws", "source": "observe-aws"}], "owner": "group:default/admins", "scope": "111122223333"}, {"gates": [], "group": "hangar-dev", "id": "hangar-dev.observe-rehearsal", "kind": "k8s-namespace", "name": "observe-rehearsal", "observers": [{"provider": "observe-k8s", "source": "k8s-audit-webhook"}], "registry": "ground", "scope": "hangar-dev"}]}'
 [ "$(targets_json "${TMP}/tgt-dev")" = "${EXPECT_DEV}" ] && ok "targets (dev): the AWS account (scope = the account, G-TF from cluster.yaml) and the rehearsal namespace (no app: no gates), Ground" || bad "targets (dev): unexpected set: $(targets_json "${TMP}/tgt-dev")"
+# The core's own cluster with an https gate.url to its in-cluster Service and clearance.gate.caConfigMap: no hostAlias needed, egress to the core pod on 8443.
+mkdir -p "${TMP}/tgt-dev-tls"
+python3 - "${TMP}/tgt-dev/cluster.yaml" "${TMP}/tgt-dev-tls/cluster.yaml" <<'PY'
+import sys, yaml
+c = yaml.safe_load(open(sys.argv[1]))
+c["clearance"].setdefault("gate", {}).update({"url": "https://clearance-core.clearance-system.svc:8443", "caConfigMap": "hangar-cluster-ca"})
+c["clearance"]["observe"]["caConfigMap"] = "hangar-cluster-ca"
+c["clearance"]["observeAWS"]["caConfigMap"] = "hangar-cluster-ca"
+yaml.safe_dump(c, open(sys.argv[2], "w"))
+PY
+render_ok "${TMP}/tgt-dev-tls" "targets on (dev, the core), in-cluster https gate.url and caConfigMap"
+TDT="${TMP}/tgt-dev-tls/59-clearance-targets/publisher.yaml"
+python3 - "${TDT}" <<'PY' && ok "targets (dev, https): egress to the core's pod (clearance-system, clearance-core) on TCP 8443, no hostAlias" || bad "targets (dev, https): egress wrong"
+import sys, yaml
+np = next(d for d in yaml.safe_load_all(open(sys.argv[1])) if d and d["kind"] == "NetworkPolicy" and d["metadata"]["name"] == "clearance-targets-core")
+(rule,) = np["spec"]["egress"]
+(peer,) = rule["to"]
+assert peer["namespaceSelector"]["matchLabels"] == {"kubernetes.io/metadata.name": "clearance-system"}, peer
+assert peer["podSelector"]["matchLabels"] == {"app.kubernetes.io/name": "clearance-core"}, peer
+assert rule["ports"] == [{"protocol": "TCP", "port": 8443}], rule
+PY
+has "${TDT}" '\{name: SSL_CERT_FILE, value: /etc/clearance-ca/ca.crt\}' "targets (dev, https): the CA is wired"
+# ...but with a hostAlias for that name the core is elsewhere: the egress stays pinned to the address.
+python3 - "${TMP}/tgt-dev-tls/cluster.yaml" <<'PY'
+import sys, yaml
+c = yaml.safe_load(open(sys.argv[1])); c["clearance"]["gate"]["hostAlias"] = "192.0.2.7=clearance-core.clearance-system.svc"
+yaml.safe_dump(c, open(sys.argv[1], "w"))
+PY
+render_ok "${TMP}/tgt-dev-tls" "targets on (dev), own-core https URL with a hostAlias"
+has "${TDT}" 'cidr": "192.0.2.7/32"' "targets (dev, https): a hostAlias keeps the egress pinned to its address"
 TC="${TMP}/tgt-dev/55-clearance/clearance/application.yaml"
 has "${TMP}/tgt-dev/55-clearance/clearance-config/routes.yaml" 'value: "\^/v1/targets/\[a-z0-9\]\[a-z0-9-\]\*\$"' "targets (dev): the Gateway routes a remote publisher's PUT /v1/targets/<source> to the core"
 # I-81: a remote gate agent (clearance.feedReaders) reads the core's protection state and reports its own cluster's pairs

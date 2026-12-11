@@ -1219,12 +1219,18 @@ def clearance_targets_tokens(v, g):
     targets.sort(key=lambda t: t["id"])
     doc = json.dumps({"targets": targets}, indent=2, sort_keys=True)
     egress = []
-    if core_here and not g("clearance.gate.url", ""):
+    # The in-cluster core: clearance.gate.url unset, or naming this cluster's own core Service (clearance-core[.<ns>[.svc[.cluster.local]]]),
+    # http on 8080 or https on 8443 (clearance.tls.enabled, with clearance.gate.caConfigMap): the egress is the core's pod and the URL's port.
+    parsed = urllib.parse.urlparse(url)
+    host = (parsed.hostname or "").rstrip(".")
+    # A clearance.gate.hostAlias overrides the name (the core is elsewhere, reached by that address): then the pinned rule applies.
+    own_core = bool(g("clearance.gate.url", "")) and not _host_alias(g, "clearance.gate.hostAlias")[0] and host in (
+        "clearance-core", f"clearance-core.{ns_of_core}", f"clearance-core.{ns_of_core}.svc", f"clearance-core.{ns_of_core}.svc.cluster.local")
+    if core_here and (not g("clearance.gate.url", "") or own_core):
         egress = [{"to": [{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": ns_of_core}},
                            "podSelector": {"matchLabels": {"app.kubernetes.io/name": "clearance-core"}}}],
-                   "ports": [{"protocol": "TCP", "port": 8080}]}]
+                   "ports": [{"protocol": "TCP", "port": (parsed.port or (443 if parsed.scheme == "https" else 80)) if own_core else 8080}]}]
     else:
-        parsed = urllib.parse.urlparse(url)
         port = parsed.port or (443 if parsed.scheme == "https" else 80)
         ip, _hosts = _host_alias(g, "clearance.gate.hostAlias")
         if not ip:

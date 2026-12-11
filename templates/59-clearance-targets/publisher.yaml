@@ -129,6 +129,12 @@ spec:
               env:
                 - {name: CLEARANCE_URL, value: "@@CLEARANCE_TARGETS_URL@@"}
                 - {name: TARGETS_SOURCE, value: "@@CLEARANCE_TARGETS_SOURCE@@"}
+#@if clearance.gate.caConfigMap
+                # clearance.gate.caConfigMap (SEC-7): the CA an https clearance.gate.url is verified against, the cluster CA's
+                # ConfigMap (key ca.crt) in this namespace. urllib's default context reads the roots OpenSSL's SSL_CERT_FILE names, so
+                # this file replaces the image's roots for this Job, which calls the core and nothing else. A missing ConfigMap keeps the pod from starting.
+                - {name: SSL_CERT_FILE, value: /etc/clearance-ca/ca.crt}
+#@end
               resources:
                 requests: {cpu: 10m, memory: 32Mi}
                 limits: {memory: 64Mi}
@@ -139,6 +145,9 @@ spec:
               volumeMounts:
                 - {name: targets, mountPath: /targets, readOnly: true}
                 - {name: tokens, mountPath: /var/run/secrets/tokens, readOnly: true}
+#@if clearance.gate.caConfigMap
+                - {name: clearance-ca, mountPath: /etc/clearance-ca, readOnly: true}
+#@end
           volumes:
             - name: targets
               configMap: {name: clearance-targets}
@@ -146,6 +155,12 @@ spec:
               projected:
                 sources:
                   - serviceAccountToken: {path: clearance, audience: clearance, expirationSeconds: 600}
+#@if clearance.gate.caConfigMap
+            - name: clearance-ca
+              configMap:
+                name: "@@CLEARANCE_GATE_CA_CONFIGMAP@@"
+                items: [{key: ca.crt, path: ca.crt}]
+#@end
 ---
 # Egress: DNS and the core, nothing else. Ingress: none (a Job serves nothing).
 apiVersion: networking.k8s.io/v1
