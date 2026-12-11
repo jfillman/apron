@@ -118,6 +118,17 @@ fi
 # repo-server call deadlines, and the repo-server's parallelism 2, the value argocd.light already uses, so the builds queue
 # instead of thrashing. No pass/fail criterion below changes. The apps instance (argocd-apps) is left alone: its configuration
 # is a chart value its own self-healing Application owns, and none of the failing apps are read by it.
+# What the logs measured, and what they did not (run 48740267015, job "fresh cluster syncs (dev profile on kind)"):
+#   07:57:29.9Z  deployment.apps/argocd-repo-server serverside-applied (the repo-server's start; step 2)
+#   08:25:18.9Z  "== 6. every Argo CD app Synced and Healthy (up to 2700s)"
+#   09:10:35.5Z  "timed out after 2700s"; infisical: "ComparisonError: Failed to load target state: failed to generate manifest
+#                for source 1 of 1: rpc error: code = DeadlineExceeded desc = context deadline exceeded"
+#   09:10:40.4Z  glidepath-catalog, glidepath-control-plane, rekor: "Failed to checkout FETCH_HEAD: ... `git checkout --force
+#                FETCH_HEAD` failed exit status 128"
+#   09:10:48.2Z  argocd/argocd-repo-server-dcd7d5cc4-64tv5 "Readiness probe failed: ... context deadline exceeded"
+# Neither the repo-server's ready time nor any manifest-generation duration was logged, so the values below are not fitted to
+# a measured time: they are 4-20x the stock deadlines (git request 15s, exec 90s, repo-server wait 60s) chosen to clear a
+# starved runner, and the three runs on apron#372 are the evidence they suffice.
 INSTALL="${REPO}/01-argocd-platform/install.yaml"
 [ "$(grep -c '^  reposerver.repo.cache.expiration: 3m$' "${INSTALL}")" = 1 ] || die "argocd-cmd-params-cm anchor not found once in ${INSTALL}"
 [ "$(grep -c '^        - name: ARGOCD_GIT_REQUEST_TIMEOUT$' "${INSTALL}")" = 1 ] || die "repo-server env anchor not found once in ${INSTALL}"
