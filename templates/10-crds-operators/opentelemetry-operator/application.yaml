@@ -43,8 +43,17 @@ spec:
     server: https://kubernetes.default.svc
     namespace: opentelemetry-operator-system
   syncPolicy:
+    # OPS-4: on a fresh cluster this syncs before cert-manager has installed its CRDs (cert-manager.io/v1 Certificate and Issuer).
+    # SkipDryRunOnMissingResource lets the rest apply; the retry (15 tries, 30s doubling to 5m: about an hour) runs it again until they are served.
     automated:
       selfHeal: true
     syncOptions:
+      - SkipDryRunOnMissingResource=true
       - CreateNamespace=true
       - ServerSideApply=true
+    retry:
+      limit: 15
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

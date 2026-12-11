@@ -25,3 +25,14 @@ spec:
     automated:
       prune: true
       selfHeal: true
+    # OPS-4: its ClusterAnalysisTemplates need the argo-rollouts CRD, a manual sync on some clusters, so on a fresh cluster this
+    # Application synced before argoproj.io/v1alpha1 ClusterAnalysisTemplate was served and gave up. SkipDryRunOnMissingResource and the retry
+    # (15 tries, 30s doubling to 5m: about an hour) run it again until the CRD is there.
+    syncOptions:
+      - SkipDryRunOnMissingResource=true
+    retry:
+      limit: 15
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m
