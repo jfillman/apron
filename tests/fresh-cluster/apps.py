@@ -163,7 +163,7 @@ def excusable(app):
     if any(str(c.get("type", "")).endswith("Error") for c in st.get("conditions") or []):
         return False
     op = st.get("operationState") or {}
-    if op.get("phase") == "Error":
+    if not op.get("phase") or op.get("phase") == "Error":  # no operation: its sync never started, so nothing is installed
         return False
     results = (op.get("syncResult") or {}).get("resources") or []
     for r in results:

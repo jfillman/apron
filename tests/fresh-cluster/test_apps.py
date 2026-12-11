@@ -124,7 +124,7 @@ class Judge(unittest.TestCase):
 
     def test_secret_store_dependent_app_is_excused_for_health_only(self):
         items = [i for i in self.healthy()["items"] if i["metadata"]["name"] != "glidepath-control-plane"]
-        items.append(live("glidepath-control-plane", health="Degraded"))
+        items.append(live("glidepath-control-plane", health="Degraded", op="Running"))
         down = {"items": items}
         failures, _ = apps.judge(self.decl, down)  # store Ready (or unknown): nothing excused
         self.assertEqual([f[0] for f in failures], ["glidepath-control-plane"])
@@ -161,7 +161,9 @@ class Judge(unittest.TestCase):
                          live("glidepath-control-plane", health="Degraded", op="Error", message="boom"),
                          live("glidepath-control-plane", sync="OutOfSync", health="Degraded", op="Failed", message="boom")):
             self.assertFalse(self.excused(cond_app))
-        self.assertTrue(self.excused(live("glidepath-control-plane", health="Degraded")))
+        # an app whose sync never started (no operation at all) is never excused
+        self.assertFalse(self.excused(live("glidepath-control-plane", sync="OutOfSync", health="Missing")))
+        self.assertTrue(self.excused(live("glidepath-control-plane", health="Degraded", op="Succeeded")))
 
     def test_externalsecret_sync_failure_or_apply_error_is_never_excused(self):
         bad = {"kind": "ExternalSecret", "namespace": "x", "name": "e", "status": "SyncFailed", "message": "admission webhook denied"}
