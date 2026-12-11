@@ -486,9 +486,9 @@ def violations(v, fleet=None):
     # clearance.gate.rolloutOrder (I-77): the rollout-order hook in argocd-apps-install, on by default with the gate; false turns it off.
     if on("clearance.gate.enabled") and get(v, "clearance.gate.rolloutOrder") is not None and not isinstance(get(v, "clearance.gate.rolloutOrder"), bool):
         add("clearance.gate.rolloutOrder is true or false (README.md, \"Rollout order for Clearance releases\")")
-    # The target registry publisher calls clearance.gate.url and has no CA setting (its chart in clearance 0.54.0): an https URL to
-    # the in-cluster core is signed by a private CA it cannot trust (CodeRabbit on #270). The audit collector and the AWS collector
-    # have one (clearance.observe.caConfigMap, clearance.observeAWS.caConfigMap) and their own core URL (clearance.observe.coreURL,
+    # The target registry publisher calls clearance.gate.url: an https URL to the in-cluster core is signed by a private CA, so it
+    # needs clearance.gate.caConfigMap (the publisher mounts it as SSL_CERT_FILE). The audit collector and the AWS collector
+    # have their own (clearance.observe.caConfigMap, clearance.observeAWS.caConfigMap) and their own core URL (clearance.observe.coreURL,
     # clearance.observeAWS.coreURL, else clearance.gate.url); the AWS collector's clearance-api URL too (clearance.observeAWS.apiURL).
     # The new client settings are checked here first, so the classification below parses only a value render accepts.
     client_bad = False
@@ -514,9 +514,9 @@ def violations(v, fleet=None):
             return host
         return ""
     gate_host = _in_cluster_https(get(v, "clearance.gate.url"))
-    if gate_host and on("clearance.targets.enabled"):
+    if gate_host and on("clearance.targets.enabled") and not get(v, "clearance.gate.caConfigMap"):
         add(f"clearance.gate.url is https to the in-cluster core ({gate_host}), whose certificate a private CA signs, and the target registry "
-            "publisher (clearance.targets.enabled) has no CA setting to trust it: keep clearance.gate.url on http until it has one")
+            "publisher (clearance.targets.enabled) is not set to trust it: set clearance.gate.caConfigMap (the cluster CA's ConfigMap) or keep clearance.gate.url on http")
     agent_on = (get(v, "zone") == "upper" or on("clearance.gate.lowerZone")) and on("clearance.gate.enabled") and bool(get(v, "clearance.gate.agent"))
     for key, who, urls, ca in (
             ("clearance.observe.enabled", "the audit collector", ("clearance.observe.coreURL", "clearance.gate.url"), "clearance.observe.caConfigMap"),

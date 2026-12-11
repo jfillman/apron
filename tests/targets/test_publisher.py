@@ -2,11 +2,18 @@
 dropped connection or 502/503/504, no retry on a refusal. No cluster, no network."""
 
 import http.client
+import http.server
 import io
 import json
 import os
 import pathlib
 import re
+import shutil
+import ssl
+import subprocess
+import sys
+import tempfile
+import threading
 import unittest
 import urllib.error
 from unittest import mock
@@ -113,6 +120,63 @@ class Publish(unittest.TestCase):
         self.assertEqual(len({id(r) for r in seen}), 2)
         self.assertEqual(seen[0].get_header("Connection"), "close")
         self.assertEqual(seen[0].get_method(), "PUT")
+
+
+@unittest.skipUnless(shutil.which("openssl"), "openssl not installed")
+class CAFile(unittest.TestCase):
+    """The CronJob sets SSL_CERT_FILE to the mounted ca.crt: urllib's default context then verifies an https URL against it."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        d = self.dir
+        run = lambda *a: subprocess.run(a, cwd=d, check=True, capture_output=True)  # noqa: E731
+        run("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "ca.key", "-out", "ca.crt", "-days", "2",
+            "-subj", "/CN=test-ca", "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign", "-addext", "subjectKeyIdentifier=hash")
+        run("openssl", "req", "-newkey", "rsa:2048", "-nodes", "-keyout", "srv.key", "-out", "srv.csr", "-subj", "/CN=localhost")
+        pathlib.Path(d, "ext").write_text("[ext]\nsubjectAltName=DNS:localhost,IP:127.0.0.1\nauthorityKeyIdentifier=keyid\n")
+        run("openssl", "x509", "-req", "-in", "srv.csr", "-CA", "ca.crt", "-CAkey", "ca.key", "-CAcreateserial", "-out", "srv.crt",
+            "-days", "2", "-extfile", "ext", "-extensions", "ext")
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(f"{d}/srv.crt", f"{d}/srv.key")
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_PUT(self):
+                self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                body = b'{"changed": false, "digest": "d", "seq": 1}'
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+
+        self.srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+        self.srv.socket = ctx.wrap_socket(self.srv.socket, server_side=True)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.addCleanup(self.srv.server_close)
+        self.addCleanup(self.srv.shutdown)
+        self.url = f"https://localhost:{self.srv.server_address[1]}"
+
+    def child(self, ca):
+        env = {k: v for k, v in os.environ.items() if k != "SSL_CERT_FILE"}
+        env.update(CLEARANCE_URL=self.url, TARGETS_SOURCE="src")
+        if ca:
+            env["SSL_CERT_FILE"] = f"{self.dir}/ca.crt"
+        code = ("import urllib.request as u, sys; "
+                "r = urllib.request.Request(sys.argv[1] + '/v1/targets/src', method='PUT', data=b'{}'); "
+                "print(u.urlopen(r, timeout=10).status)").replace("urllib.request.Request", "u.Request")
+        return subprocess.run([sys.executable, "-I", "-c", code, self.url], env=env, capture_output=True, text=True)
+
+    def test_verifies_against_the_mounted_ca(self):
+        r = self.child(ca=True)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "200"), r.stderr)
+
+    def test_private_ca_is_refused_without_it(self):
+        r = self.child(ca=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("CERTIFICATE_VERIFY_FAILED", r.stderr)
 
 
 if __name__ == "__main__":

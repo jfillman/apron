@@ -34,6 +34,32 @@ has "${TP}" 'cidr": "192.0.2.1/32"' "targets (prod): egress to the core's addres
 has "${TP}" 'schedule: "3-59/15 \* \* \* \*"' "targets (prod): every 15 minutes, at minute 3"
 if grep -qE 'automountServiceAccountToken: true|hostNetwork|privileged: true' "${TP}"; then bad "targets (prod): the publisher is not locked down"; else ok "targets (prod): the Job mounts no default token, no host network, no privilege"; fi
 has "${TMP}/tgt-prod/59-clearance-targets/application.yaml" 'path: 59-clearance-targets' "targets (prod): its own Application"
+# clearance.gate.caConfigMap (SEC-7): the publisher mounts the CA and verifies against it; unset, the render has no CA wiring.
+if grep -qE 'clearance-ca|SSL_CERT_FILE|caConfigMap|#@' "${TP}"; then bad "targets (prod): CA wiring rendered without clearance.gate.caConfigMap"; else ok "targets (prod): no CA wiring without clearance.gate.caConfigMap"; fi
+mkdir -p "${TMP}/tgt-prod-ca"
+python3 - "${TMP}/tgt-prod/cluster.yaml" "${TMP}/tgt-prod-ca/cluster.yaml" <<'PY'
+import sys, yaml
+c = yaml.safe_load(open(sys.argv[1]))
+c["clearance"]["gate"]["caConfigMap"] = "hangar-cluster-ca"
+c["clearance"]["gate"]["url"] = "https://clearance.hangar-dev.local"
+yaml.safe_dump(c, open(sys.argv[2], "w"))
+PY
+render_ok "${TMP}/tgt-prod-ca" "targets on (prod), https gate.url and caConfigMap"
+TPC="${TMP}/tgt-prod-ca/59-clearance-targets/publisher.yaml"
+has "${TPC}" 'value: "https://clearance.hangar-dev.local"' "targets (ca): publishes to the https gate URL"
+has "${TPC}" '\{name: SSL_CERT_FILE, value: /etc/clearance-ca/ca.crt\}' "targets (ca): urllib verifies against the mounted CA (SSL_CERT_FILE)"
+has "${TPC}" '\{name: clearance-ca, mountPath: /etc/clearance-ca, readOnly: true\}' "targets (ca): the CA is mounted read-only"
+has "${TPC}" 'name: "hangar-cluster-ca"' "targets (ca): the volume is the cluster CA's ConfigMap"
+has "${TPC}" 'items: \[\{key: ca.crt, path: ca.crt\}\]' "targets (ca): only ca.crt is projected"
+python3 - "${TPC}" <<'PY' && ok "targets (ca): the CronJob parses; volume and mount agree" || bad "targets (ca): CronJob CA wiring inconsistent"
+import sys, yaml
+cj = next(d for d in yaml.safe_load_all(open(sys.argv[1])) if d and d["kind"] == "CronJob")
+pod = cj["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+c = pod["containers"][0]
+assert {"name": "SSL_CERT_FILE", "value": "/etc/clearance-ca/ca.crt"} in c["env"]
+assert any(m["name"] == "clearance-ca" and m["readOnly"] for m in c["volumeMounts"])
+assert any(v["name"] == "clearance-ca" and v["configMap"]["name"] == "hangar-cluster-ca" for v in pod["volumes"])
+PY
 # enforce mode flips the Argo CD gate's declared mode; an unprotected environment's Glidepath gate flags
 mkdir -p "${TMP}/tgt-prod-enf"
 python3 - "${TMP}/tgt-prod/cluster.yaml" "${TMP}/tgt-prod-enf/cluster.yaml" <<'PY'

@@ -86,8 +86,17 @@ PYG
 out="$(python3 hack/check.py --cluster "${TLSDIR}/gurl/cluster.yaml" 2>&1)"
 if grep -qF "target registry publisher (clearance.gate.url is plain http)" <<<"${out}"; then bad "plainHttp false: the publisher is named as a plain-http caller although gate.url is https"; else ok "plainHttp false: the publisher on an https gate.url is not a plain-http caller"; fi
 # ...but an https gate.url to the in-cluster core is refused while the publisher (or the audit collector) cannot trust its private CA.
-grep -qF "the target registry publisher (clearance.targets.enabled) has no CA setting" <<<"${out}" \
-  && ok "https gate.url to the in-cluster core: refused while the publisher has no CA setting (CodeRabbit on #270)" || bad "https gate.url, publisher without a CA: ${out}"
+grep -qF "the target registry publisher (clearance.targets.enabled) is not set to trust it: set clearance.gate.caConfigMap" <<<"${out}" \
+  && ok "https gate.url to the in-cluster core: refused while the publisher has no clearance.gate.caConfigMap (CodeRabbit on #270)" || bad "https gate.url, publisher without a CA: ${out}"
+# ...and accepted for the publisher once clearance.gate.caConfigMap is set (it mounts the CA).
+python3 - "${TLSDIR}/gurl/cluster.yaml" <<'PYG'
+import sys, yaml
+p = sys.argv[1]; d = yaml.safe_load(open(p))
+d["clearance"]["gate"]["caConfigMap"] = "hangar-cluster-ca"
+yaml.safe_dump(d, open(p, "w"), sort_keys=False)
+PYG
+out="$(python3 hack/check.py --cluster "${TLSDIR}/gurl/cluster.yaml" 2>&1)"
+if grep -qF "target registry publisher (clearance.targets.enabled)" <<<"${out}"; then bad "https gate.url with clearance.gate.caConfigMap: the publisher is still refused: ${out}"; else ok "https gate.url with clearance.gate.caConfigMap: the publisher is not refused"; fi
 # SEC-7: the Gateway ends TLS for the core's and the API's hosts (gatewayHTTPS), and another cluster's CA is a Bundle source.
 GW="10-crds-operators/traefik/gateway.yaml"
 GWT="55-clearance/clearance-config/gateway-tls.yaml"
