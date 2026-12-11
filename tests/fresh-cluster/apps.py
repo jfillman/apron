@@ -165,12 +165,16 @@ def excusable(app):
     op = st.get("operationState") or {}
     if op.get("phase") == "Error":
         return False
-    for r in (op.get("syncResult") or {}).get("resources") or []:
-        if r.get("status") == "SyncFailed" or r.get("hookPhase") in ("Failed", "Error"):
+    results = (op.get("syncResult") or {}).get("resources") or []
+    for r in results:
+        # Argo CD 3.5 also writes hookPhase=Failed on an ordinary resource whose health is Degraded, so a failed hook phase
+        # counts only for a resource that is a hook (hookType set); SyncFailed counts for every resource.
+        if r.get("status") == "SyncFailed" or (r.get("hookType") and r.get("hookPhase") in ("Failed", "Error")):
             return False
     if op.get("phase") == "Failed":
-        return any(r.get("kind") == "ExternalSecret" and (r.get("health") or {}).get("status") in ("Degraded", "Progressing", "Missing")
-                   and store_wait((r.get("health") or {}).get("message")) for r in st.get("resources") or [])
+        # Resource health is not in the Application object here (the controller does not persist it), so the evidence is the
+        # sync result's own message for an ExternalSecret that applied (not SyncFailed): a store wait, not an apply error.
+        return any(r.get("kind") == "ExternalSecret" and store_wait(r.get("message")) for r in results)
     return True
 
 
