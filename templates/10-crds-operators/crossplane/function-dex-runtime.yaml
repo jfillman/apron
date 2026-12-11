@@ -1,0 +1,32 @@
+# DeploymentRuntimeConfig for function-dex (SEC-4): mounts its client certificate (function-dex-client-cert.yaml's Secret
+# function-dex-client-tls: tls.crt, tls.key, ca.crt) read-only at /etc/function-dex/tls, the directory the function reads
+# (DEX_CLIENT_TLS_DIR's default) on every call to Dex's gRPC Admin API. Own runtime config, never the shared "default" one
+# (a shared one broke every Function at once on 2026-09-30). The function pod waits in ContainerCreating until cert-manager
+# has issued the Secret.
+#
+# spec.deploymentTemplate.spec.selector is required by the schema; the container is named package-runtime.
+apiVersion: pkg.crossplane.io/v1beta1
+kind: DeploymentRuntimeConfig
+metadata:
+  name: function-dex-runtime
+  labels:
+    hangar.io/component: cluster-config
+    hangar.io/subcomponent: crds-operators
+spec:
+  deploymentTemplate:
+    spec:
+      selector:
+        matchLabels:
+          pkg.crossplane.io/function: function-dex
+      template:
+        spec:
+          containers:
+            - name: package-runtime
+              volumeMounts:
+                - name: dex-client-tls
+                  mountPath: /etc/function-dex/tls
+                  readOnly: true
+          volumes:
+            - name: dex-client-tls
+              secret:
+                secretName: function-dex-client-tls

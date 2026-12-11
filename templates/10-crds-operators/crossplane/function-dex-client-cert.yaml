@@ -1,0 +1,24 @@
+# SEC-4: function-dex's client certificate for Dex's gRPC Admin API (mutual TLS; airframe's function-dex serves the other
+# half: a cert-manager Certificate per Dex server from the same ClusterIssuer, trusting only client certificates that CA
+# signed). Short-lived on purpose: 24 hours, renewed 8 hours early, key rotated on every renewal. cert-manager keeps the
+# Secret current and the kubelet refreshes the mounted files in place; the function reads them on every call, so a
+# renewal needs no restart. The Secret holds tls.crt, tls.key and ca.crt (the cluster CA), mounted by
+# function-dex-runtime.yaml. Needs components.dex and components.clusterCA (ClusterIssuer hangar-cluster-ca).
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: function-dex-client
+  namespace: crossplane-system
+  labels:
+    hangar.io/component: cluster-config
+    hangar.io/subcomponent: crds-operators
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  secretName: function-dex-client-tls
+  commonName: function-dex
+  usages: [digital signature, key encipherment, client auth]
+  duration: 24h
+  renewBefore: 8h
+  privateKey: {algorithm: ECDSA, size: 256, rotationPolicy: Always}
+  issuerRef: {name: hangar-cluster-ca, kind: ClusterIssuer, group: cert-manager.io}

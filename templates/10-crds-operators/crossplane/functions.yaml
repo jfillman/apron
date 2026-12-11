@@ -123,7 +123,13 @@ spec:
   # 2026-11-29: v0.1.11 -> v0.1.12 (airframe#156): Recreate strategy for a server pod on a ReadWriteOnce claim, so a
   # Dex rollout on EBS can't deadlock on the volume. Published by CI (function-dex-ci); multi-arch (amd64 + arm64).
   package: @@REGISTRY_HOST@@/@@REGISTRY_OWNER@@/function-dex:v0.1.12
-
+#@end
+#@if components.dex and components.clusterCA
+  # SEC-4: the function's client certificate, mounted by function-dex-runtime.yaml (the Dex admin API takes mutual TLS).
+  runtimeConfigRef:
+    apiVersion: pkg.crossplane.io/v1beta1
+    kind: DeploymentRuntimeConfig
+    name: function-dex-runtime
 #@end
 #@if components.autopilot
 ---
