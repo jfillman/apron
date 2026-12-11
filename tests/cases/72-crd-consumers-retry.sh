@@ -3,13 +3,29 @@
 # secs: 6
 # needs: lab eks
 echo "== OPS-4: Applications that need a CRD another Application installs retry, and skip the dry run for a missing kind"
-for d in "${LAB}/dev" "${LAB}/prod" "${K}/dev" "${K}/prod" "${K}/man"; do
-  for f in 10-crds-operators/sloth 10-crds-operators/opentelemetry-operator 10-crds-operators/mongodb-kubernetes 20-service-catalog/analysis-catalog; do
-    A="${d}/${f}/application.yaml"
-    [ -f "${A}" ] || continue
-    has "${A}" '^      - SkipDryRunOnMissingResource=true$' "crd consumer ${f##*/} (${d##*/}): skips the dry run for a kind not served yet"
-    has "${A}" '^      limit: 15$' "crd consumer ${f##*/} (${d##*/}): retries 15 times"
-    has "${A}" '^        duration: 30s$' "crd consumer ${f##*/} (${d##*/}): backs off from 30s"
-    has "${A}" '^        maxDuration: 5m$' "crd consumer ${f##*/} (${d##*/}): backs off to 5m at most"
-  done
-done
+if [ "${HAVE_YAML}" = true ]; then
+  out="$(python3 - "${LAB}/dev" "${LAB}/prod" "${K}/dev" "${K}/prod" "${K}/man" <<'PY'
+import os, sys, yaml
+want_retry = {"limit": 15, "backoff": {"duration": "30s", "factor": 2, "maxDuration": "5m"}}
+apps = ["10-crds-operators/sloth", "10-crds-operators/opentelemetry-operator", "10-crds-operators/mongodb-kubernetes", "20-service-catalog/analysis-catalog"]
+seen = 0
+for d in sys.argv[1:]:
+    for a in apps:
+        p = os.path.join(d, a, "application.yaml")
+        if not os.path.isfile(p):
+            continue
+        doc = yaml.safe_load(open(p))
+        sp = doc["spec"]["syncPolicy"]
+        seen += 1
+        if "SkipDryRunOnMissingResource=true" not in sp.get("syncOptions", []):
+            print(f"{p}: syncPolicy.syncOptions lacks SkipDryRunOnMissingResource=true")
+        if sp.get("retry") != want_retry:
+            print(f"{p}: syncPolicy.retry is {sp.get('retry')}, want {want_retry}")
+if seen < 8:
+    print(f"only {seen} Applications found; the check is vacuous")
+PY
+)"
+  [ -z "${out}" ] && ok "crd consumers: sloth, opentelemetry-operator, mongodb-kubernetes and analysis-catalog skip the dry run for a missing kind and retry 15 times, 30s doubling to 5m" || bad "crd consumers: ${out}"
+else
+  ok "crd consumers: skipped (no PyYAML)"
+fi
