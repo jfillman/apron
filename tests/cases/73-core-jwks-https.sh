@@ -111,10 +111,14 @@ PY
 if python3 hack/render.py --cluster "${J}/ns/cluster.yaml" >/dev/null 2>&1; then
   has "${J}/ns/${CA}" 'kubernetes.io/metadata.name: "clr-ns"' "namespace: the Bundle follows clearance.namespace"
 else ok "namespace: clearance.namespace is not a cluster.yaml key here (nothing to follow)"; fi
-# clearance-slack reads the same oidc.jwksURL and cannot take the bundle yet: check refuses the combination, and takes Slack alone as before.
+# clearance-slack reads the same oidc.jwksURL and cannot take the bundle yet: with Slack on, part 2 is held (part 1 renders as before) and check warns.
 mkpeople "${J}/slack" peopleTls peopleTlsClusterCA slack
-out="$(python3 hack/check.py --cluster "${J}/slack/cluster.yaml" 2>&1)" && bad "slack: peopleTls + peopleTlsClusterCA with clearance.slack.enabled passed check" \
-  || { grep -qF "cannot be set while clearance.slack.enabled" <<<"${out}" && ok "slack: the combination is refused with the reason" || bad "slack: refusal text: ${out}"; }
-mkpeople "${J}/slack-http" peopleTls slack
-out="$(python3 hack/check.py --cluster "${J}/slack-http/cluster.yaml" 2>&1)"; grep -qF "cannot be set while clearance.slack.enabled" <<<"${out}" \
-  && bad "slack: peopleTls without the cluster CA is refused" || ok "slack: peopleTls without peopleTlsClusterCA is not refused for Slack"
+render_ok "${J}/slack" "dev clearance people, peopleTls on the cluster CA, Slack on"
+SL="${J}/slack"
+has "${SL}/${CLR}" 'jwksURL: "http://people-dex[.]autopilot-system[.]svc:5556/dex/keys"' "slack: the key URL stays http 5556"
+if cat "${SL}/${CLR}" "${SL}/${CA}" "${SL}/${TM}" | grep -v '^ *#' | grep -qE 'SSL_CERT_FILE|hangar-cluster-ca-with-public-roots|:5557|port: 5557|hangar-ca'; then bad "slack: part 2 rendered"; else ok "slack: no second Bundle, no SSL_CERT_FILE or mount, no 5557 egress"; fi
+grep -A1 'defaultPackage:' "${SL}/${TM}" | grep -q 'enabled: false' && ok "slack: the default package stays off" || bad "slack: defaultPackage is not off"
+has "${SL}/55-identity/people-dex/tls.yaml" 'hangar-cluster-ca' "slack: part 1 (people-dex https on the cluster CA) still renders"
+out="$(python3 hack/check.py --cluster "${SL}/cluster.yaml" 2>&1)" && ok "slack: check passes" || bad "slack: check fails: ${out}"
+grep -qF "SEC-2 part 2 is held" <<<"${out}" && ok "slack: check warns that part 2 is held" || bad "slack: no warning: ${out}"
+out="$(python3 hack/check.py --cluster "${ON}/cluster.yaml" 2>&1)"; grep -qF "SEC-2 part 2 is held" <<<"${out}" && bad "slack off: the warning is printed" || ok "slack off: no warning"

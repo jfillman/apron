@@ -403,10 +403,6 @@ def violations(v, fleet=None):
             add("autopilot.peopleTlsClusterCA needs autopilot.peopleTls: it changes who signs people-dex's https certificate")
         if not on("components.clusterCA"):
             add("autopilot.peopleTlsClusterCA needs components.clusterCA: the ClusterIssuer hangar-cluster-ca and its Bundle ConfigMap")
-    if get(v, "autopilot.peopleTls") and on("autopilot.peopleTlsClusterCA") and on("clearance.slack.enabled"):
-        add("autopilot.peopleTls with autopilot.peopleTlsClusterCA cannot be set while clearance.slack.enabled: the Clearance chart renders one "
-            "oidc.jwksURL for the core, the API and clearance-slack, which moves to https :5557, and clearance-slack cannot take the public-roots "
-            "bundle until its chart has extraVolumes (a Clearance request is pending)")
     # trust-manager and the cluster CA (A-19, 10-crds-operators/trust-manager and cluster-ca)
     if on("components.trustManager"):
         if not on("components.certManager"):
@@ -415,7 +411,7 @@ def violations(v, fleet=None):
             add("components.trustManager needs versions.trustManager.chart, a chart version (vX.Y.Z)")
         if not re.fullmatch(r"sha256:[0-9a-f]{64}", str(get(v, "versions.trustManager.imageDigest") or "")):
             add("components.trustManager needs versions.trustManager.imageDigest, the image index's digest (sha256:<64 hex>)")
-        if on("components.clearance") and get(v, "autopilot.peopleTls") and on("autopilot.peopleTlsClusterCA") \
+        if on("components.clearance") and get(v, "autopilot.peopleTls") and on("autopilot.peopleTlsClusterCA") and not on("clearance.slack.enabled") \
                 and not re.fullmatch(r"sha256:[0-9a-f]{64}", str(get(v, "versions.trustManager.packageImageDigest") or "")):
             add("autopilot.peopleTlsClusterCA with components.clearance needs versions.trustManager.packageImageDigest (sha256:<64 hex>): "
                 "Clearance reads people-dex's keys over https through Bundle hangar-cluster-ca-with-public-roots, which needs trust-manager's default package")
@@ -923,6 +919,10 @@ def warnings(v):
     if pairs and not probs:
         out.append(f"tenantOnboarding.syncPaused: automated sync is off for {', '.join(pairs)}: no deploy reaches "
                    f"{'these environments' if len(pairs) > 1 else 'this environment'} until it is removed")
+    if g("components.clearance") and g("autopilot.peopleTls") and g("autopilot.peopleTlsClusterCA") is True and g("clearance.slack.enabled"):
+        out.append("SEC-2 part 2 is held: the Clearance core and API keep reading people-dex's keys over http :5556 (no public-roots Bundle, "
+                   "no SSL_CERT_FILE) while clearance.slack.enabled, because clearance-slack reads the same oidc.jwksURL and cannot take the "
+                   "bundle until its chart has extraVolumes")
     probs, window, held = gate_migration_window(g)
     if window and not probs:
         out.append(f"clearance.gate.migration.window is open for {', '.join(window)}"

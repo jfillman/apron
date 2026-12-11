@@ -4,10 +4,8 @@
 # the one Bundle Apron renders. It publishes public certificates only, never a key.
 #   - The chart and the image are versions.trustManager: the image index by digest. It is multi-arch (linux/amd64 and
 #     linux/arm64, among others), so one pin serves an arm64 cluster and an amd64 one.
-#   - defaultPackage off (the default here): no public-CA package image runs. A Bundle therefore cannot use useDefaultCAs, and
-#     its ConfigMap holds only the CAs it names. It is on only where Clearance fetches people-dex's keys over https (SEC-2:
-#     components.clearance with autopilot.peopleTls and peopleTlsClusterCA): the init container then loads the Debian public-CA
-#     package (versions.trustManager.packageImageDigest, an image index by digest) for Bundle hangar-cluster-ca-with-public-roots.
+#   - defaultPackage off: no public-CA package image runs (a second, unpinned image). A Bundle therefore cannot use
+#     useDefaultCAs, and its ConfigMap holds only the CAs it names.
 #   - secretTargets off (the chart's default): a Bundle may write ConfigMaps, never Secrets.
 #   - The webhook's serving certificate comes from cert-manager (the chart's own self-signed Issuer), so it needs
 #     components.certManager, and the first sync can fail until cert-manager's webhook answers: the retry below covers that.
@@ -34,13 +32,15 @@ spec:
         image:
           tag: "@@TRUST_MANAGER_CHART_VERSION@@"
           digest: "@@TRUST_MANAGER_IMAGE_DIGEST@@"
-#@if components.clearance and autopilot.peopleTls and autopilot.peopleTlsClusterCA
+#@if components.clearance and autopilot.peopleTls and autopilot.peopleTlsClusterCA and not clearance.slack.enabled
+        # SEC-2 part 2: on only where Clearance fetches people-dex's keys over https (Bundle hangar-cluster-ca-with-public-roots uses
+        # useDefaultCAs); the package image is versions.trustManager.packageImageDigest, an index by digest.
         defaultPackage:
           enabled: true
         defaultPackageImage:
           digest: "@@TRUST_MANAGER_PACKAGE_IMAGE_DIGEST@@"
 #@end
-#@if not (components.clearance and autopilot.peopleTls and autopilot.peopleTlsClusterCA)
+#@if not (components.clearance and autopilot.peopleTls and autopilot.peopleTlsClusterCA and not clearance.slack.enabled)
         defaultPackage:
           enabled: false
 #@end
