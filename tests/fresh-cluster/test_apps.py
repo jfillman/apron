@@ -45,6 +45,7 @@ def live(name, sync="Synced", health="Healthy", op=None, message="", resources=N
 
 class Judge(unittest.TestCase):
     def setUp(self):
+        apps.EXCUSED_SEEN.clear()
         self.dir = tempfile.TemporaryDirectory()
         for rel, text in RENDER.items():
             p = os.path.join(self.dir.name, rel)
@@ -137,14 +138,39 @@ class Judge(unittest.TestCase):
                           resources=[{"kind": "Role", "namespace": "fulcio-system", "name": "b", "status": "SyncFailed", "message": "ns not found"}])
         failures, _ = apps.judge(self.decl, {"items": items}, secret_store_down=True)
         self.assertEqual([f[0] for f in failures], ["glidepath-control-plane"])
-        # a failed ExternalSecret alone (waiting on the store) is excused even when OutOfSync
-        es = live("glidepath-control-plane", sync="OutOfSync", health="Degraded", op="Failed", message="retried",
-                  resources=[{"kind": "ExternalSecret", "namespace": "x", "name": "e", "status": "SyncFailed", "message": "no data"}])
+        # an ExternalSecret that applied and whose health waits on the store is excused even when OutOfSync, operation Failed
+        es = live("glidepath-control-plane", sync="OutOfSync", health="Degraded", op="Failed", message="retried")
+        es["status"]["resources"] = [{"kind": "ExternalSecret", "namespace": "x", "name": "e",
+                                      "health": {"status": "Degraded", "message": "could not get secret data from provider"}}]
         with contextlib.redirect_stdout(io.StringIO()):
             failures, _ = apps.judge(self.decl, {"items": items[:-1] + [es]}, secret_store_down=True)
         self.assertEqual(failures, [])
         failures, _ = apps.judge(self.decl, {"items": items[:-1]}, secret_store_down=True)
         self.assertEqual([f[1] for f in failures], ["not created"])
+
+    def excused(self, app):
+        items = [i for i in self.healthy()["items"] if i["metadata"]["name"] != "glidepath-control-plane"] + [app]
+        with contextlib.redirect_stdout(io.StringIO()):
+            failures, _ = apps.judge(self.decl, {"items": items}, secret_store_down=True)
+        return failures == []
+
+    def test_comparison_error_or_operation_error_is_never_excused(self):
+        for cond_app in (live("glidepath-control-plane", health="Degraded",
+                              conditions=[{"type": "ComparisonError", "message": "manifest generation failed"}]),
+                         live("glidepath-control-plane", health="Degraded", op="Error", message="boom"),
+                         live("glidepath-control-plane", sync="OutOfSync", health="Degraded", op="Failed", message="boom")):
+            self.assertFalse(self.excused(cond_app))
+        self.assertTrue(self.excused(live("glidepath-control-plane", health="Degraded")))
+
+    def test_externalsecret_sync_failure_or_apply_error_is_never_excused(self):
+        bad = {"kind": "ExternalSecret", "namespace": "x", "name": "e", "status": "SyncFailed", "message": "admission webhook denied"}
+        self.assertFalse(self.excused(live("glidepath-control-plane", sync="OutOfSync", health="Degraded", op="Running", resources=[bad])))
+        hook = {"kind": "ExternalSecret", "namespace": "x", "name": "e", "hookPhase": "Failed", "message": "x"}
+        self.assertFalse(self.excused(live("glidepath-control-plane", health="Degraded", op="Running", resources=[hook])))
+        # Failed operation whose only ExternalSecret health is an apply error, not a store wait
+        app = live("glidepath-control-plane", sync="OutOfSync", health="Degraded", op="Failed", message="x")
+        app["status"]["resources"] = [{"kind": "ExternalSecret", "health": {"status": "Degraded", "message": "invalid spec: bad key"}}]
+        self.assertFalse(self.excused(app))
 
     def test_the_two_required_objects_are_never_excused(self):
         self.assertFalse({"glidepath-catalog", "cdevents-broker-auth"} & set(apps.SECRET_STORE_DEPENDENT))

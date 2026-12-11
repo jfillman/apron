@@ -145,16 +145,32 @@ def verdict(app):
 EXCUSED_SEEN = set()  # each excused app is printed once per run, not on every poll
 
 
+def store_wait(message):
+    """True when an ExternalSecret's message says it is waiting on the secret store (not an apply or validation error)."""
+    m = (message or "").lower()
+    return any(t in m for t in ("could not get secret data", "secretsyncederror", "secret store", "secretstore", "not ready"))
+
+
 def excusable(app):
-    """A secret-store-dependent app is excused when it exists and no resource that failed to sync is anything but an
-    ExternalSecret (a hook or resource Argo CD could not apply for another reason, such as a missing namespace, is a render
-    bug and is never excused). Its sync status may be OutOfSync: the hooks and ExternalSecrets that wait on the store retry."""
+    """A secret-store-dependent app is excused only for health that is a wait on the store. Never excused: an app that does
+    not exist, one with a ComparisonError (or other *Error) condition, one whose operation phase is Error, any resource whose
+    sync failed (SyncFailed, or a hook that Failed/Errored) whatever its kind, and one whose operation Failed without an
+    applied ExternalSecret whose health message is a store wait to account for it. A missing namespace, a bad manifest or an
+    apply error is a render bug, so it stays a failure. Its sync status may be OutOfSync while hooks retry."""
     if app is None:
         return False
-    op = (app.get("status") or {}).get("operationState") or {}
+    st = app.get("status") or {}
+    if any(str(c.get("type", "")).endswith("Error") for c in st.get("conditions") or []):
+        return False
+    op = st.get("operationState") or {}
+    if op.get("phase") == "Error":
+        return False
     for r in (op.get("syncResult") or {}).get("resources") or []:
-        if (r.get("status") == "SyncFailed" or r.get("hookPhase") in ("Failed", "Error")) and r.get("kind") != "ExternalSecret":
+        if r.get("status") == "SyncFailed" or r.get("hookPhase") in ("Failed", "Error"):
             return False
+    if op.get("phase") == "Failed":
+        return any(r.get("kind") == "ExternalSecret" and (r.get("health") or {}).get("status") in ("Degraded", "Progressing", "Missing")
+                   and store_wait((r.get("health") or {}).get("message")) for r in st.get("resources") or [])
     return True
 
 
