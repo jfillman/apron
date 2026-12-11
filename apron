@@ -217,7 +217,25 @@ cmd_render() {
   check_and_render "${out}"
   if [ -d "${out}/.git" ]; then
     step "changes"; local st; st="$(git -C "${out}" status --short)"
-    if [ -z "${st}" ]; then ok "no changes"; else echo "${st}"; echo "  $(wc -l <<<"${st}" | tr -d ' ') path(s) changed; review, commit and push"; fi
+    if [ -z "${st}" ]; then ok "no changes"; else echo "${st}"; echo "  $(wc -l <<<"${st}" | tr -d ' ') path(s) changed; review, commit and push"
+      render_manual_steps "${out}" "${st}"; fi
+  fi
+}
+
+# render_manual_steps DIR STATUS: the day-2 steps a merge of DIR does not do by itself (apron#365), printed so they can be
+# pasted. 01-argocd-platform/install.yaml is applied only by `apron up` (the root Application syncs application.yaml
+# files, not the install), and both Argo CD instances read argocd-cm's re-check timers as env vars, at start only.
+render_manual_steps() {
+  local out="$1" st="$2" f="01-argocd-platform/install.yaml" apps="01-argocd-platform/argocd-apps-install/application.yaml"
+  [ -n "${NAME:-}" ] || load_values "${out}"
+  if grep -q "${f}\$" <<<"${st}"; then
+    warn "${f} changed: nothing syncs it (only apron up applies it). After the merge, run:"
+    printf '  kubectl --context %q apply --server-side -n argocd -f %q\n' "${NAME}" "${out}/${f}" >&2
+  fi
+  if git -C "${out}" diff -U0 -- "${f}" "${apps}" | grep -qE '^[+-][[:space:]]*timeout\.(hard\.)?reconciliation'; then
+    warn "Argo CD's re-check timers changed: the controllers and repo-servers read them only at start. Once argocd-cm shows the new values in both namespaces, run:"
+    printf '  kubectl --context %q -n argocd rollout restart sts/argocd-application-controller deploy/argocd-repo-server\n' "${NAME}" >&2
+    printf '  kubectl --context %q -n argocd-apps rollout restart sts/argocd-apps-application-controller deploy/argocd-apps-repo-server\n' "${NAME}" >&2
   fi
 }
 

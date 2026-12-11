@@ -155,6 +155,23 @@ OUTPUT="$(apron init prod --name dri --runtime kind --out "${WORK}/dri" --repo-u
   && has "${OUTPUT}" '+ gh repo create '"${OWNER}"'/r\;touch\$\{IFS\}pwn --private' \
   && pass "init --dry-run: a repo name with shell metacharacters is printed escaped" || fail "init --dry-run injection quoting"
 OUTPUT="$(apron render --out "${WORK}/pr" 2>&1)" && has "${OUTPUT}" "no changes" && pass "render: re-render is clean" || fail "render"
+# a changed platform install and re-check timer: render prints the apply and the restarts a merge does not do (apron#365).
+# The stub render writes install.yaml as "# argocd", so commit one carrying a timer and let the render change it back.
+G=(git -C "${WORK}/pr" -c user.name=test -c user.email=test@example.test)
+printf '# argocd\n  timeout.reconciliation: 600s\n' >"${WORK}/pr/01-argocd-platform/install.yaml" && "${G[@]}" commit -qam "a timer"
+OUTPUT="$(apron render --out "${WORK}/pr" 2>&1)" \
+  && has "${OUTPUT}" "01-argocd-platform/install.yaml changed: nothing syncs it" \
+  && has "${OUTPUT}" "kubectl --context pr apply --server-side -n argocd -f ${WORK}/pr/01-argocd-platform/install.yaml" \
+  && has "${OUTPUT}" "kubectl --context pr -n argocd rollout restart sts/argocd-application-controller deploy/argocd-repo-server" \
+  && has "${OUTPUT}" "kubectl --context pr -n argocd-apps rollout restart sts/argocd-apps-application-controller deploy/argocd-apps-repo-server" \
+  && pass "render: a changed install and timers print the apply and the restarts" || fail "render manual steps"
+"${G[@]}" commit -qam "back to the render"
+printf '# argocd\n# a comment, no timer\n' >"${WORK}/pr/01-argocd-platform/install.yaml" && "${G[@]}" commit -qam "no timer"
+OUTPUT="$(apron render --out "${WORK}/pr" 2>&1)" && has "${OUTPUT}" "install.yaml changed" && ! has "${OUTPUT}" "rollout restart" \
+  && pass "render: an install change without a timer prints the apply only" || fail "render manual steps, no timer"
+"${G[@]}" commit -qam "back to the render"
+OUTPUT="$(apron render --out "${WORK}/pr" 2>&1)" && has "${OUTPUT}" "no changes" && ! has "${OUTPUT}" "warning:" \
+  && pass "render: back to clean, no manual steps printed" || fail "render manual steps reset"
 
 # --- fleet ---------------------------------------------------------------------------------------------------------
 reset fleet

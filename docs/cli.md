@@ -37,6 +37,11 @@ and `git push` commands that `--create-repos` and `--push` would run (CI runs it
 
 `apron render --out DIR`: day-2 re-render after editing `cluster.yaml`: check, render, then `git status --short`.
 
+When the render changes `01-argocd-platform/install.yaml`, which nothing syncs, it prints the `kubectl apply --server-side`
+to run after the merge. When Argo CD's re-check timers change (`timeout.reconciliation`, its jitter, or
+`timeout.hard.reconciliation`, read as environment variables only at start), it also prints the rollout restarts
+for both instances' controller and repo-server.
+
 On a cluster that renders glidepath-api's PipelineRun policy it also compares `versions.glidepathRunTasks` with the pinned Glidepath's
 values and refuses a render when they differ (docs/glidepath-run-policies.md; `APRON_GLIDEPATH_VALUES`, `APRON_GLIDEPATH_CHECK=off`).
 
