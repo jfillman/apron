@@ -17,8 +17,9 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-CLIENT_URL_KEYS = ("clearance.gate.agent.coreURL", "clearance.observe.coreURL", "clearance.observeAWS.apiURL", "clearance.observeAWS.coreURL")
-CLIENT_CM_KEYS = ("clearance.observe.caConfigMap", "clearance.observeAWS.caConfigMap")
+CLIENT_URL_KEYS = ("clearance.gate.agent.coreURL", "clearance.observe.coreURL", "clearance.observeAWS.apiURL", "clearance.observeAWS.coreURL",
+                   "autopilot.gateway.clearanceCoreURL", "autopilot.gateway.clearanceApiURL")
+CLIENT_CM_KEYS = ("clearance.observe.caConfigMap", "clearance.observeAWS.caConfigMap", "autopilot.gateway.clearanceCAConfigMap")
 
 
 def client_setting_problem(key, val):
@@ -702,7 +703,87 @@ def derive(v):
     default("tower.namespace", f"app-backstage-{get(v, 'tower.env') or 'prod'}")
     if get(v, "tower.domain"):
         default("tower.baseUrl", f"http://backstage.{get(v, 'tower.domain')}")
+    clearance_https_defaults(v)
     return v
+
+
+CLUSTER_CA_CONFIGMAP = "hangar-cluster-ca"
+
+
+def _chart_tuple(s):
+    m = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", str(s or ""))
+    return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
+
+
+def in_cluster_clearance_https(url):
+    """The host of an https URL that names the in-cluster Clearance core or API (the chart's certificate names them as <name>,
+    <name>.<ns>, <name>.<ns>.svc and <name>.<ns>.svc.cluster.local), else "". Shared by derive and apron check."""
+    import urllib.parse
+    url = str(url or "")
+    if not url.lower().startswith("https://"):
+        return ""
+    try:
+        host = (urllib.parse.urlparse(url).hostname or "").rstrip(".")
+    except ValueError:
+        return ""
+    if host.endswith((".svc", ".svc.cluster.local")) or re.fullmatch(r"clearance-(core|api)(\.[a-z0-9-]+)?", host):
+        return host
+    return ""
+
+
+def clearance_https_defaults(v):
+    """SEC-3c (A-26): the one place Apron's https defaults for Clearance live; derive() calls it, so render and check see the same
+    values. With components.clearance and components.certManager on, trust-manager and the cluster CA default on, and (when the
+    cluster CA is on and every Clearance chart in use has the https values) clearance.tls.enabled, the in-cluster https core and
+    API URLs, and each client's CA ConfigMap (hangar-cluster-ca) default. Only unset keys (absent or null) are filled: an explicit
+    value in cluster.yaml, false and http URLs included, always wins. The Autopilot gateway and read API and the Glidepath
+    catalog's clearanceUrl are not defaulted: neither product publishes a setting that trusts a private CA for its Clearance
+    URL (README, release notes)."""
+    on = lambda k: bool(get(v, k))  # noqa: E731
+
+    def default(key, value):
+        if get(v, key) is None:  # an explicit "" is the cluster's own choice (the restore value), so it stays
+            set_dotted(v, key, value)
+
+    if not (on("components.clearance") and on("components.certManager")):
+        return
+    if get(v, "components.trustManager") is None and get(v, "versions.trustManager.chart") and get(v, "versions.trustManager.imageDigest"):
+        set_dotted(v, "components.trustManager", True)
+    if get(v, "components.clusterCA") is None and on("components.trustManager"):
+        set_dotted(v, "components.clusterCA", True)
+    if not (on("components.trustManager") and on("components.clusterCA")):
+        return
+    gate_on = on("clearance.gate.enabled")
+    agent_on = gate_on and bool(get(v, "clearance.gate.agent")) and (get(v, "zone") == "upper" or on("clearance.gate.lowerZone"))
+    # Every chart a client runs must know the https values (an older chart ignores them): else the cluster keeps plain http.
+    need = [("versions.clearance.chart", (0, 54, 0), True),
+            ("versions.clearance.argocdAgentChart", (0, 54, 0), agent_on),
+            ("versions.clearance.observeK8sChart", (0, 66, 0), on("clearance.observe.enabled")),
+            ("versions.clearance.observeAWSChart", (0, 66, 0), on("clearance.observeAWS.enabled"))]
+    if any(used and _chart_tuple(get(v, key)) < least for key, least, used in need):
+        return
+    default("clearance.tls.enabled", True)
+    if not on("clearance.tls.enabled") or on("clearance.gate.hostAlias"):
+        return
+    ns = get(v, "clearance.namespace") or "clearance-system"
+    core, api = f"https://clearance-core.{ns}.svc:8443", f"https://clearance-api.{ns}.svc:8443"
+    ca = CLUSTER_CA_CONFIGMAP
+    default("clearance.gate.url", core)
+    gate_https = bool(in_cluster_clearance_https(get(v, "clearance.gate.url")))
+    if on("clearance.observeAWS.enabled"):
+        default("clearance.observeAWS.apiURL", api)
+    agent_https = agent_on and any(in_cluster_clearance_https(get(v, k)) for k in ("clearance.gate.agent.coreURL", "clearance.gate.agent.apiURL"))
+    if (gate_on or on("clearance.targets.enabled")) and (gate_https or agent_https):
+        default("clearance.gate.caConfigMap", ca)
+    if gate_on and gate_https:
+        default("clearance.gate.waitCAConfigMap", ca)
+        if get(v, "clearance.gate.waitCAInject") is None:
+            set_dotted(v, "clearance.gate.waitCAInject", True)
+    if on("clearance.observe.enabled") and in_cluster_clearance_https(get(v, "clearance.observe.coreURL") or get(v, "clearance.gate.url")):
+        default("clearance.observe.caConfigMap", ca)
+    if on("clearance.observeAWS.enabled") and any(in_cluster_clearance_https(x) for x in (
+            get(v, "clearance.observeAWS.coreURL") or get(v, "clearance.gate.url"), get(v, "clearance.observeAWS.apiURL"))):
+        default("clearance.observeAWS.caConfigMap", ca)
 
 
 OLD_PROVENANCE_KEY = "gitopsPipelineProvenance"   # the name glidepath.gitopsRepoProvenance had in its first release

@@ -3,9 +3,10 @@
 # secs: 6
 # needs: lab
 echo "== 1-ca. trust-manager and the cluster CA (A-19)"
-# Off by default: neither renders. On: the chart and its image are pinned (the image by digest), no public-CA package image runs,
+# Off by default without Clearance (on with it, SEC-3c): neither renders. On: the chart and its image are pinned (the image by digest), no public-CA package image runs,
 # the CA is ECDSA P-256 with its key never rotated, and the Bundle writes ConfigMap hangar-cluster-ca (key ca.crt) to every namespace.
-expect "${LAB}/dev" "dev/kiac default" '!10-crds-operators/trust-manager/application.yaml' '!10-crds-operators/cluster-ca/ca.yaml'
+# SEC-3c: dev has Clearance and cert-manager, so both default on there; prod (no Clearance) keeps them off.
+expect "${LAB}/dev" "dev/kiac default" '10-crds-operators/trust-manager/application.yaml' '10-crds-operators/cluster-ca/ca.yaml'
 expect "${LAB}/prod" "prod/kind default" '!10-crds-operators/trust-manager/application.yaml' '!10-crds-operators/cluster-ca/ca.yaml'
 CAD="${TMP}/cluster-ca"
 new "${CAD}/on" dev hangar-dev kiac --repo-url https://github.com/acme/gitops-cluster-hangar-dev --scm-owner acme --tower-cluster hangar-prod \
@@ -67,7 +68,7 @@ for c in "components.clusterCA=true:components.clusterCA needs components.certMa
     || { grep -qF "${c#*:}" <<<"${out}" && ok "${c%%:*} without cert-manager is refused" || bad "${c%%:*} without cert-manager: ${out}"; }
 done
 new "${CAD}/notm" dev hangar-dev kiac --repo-url https://github.com/acme/gitops-cluster-hangar-dev --scm-owner acme --tower-cluster hangar-prod \
-  --set components.clusterCA=true
+  --set components.trustManager=false --set components.clusterCA=true
 out="$(python3 hack/render.py --cluster "${CAD}/notm/cluster.yaml" 2>&1)" && bad "clusterCA without trustManager rendered" \
   || { grep -qF "components.clusterCA needs" <<<"${out}" && ok "clusterCA without trustManager is refused" || bad "clusterCA without trustManager: ${out}"; }
 new "${CAD}/nodig" dev hangar-dev kiac --repo-url https://github.com/acme/gitops-cluster-hangar-dev --scm-owner acme --tower-cluster hangar-prod \

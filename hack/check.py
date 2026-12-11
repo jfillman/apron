@@ -13,7 +13,7 @@ import sys
 from urllib.parse import urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from apronlib import (CLIENT_CM_KEYS, CLIENT_URL_KEYS, client_setting_problem, RUNTIME_OWNED_KEYS, EKS_ISSUER, LAB_ONLY_KEYS, ApronError, product_domain_problems, clearance_slack_problems, clearance_vanta_mock_problems, endpoint_problems, gate_migration_window, gate_rule, gate_rule_problems, get, tenants_repo_problem, fleet_scm_host_problem, HOSTNAME,  # noqa: E402
+from apronlib import (in_cluster_clearance_https, CLIENT_CM_KEYS, CLIENT_URL_KEYS, client_setting_problem, RUNTIME_OWNED_KEYS, EKS_ISSUER, LAB_ONLY_KEYS, ApronError, product_domain_problems, clearance_slack_problems, clearance_vanta_mock_problems, endpoint_problems, gate_migration_window, gate_rule, gate_rule_problems, get, tenants_repo_problem, fleet_scm_host_problem, HOSTNAME,  # noqa: E402
                       jwks_url, lab_networking, load_yaml, parse_vkey, resolve, tenant_sync_paused, trusted_ca_problems)
 
 DEFAULT_ISSUER = "https://kubernetes.default.svc.cluster.local"
@@ -375,8 +375,8 @@ def violations(v, fleet=None):
         ph = lambda k: bool(get(v, f"{go}.plainHttp.{k}"))  # noqa: E731
         if not ph("glidepath"):
             add(f"{go}.plainHttp.glidepath must be true: glidepath-api is an in-cluster http Service, and the Go gateway refuses a plain http URL it was not told to allow")
-        if not ph("clearanceApi"):
-            add(f"{go}.plainHttp.clearanceApi must be true: CLEARANCE_API_URL is the in-cluster clearance-api http Service, and the Go gateway refuses to start with a plain http URL it was not told to allow")
+        if not ph("clearanceApi") and str(get(v, "autopilot.gateway.clearanceApiURL") or "http://").lower().startswith("http://"):
+            add(f"{go}.plainHttp.clearanceApi must be true: CLEARANCE_API_URL is the in-cluster clearance-api http Service (unless autopilot.gateway.clearanceApiURL is https), and the Go gateway refuses to start with a plain http URL it was not told to allow")
         if on("components.observability") and on("observability.full") and not ph("logs"):
             add(f"{go}.plainHttp.logs must be true: the log collector's OTLP endpoint is an in-cluster http Service")
         if (get(v, "autopilot.people") and on("components.gatewayRoutes")) and not ph("jwks") and not get(v, "autopilot.peopleTls"):
@@ -504,15 +504,7 @@ def violations(v, fleet=None):
             client_bad = True
     def _is_https(url):
         return str(url or "").lower().startswith("https://")
-    def _in_cluster_https(url):
-        # The chart's certificate names the core and the API as <name>, <name>.<ns>, <name>.<ns>.svc and <name>.<ns>.svc.cluster.local.
-        try:
-            host = (urlparse(str(url or "")).hostname or "").rstrip(".") if _is_https(url) else ""
-        except ValueError:  # a malformed URL: its own key's check names it
-            return ""
-        if host.endswith((".svc", ".svc.cluster.local")) or re.fullmatch(r"clearance-(core|api)(\.[a-z0-9-]+)?", host):
-            return host
-        return ""
+    _in_cluster_https = in_cluster_clearance_https
     gate_host = _in_cluster_https(get(v, "clearance.gate.url"))
     if gate_host and on("clearance.targets.enabled") and not get(v, "clearance.gate.caConfigMap"):
         add(f"clearance.gate.url is https to the in-cluster core ({gate_host}), whose certificate a private CA signs, and the target registry "
@@ -530,6 +522,11 @@ def violations(v, fleet=None):
         if host:
             add(f"{who} ({key}) calls https {host}, whose certificate a private CA signs, and {ca} is not set to trust it: "
                 f"set {ca} (the cluster CA's ConfigMap) or keep its URL on http")
+    if on("components.autopilot") and not get(v, "autopilot.gateway.clearanceCAConfigMap"):
+        for k in ("clearanceCoreURL", "clearanceApiURL"):
+            if _in_cluster_https(get(v, f"autopilot.gateway.{k}")):
+                add(f"autopilot.gateway.{k} is https to the in-cluster Clearance, whose certificate a private CA signs, and "
+                    "autopilot.gateway.clearanceCAConfigMap (the cluster CA's ConfigMap) is not set to trust it: set it or keep the URL on http")
     # SEC-7: the Gateway's https listener for the core's and the API's hosts, and the other cluster's CA a caller trusts it with.
     if get(v, "clearance.tls.gatewayHTTPS") is not None and not isinstance(get(v, "clearance.tls.gatewayHTTPS"), bool):
         add("clearance.tls.gatewayHTTPS is true or false")
@@ -569,10 +566,11 @@ def violations(v, fleet=None):
         if on("components.gatewayRoutes") and not on("clearance.tls.gatewayBackendTLS"):
             still.append("the Gateway's routes (set clearance.tls.gatewayBackendTLS)")
         for key, who in (("clearance.web.enabled", "the web UI"), ("clearance.slack.enabled", "clearance-slack"),
-                         ("components.autopilot", "the Autopilot gateway and read API"),
                          ):
             if on(key):
                 still.append(who)
+        if on("components.autopilot") and not all(_is_https(get(v, f"autopilot.gateway.{k}") or "") for k in ("clearanceCoreURL", "clearanceApiURL")):
+            still.append("the Autopilot gateway and read API")
         # The AWS collector calls the API and the core: its own apiURL and coreURL (clearance.observeAWS.*), the core one falling back to clearance.gate.url.
         if on("clearance.observeAWS.enabled"):
             aws_core = str(get(v, "clearance.observeAWS.coreURL") or get(v, "clearance.gate.url") or "")

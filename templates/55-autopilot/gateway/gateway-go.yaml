@@ -55,14 +55,19 @@ spec:
           env:
             - name: GATEWAY_DSN
               valueFrom: {secretKeyRef: {name: autopilot-pg-app, key: uri}}
-            - {name: CLEARANCE_CORE_URL, value: "http://clearance-core.@@CLEARANCE_NAMESPACE@@.svc:8080"}
+            - {name: CLEARANCE_CORE_URL, value: "@@AUTOPILOT_CLEARANCE_CORE_URL@@"}
             # The Go binary's default is /var/run/secrets/tokens/clearance; the projected token below is named clearance-core (the Python name).
             - {name: CLEARANCE_CORE_TOKEN_FILE, value: /var/run/secrets/tokens/clearance-core}
             - {name: AUTOPILOT_AUDIENCE, value: clearance}
+#@if autopilot.gateway.clearanceCAConfigMap
+            # autopilot.gateway.clearanceCAConfigMap: the cluster CA (trust-manager's ConfigMap, key ca.crt) for the https Clearance URLs.
+            # SSL_CERT_FILE names the roots loaded for them; the image's /etc/ssl/certs directory is still read, so public hosts verify.
+            - {name: SSL_CERT_FILE, value: /etc/clearance-ca/ca.crt}
+#@end
             - {name: METRICS_PORT, value: "9090"}
             # The preflight paths (autopilot W-16) call the Clearance API; the same in-cluster address the read API names.
-            - {name: CLEARANCE_API_URL, value: "http://clearance-api.@@CLEARANCE_NAMESPACE@@.svc:8080"}
-#@if autopilot.gateway.go.plainHttp.clearanceApi
+            - {name: CLEARANCE_API_URL, value: "@@AUTOPILOT_CLEARANCE_API_URL@@"}
+#@if autopilot.gateway.go.plainHttp.clearanceApi and _autopilotClearanceApiHttp
             - {name: CLEARANCE_API_ALLOW_HTTP, value: "1"}
 #@end
             - {name: GLIDEPATH_API_URL, value: "http://glidepath-api.platform-system.svc:8080"}
@@ -172,6 +177,9 @@ spec:
             readOnlyRootFilesystem: true
             capabilities: {drop: ["ALL"]}
           volumeMounts:
+#@if autopilot.gateway.clearanceCAConfigMap
+            - {name: clearance-ca, mountPath: /etc/clearance-ca, readOnly: true}
+#@end
             - {name: tmp, mountPath: /tmp}
             - {name: clearance-tokens, mountPath: /var/run/clearance, readOnly: true}
             - {name: core-token, mountPath: /var/run/secrets/tokens, readOnly: true}
@@ -180,6 +188,12 @@ spec:
             - {name: people-dex-ca, mountPath: /etc/people-dex-ca, readOnly: true}
 #@end
       volumes:
+#@if autopilot.gateway.clearanceCAConfigMap
+        - name: clearance-ca
+          configMap:
+            name: "@@AUTOPILOT_CLEARANCE_CA_CONFIGMAP@@"
+            items: [{key: ca.crt, path: ca.crt}]
+#@end
         - name: tmp
           emptyDir: {sizeLimit: 16Mi}
         - name: clearance-tokens

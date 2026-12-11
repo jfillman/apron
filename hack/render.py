@@ -30,7 +30,7 @@ STATE = ".apron-rendered"
 KEEP = {"cluster.yaml", ".git", STATE, "clusters.yaml", "signing-pki"}
 NEVER_RENDER = {"MANIFEST", "TOKENS.md"}
 # Tokens that may legitimately render empty (an optional value the chart treats as "not set").
-MAY_BE_EMPTY = {"CI_ZONE", "CLEARANCE_LEDGER_TOWER_HOSTNAMES_MORE", "CLEARANCE_GITHUB_APP_ID", "CLEARANCE_GATE_HOST_ALIAS", "GLIDEPATH_PROMOTER_REPO", "FLIGHT_PREFIX", "FLIGHT_PROMOTER_SUBJECT_RE", "TOWER_HOST_ALIAS_IP", "TOWER_BASE_URL", "ITSM_PROVIDER", "ITSM_WEBHOOK_URL", "CLEARANCE_GATE_WAIT_IMAGE", "CLEARANCE_LEDGER_HOST_ALIASES_MORE", "AUTOPILOT_GO_IMAGE", "AUTOPILOT_GO_BROKER_URL", "AUTOPILOT_GO_GITHUB_OWNERS", "AUTOPILOT_GO_AIRFRAME_OWNER", "AUTOPILOT_GO_UPPER_CLUSTERS", "AUTOPILOT_GO_XR_NAMESPACES", "AUTOPILOT_GO_XR_NAMES", "AUTOPILOT_GO_DELEGATES", "AUTOPILOT_GO_NOTIFIERS", "AUTOPILOT_GO_AUDITORS"}
+MAY_BE_EMPTY = {"AUTOPILOT_CLEARANCE_CA_CONFIGMAP", "CI_ZONE", "CLEARANCE_LEDGER_TOWER_HOSTNAMES_MORE", "CLEARANCE_GITHUB_APP_ID", "CLEARANCE_GATE_HOST_ALIAS", "GLIDEPATH_PROMOTER_REPO", "FLIGHT_PREFIX", "FLIGHT_PROMOTER_SUBJECT_RE", "TOWER_HOST_ALIAS_IP", "TOWER_BASE_URL", "ITSM_PROVIDER", "ITSM_WEBHOOK_URL", "CLEARANCE_GATE_WAIT_IMAGE", "CLEARANCE_LEDGER_HOST_ALIASES_MORE", "AUTOPILOT_GO_IMAGE", "AUTOPILOT_GO_BROKER_URL", "AUTOPILOT_GO_GITHUB_OWNERS", "AUTOPILOT_GO_AIRFRAME_OWNER", "AUTOPILOT_GO_UPPER_CLUSTERS", "AUTOPILOT_GO_XR_NAMESPACES", "AUTOPILOT_GO_XR_NAMES", "AUTOPILOT_GO_DELEGATES", "AUTOPILOT_GO_NOTIFIERS", "AUTOPILOT_GO_AUDITORS"}
 
 
 def signing_file(v, name):
@@ -451,6 +451,12 @@ def clearance_tokens(g):
         # The Autopilot gateway's pod label app.kubernetes.io/name, the one place the core's and the api's NetworkPolicies
         # (and the pg_dump job's) learn it. The gateway stays in autopilot-system, a different namespace from the core's,
         # so each rule is a namespaceSelector plus this podSelector.
+        # The Autopilot gateway's and read API's Clearance URLs and CA (autopilot.gateway.clearanceCoreURL, clearanceApiURL,
+        # clearanceCAConfigMap; https and hangar-cluster-ca by default with the cluster CA, apronlib.clearance_https_defaults).
+        # The CA is read only under `#@if autopilot.gateway.clearanceCAConfigMap`.
+        "AUTOPILOT_CLEARANCE_CORE_URL": _client_setting(g, "autopilot.gateway.clearanceCoreURL", f"http://clearance-core.{c('namespace', 'clearance-system')}.svc:8080"),
+        "AUTOPILOT_CLEARANCE_API_URL": _client_setting(g, "autopilot.gateway.clearanceApiURL", f"http://clearance-api.{c('namespace', 'clearance-system')}.svc:8080"),
+        "AUTOPILOT_CLEARANCE_CA_CONFIGMAP": _client_setting(g, "autopilot.gateway.clearanceCAConfigMap", ""),
         "CLEARANCE_GATEWAY_POD_NAMES": json.dumps(list(c("gatewayPodNames", None) or ["autopilot-gateway"])),
         # The nightly pg_dump of clearance-pg (clearance-config backup.yaml, clearance.backup.enabled): cron schedule,
         # how many dumps the PVC keeps, and its size.
@@ -1822,6 +1828,8 @@ def render(v, out_dir, root=ROOT):
              _tenantSyncPaused=tenant_sync_paused_flags(lambda k, d=None: get(v, k, d))["_tenantSyncPaused"],
              **agent_wait_previous_flag(lambda k, d=None: get(v, k, d)),
              **observe_own_defaults_flag(lambda k, d=None: get(v, k, d)),
+             # `_autopilotClearanceApiHttp`: the Go gateway's CLEARANCE_API_URL is plain http, so CLEARANCE_API_ALLOW_HTTP applies.
+             _autopilotClearanceApiHttp=str(get(v, "autopilot.gateway.clearanceApiURL") or "http://").lower().startswith("http://"),
              **rollout_order_flags(lambda k, d=None: get(v, k, d)))
     toks = tokens(v)
     errors, files = [], {}
