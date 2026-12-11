@@ -4,7 +4,7 @@
     apps.py expected DIR                      the Applications DIR's render declares (name per line)
     apps.py manual DIR                        the manual ones (no automated sync policy), in docs/after-up.md's sync order
     apps.py judge --render DIR APPS.json      judge one `kubectl get applications -A -o json`; exit 1 if any app fails
-    apps.py wait --render DIR --context C --timeout S [--interval S]
+    apps.py wait --render DIR --context C --timeout S [--interval S] [--no-secret-store]
                                               poll until every app passes or S seconds pass; exit 1 on timeout
 
 An app passes when it exists, its sync status is Synced, its health is Healthy and its last operation did not fail. An app
@@ -31,6 +31,29 @@ INCLUDED = ("application.yaml", "packages-application.yaml", "secret-application
 # cannot read, never for an app that is broken.
 CI_UNSYNCABLE = {
     "check-rides": "its source, the private check-rides repo, needs repo credentials the CI runner does not have",
+}
+
+
+# Apps whose health depends on an ExternalSecret reading the platform secret store (ClusterSecretStore platform-secret-store,
+# backed by Infisical). The fresh-cluster test has no secret provider by design: no Infisical project or machine identity
+# exists (a person makes them by hand, docs/after-up.md), so the store never becomes Ready and these apps stay Degraded or
+# Progressing however good the render is. Judged only when run.sh passes --no-secret-store, i.e. it saw the store not Ready
+# itself, and then only their HEALTH is excused: the app must exist and no resource that failed to sync may be anything but an ExternalSecret.
+# That keeps the namespace-order and CRD-order mistakes this test exists for (a sync failure) visible, including the
+# negative's glidepath-control-plane/fulcio-system failure. glidepath-catalog and cdevents-broker-auth must never be added
+# here: step 6b requires them. Add to this only for an app that waits on a secret from the store, never for a broken one.
+SECRET_STORE_DEPENDENT = {
+    "holmesgpt": "its pods mount Secrets that holmesgpt-creds' ExternalSecrets fill from the platform secret store",
+    "holmesgpt-creds": "its ExternalSecrets read the platform secret store",
+    "argocd-apps-repo-creds": "its repo-creds ExternalSecret reads the platform secret store",
+    "argocd-platform-repo-creds": "its repo-creds ExternalSecret reads the platform secret store",
+    "minio-secrets": "its ExternalSecret reads the platform secret store",
+    "clearance-config": "its ExternalSecret reads the platform secret store",
+    "glidepath-control-plane": "its Deployments wait on Secrets the platform secret store fills",
+    "autopilot-gateway": "its model-key and postgres ExternalSecrets read the platform secret store",
+    "crossplane-packages": "its provider credentials come from the platform secret store",
+    "tekton-operator": "its credentials come from the platform secret store",
+    "infisical": "it is the store's own provider: its project and machine identity are made by hand",
 }
 
 
@@ -119,7 +142,43 @@ def verdict(app):
     return f"sync={sync} health={health}" + (f" operation={phase}" if phase else "")
 
 
-def judge(decl, live):
+EXCUSED_SEEN = set()  # each excused app is printed once per run, not on every poll
+
+
+def store_wait(message):
+    """True when an ExternalSecret's message says it is waiting on the secret store (not an apply or validation error)."""
+    m = (message or "").lower()
+    return any(t in m for t in ("could not get secret data", "secretsyncederror", "secret store", "secretstore", "not ready"))
+
+
+def excusable(app):
+    """A secret-store-dependent app is excused only for health that is a wait on the store. Never excused: an app that does
+    not exist, one with a ComparisonError (or other *Error) condition, one whose operation phase is Error, any resource whose
+    sync failed (SyncFailed, or a hook that Failed/Errored) whatever its kind, and one whose operation Failed without an
+    applied ExternalSecret whose health message is a store wait to account for it. A missing namespace, a bad manifest or an
+    apply error is a render bug, so it stays a failure. Its sync status may be OutOfSync while hooks retry."""
+    if app is None:
+        return False
+    st = app.get("status") or {}
+    if any(str(c.get("type", "")).endswith("Error") for c in st.get("conditions") or []):
+        return False
+    op = st.get("operationState") or {}
+    if not op.get("phase") or op.get("phase") == "Error":  # no operation: its sync never started, so nothing is installed
+        return False
+    results = (op.get("syncResult") or {}).get("resources") or []
+    for r in results:
+        # Argo CD 3.5 also writes hookPhase=Failed on an ordinary resource whose health is Degraded, so a failed hook phase
+        # counts only for a resource that is a hook (hookType set); SyncFailed counts for every resource.
+        if r.get("status") == "SyncFailed" or (r.get("hookType") and r.get("hookPhase") in ("Failed", "Error")):
+            return False
+    if op.get("phase") == "Failed":
+        # Resource health is not in the Application object here (the controller does not persist it), so the evidence is the
+        # sync result's own message for an ExternalSecret that applied (not SyncFailed): a store wait, not an apply error.
+        return any(r.get("kind") == "ExternalSecret" and store_wait(r.get("message")) for r in results)
+    return True
+
+
+def judge(decl, live, secret_store_down=False):
     """(failures, passed): failures is [(name, reason, message)] in sync order, then apps the render does not declare."""
     by = {}
     for item in live.get("items") or []:
@@ -132,6 +191,11 @@ def judge(decl, live):
         why = verdict(app)
         if why is not None and app is not None and n in CI_UNSYNCABLE:
             print(f"  skip {n}: {why} ({CI_UNSYNCABLE[n]})")
+            why = None
+        if why is not None and secret_store_down and n in SECRET_STORE_DEPENDENT and excusable(app):
+            if n not in EXCUSED_SEEN:
+                EXCUSED_SEEN.add(n)
+                print(f"  excused {n}: {why} ({SECRET_STORE_DEPENDENT[n]}; platform-secret-store is not Ready in this test)", flush=True)
             why = None
         if why is None:
             passed += 1
@@ -157,11 +221,26 @@ def report(failures, passed, out=sys.stdout):
         print(f"  {n}: {why}: {msg[:600]}", file=out)
 
 
-def kubectl_apps(context):
-    out = subprocess.run(["kubectl", "--context", context, "get", "applications.argoproj.io,applicationsets.argoproj.io",
-                          "-A", "-o", "json"], capture_output=True, text=True, timeout=60)
-    if out.returncode != 0:
-        raise RuntimeError(out.stderr.strip())
+def kubectl_apps(context, deadline=None, tries=3):
+    """One `kubectl get` of every Application, retried: on 12-09 a loaded API server timed out at 60s. Every attempt and pause
+    is bounded by the time left before `deadline` (epoch seconds), so retries never push a wait past its timeout."""
+    for attempt in range(tries):
+        left = 120 if deadline is None else min(120, deadline - time.time())
+        if left < 5 and attempt > 0:
+            raise RuntimeError("no time left to retry kubectl")
+        try:
+            out = subprocess.run(["kubectl", "--context", context, "get", "applications.argoproj.io,applicationsets.argoproj.io",
+                                  "-A", "-o", "json", f"--request-timeout={int(max(left, 5)) - 2}s"],
+                                 capture_output=True, text=True, timeout=max(left, 5))
+        except subprocess.TimeoutExpired:
+            if attempt == tries - 1:
+                raise
+            continue
+        if out.returncode == 0:
+            break
+        if attempt == tries - 1:
+            raise RuntimeError(out.stderr.strip())
+        time.sleep(min(5, max(0, (deadline or time.time() + 5) - time.time())))
     data = json.loads(out.stdout)
     for item in data.get("items") or []:
         item.setdefault("kind", "Application")
@@ -181,6 +260,8 @@ def main():
     w.add_argument("--context", required=True)
     w.add_argument("--timeout", type=int, default=2700)
     w.add_argument("--interval", type=int, default=30)
+    w.add_argument("--no-secret-store", action="store_true",
+                   help="platform-secret-store is not Ready: excuse the health of SECRET_STORE_DEPENDENT apps, and print each")
     w.add_argument("--failed-out", help="on a timeout, write the failing apps' names here, one per line")
     a = ap.parse_args()
     decl = declared(a.render)
@@ -198,7 +279,7 @@ def main():
     deadline, last = time.time() + a.timeout, None
     while True:
         try:
-            failures, passed = judge(decl, kubectl_apps(a.context))
+            failures, passed = judge(decl, kubectl_apps(a.context, deadline), a.no_secret_store)
         except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
             print(f"kubectl: {e}", file=sys.stderr)
             failures, passed = [("(kubectl)", "unreachable", str(e))], 0

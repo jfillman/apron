@@ -25,7 +25,8 @@
 #   4. apron up again: applies the root app-of-apps. apron fleet add writes the cluster's own record (cluster-registry).
 #   5. the manual syncs, in docs/after-up.md's order (apps.py manual), one `argocd app sync --core` each.
 #   6. apps.py wait: every app Synced and Healthy within FRESH_TIMEOUT seconds, else the first failing app and its last
-#      sync message.
+#      sync message. The test has no secret provider, so while platform-secret-store is not Ready the health (only) of the apps
+#      in apps.py's SECRET_STORE_DEPENDENT is excused, each printed. Step 6b still requires glidepath-catalog and the broker.
 #   7. gate-routes.sh: the remote gate's calls on clearance.<domain>.
 #   8. the AgentRun reaper: a run started before its CRD existed (step 5a, between the root and the manual syncs)
 #      succeeded, and no reaper Job failed.
@@ -215,7 +216,14 @@ done
 
 step "6. every Argo CD app Synced and Healthy (up to ${TIMEOUT}s)"
 rc=0
-if ! python3 "${HERE}/apps.py" wait --render "${REPO}" --context "${CTX}" --timeout "${TIMEOUT}" --failed-out "${WORK}/failed"; then
+# This test has no secret provider (no Infisical project or machine identity: a person makes them by hand), so the ClusterSecretStore
+# never becomes Ready and the apps that wait on its ExternalSecrets stay unhealthy. Say so, and let apps.py excuse exactly the
+# listed ones (SECRET_STORE_DEPENDENT, printing each); if the store is Ready, nothing is excused.
+store_ready="$(timeout 60 kubectl --context "${CTX}" --request-timeout=30s get clustersecretstore platform-secret-store -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null || true)"
+echo "  ClusterSecretStore platform-secret-store Ready=${store_ready:-absent}"
+nostore=()
+[ "${store_ready}" = True ] || nostore=(--no-secret-store)
+if ! python3 "${HERE}/apps.py" wait --render "${REPO}" --context "${CTX}" --timeout "${TIMEOUT}" --failed-out "${WORK}/failed" "${nostore[@]}"; then
   rc=1
   # Argo CD 3 keeps resource health out of the Application object, so the resources that are not Healthy come from the CLI.
   echo "resources not Healthy, per failing app:"

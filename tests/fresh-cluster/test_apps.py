@@ -45,6 +45,7 @@ def live(name, sync="Synced", health="Healthy", op=None, message="", resources=N
 
 class Judge(unittest.TestCase):
     def setUp(self):
+        apps.EXCUSED_SEEN.clear()
         self.dir = tempfile.TemporaryDirectory()
         for rel, text in RENDER.items():
             p = os.path.join(self.dir.name, rel)
@@ -120,6 +121,65 @@ class Judge(unittest.TestCase):
         failures, _ = apps.judge(self.decl, {"items": items})
         self.assertEqual(failures, [("tenant-shop-dev", "sync=OutOfSync health=Healthy",
                                      "ComparisonError: repo unreachable")])
+
+    def test_secret_store_dependent_app_is_excused_for_health_only(self):
+        items = [i for i in self.healthy()["items"] if i["metadata"]["name"] != "glidepath-control-plane"]
+        items.append(live("glidepath-control-plane", health="Degraded", op="Running"))
+        down = {"items": items}
+        failures, _ = apps.judge(self.decl, down)  # store Ready (or unknown): nothing excused
+        self.assertEqual([f[0] for f in failures], ["glidepath-control-plane"])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            failures, _ = apps.judge(self.decl, down, secret_store_down=True)
+        self.assertEqual(failures, [])
+        self.assertIn("excused glidepath-control-plane", out.getvalue())
+        # a failed sync (the negative's fulcio-system) is never excused, nor is an app that is not Synced or not created
+        items[-1] = live("glidepath-control-plane", sync="OutOfSync", health="Missing", op="Failed", message="namespace fulcio-system not found",
+                          resources=[{"kind": "Role", "namespace": "fulcio-system", "name": "b", "status": "SyncFailed", "message": "ns not found"}])
+        failures, _ = apps.judge(self.decl, {"items": items}, secret_store_down=True)
+        self.assertEqual([f[0] for f in failures], ["glidepath-control-plane"])
+        # an applied ExternalSecret waiting on the store (hookPhase Failed on a non-hook resource, as Argo CD 3.5 writes it) is
+        # excused even when OutOfSync with operation Failed
+        es = live("glidepath-control-plane", sync="OutOfSync", health="Degraded", op="Failed", message="retried",
+                  resources=[{"kind": "ExternalSecret", "namespace": "x", "name": "e", "status": "Synced", "hookPhase": "Failed",
+                              "message": "could not get secret data from provider"}])
+        with contextlib.redirect_stdout(io.StringIO()):
+            failures, _ = apps.judge(self.decl, {"items": items[:-1] + [es]}, secret_store_down=True)
+        self.assertEqual(failures, [])
+        failures, _ = apps.judge(self.decl, {"items": items[:-1]}, secret_store_down=True)
+        self.assertEqual([f[1] for f in failures], ["not created"])
+
+    def excused(self, app):
+        items = [i for i in self.healthy()["items"] if i["metadata"]["name"] != "glidepath-control-plane"] + [app]
+        with contextlib.redirect_stdout(io.StringIO()):
+            failures, _ = apps.judge(self.decl, {"items": items}, secret_store_down=True)
+        return failures == []
+
+    def test_comparison_error_or_operation_error_is_never_excused(self):
+        for cond_app in (live("glidepath-control-plane", health="Degraded",
+                              conditions=[{"type": "ComparisonError", "message": "manifest generation failed"}]),
+                         live("glidepath-control-plane", health="Degraded", op="Error", message="boom"),
+                         live("glidepath-control-plane", sync="OutOfSync", health="Degraded", op="Failed", message="boom")):
+            self.assertFalse(self.excused(cond_app))
+        # an app whose sync never started (no operation at all) is never excused
+        self.assertFalse(self.excused(live("glidepath-control-plane", sync="OutOfSync", health="Missing")))
+        self.assertTrue(self.excused(live("glidepath-control-plane", health="Degraded", op="Succeeded")))
+
+    def test_externalsecret_sync_failure_or_apply_error_is_never_excused(self):
+        bad = {"kind": "ExternalSecret", "namespace": "x", "name": "e", "status": "SyncFailed", "message": "admission webhook denied"}
+        self.assertFalse(self.excused(live("glidepath-control-plane", sync="OutOfSync", health="Degraded", op="Running", resources=[bad])))
+        hook = {"kind": "ExternalSecret", "namespace": "x", "name": "e", "hookType": "PreSync", "hookPhase": "Failed", "message": "x"}
+        self.assertFalse(self.excused(live("glidepath-control-plane", health="Degraded", op="Running", resources=[hook])))
+        # Failed operation whose only ExternalSecret message is an apply error, not a store wait
+        app = live("glidepath-control-plane", sync="OutOfSync", health="Degraded", op="Failed", message="x",
+                   resources=[{"kind": "ExternalSecret", "status": "Synced", "hookPhase": "Failed", "message": "invalid spec: bad key"}])
+        self.assertFalse(self.excused(app))
+        # a failed hook (hookType set) is never excused
+        hook2 = {"kind": "Job", "hookType": "PreSync", "hookType": "PreSync", "hookPhase": "Failed", "message": "x"}
+        self.assertFalse(self.excused(live("glidepath-control-plane", health="Degraded", op="Running", resources=[hook2])))
+
+    def test_the_two_required_objects_are_never_excused(self):
+        self.assertFalse({"glidepath-catalog", "cdevents-broker-auth"} & set(apps.SECRET_STORE_DEPENDENT))
 
 
 if __name__ == "__main__":
