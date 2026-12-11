@@ -454,9 +454,9 @@ def clearance_tokens(g):
         # The Autopilot gateway's and read API's Clearance URLs and CA (autopilot.gateway.clearanceCoreURL, clearanceApiURL,
         # clearanceCAConfigMap; https and hangar-cluster-ca by default with the cluster CA, apronlib.clearance_https_defaults).
         # The CA is read only under `#@if autopilot.gateway.clearanceCAConfigMap`.
-        "AUTOPILOT_CLEARANCE_CORE_URL": _client_setting(g, "autopilot.gateway.clearanceCoreURL", f"http://clearance-core.{c('namespace', 'clearance-system')}.svc:8080"),
-        "AUTOPILOT_CLEARANCE_API_URL": _client_setting(g, "autopilot.gateway.clearanceApiURL", f"http://clearance-api.{c('namespace', 'clearance-system')}.svc:8080"),
-        "AUTOPILOT_CLEARANCE_CA_CONFIGMAP": _client_setting(g, "autopilot.gateway.clearanceCAConfigMap", ""),
+        "AUTOPILOT_CLEARANCE_CORE_URL": (_client_setting(g, "autopilot.gateway.clearanceCoreURL", f"http://clearance-core.{c('namespace', 'clearance-system')}.svc:8080") if g("components.autopilot", False) else f"http://clearance-core.{c('namespace', 'clearance-system')}.svc:8080"),
+        "AUTOPILOT_CLEARANCE_API_URL": (_client_setting(g, "autopilot.gateway.clearanceApiURL", f"http://clearance-api.{c('namespace', 'clearance-system')}.svc:8080") if g("components.autopilot", False) else f"http://clearance-api.{c('namespace', 'clearance-system')}.svc:8080"),
+        "AUTOPILOT_CLEARANCE_CA_CONFIGMAP": (_client_setting(g, "autopilot.gateway.clearanceCAConfigMap", "") if g("components.autopilot", False) else ""),
         "CLEARANCE_GATEWAY_POD_NAMES": json.dumps(list(c("gatewayPodNames", None) or ["autopilot-gateway"])),
         # The nightly pg_dump of clearance-pg (clearance-config backup.yaml, clearance.backup.enabled): cron schedule,
         # how many dumps the PVC keeps, and its size.

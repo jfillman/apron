@@ -777,7 +777,7 @@ def clearance_https_defaults(v):
         default("clearance.gate.caConfigMap", ca)
     if gate_on and gate_https:
         default("clearance.gate.waitCAConfigMap", ca)
-        if get(v, "clearance.gate.waitCAInject") is None:
+        if get(v, "clearance.gate.waitCAInject") is None and get(v, "clearance.gate.waitCAConfigMap"):
             set_dotted(v, "clearance.gate.waitCAInject", True)
     if on("clearance.observe.enabled") and in_cluster_clearance_https(get(v, "clearance.observe.coreURL") or get(v, "clearance.gate.url")):
         default("clearance.observe.caConfigMap", ca)

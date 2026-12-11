@@ -16,10 +16,10 @@ the observe charts 0.66.0+ when they are on). Otherwise the cluster renders as b
 | `components.trustManager: true`, `components.clusterCA: true` (with Clearance and cert-manager on) | `components.clusterCA: false`, then `components.trustManager: false` (this also keeps every https default below off) |
 | `clearance.tls.enabled: true` (the core and API also serve https on 8443; 8080 stays, `clearance.tls.plainHttp` is still true) | `clearance.tls.enabled: false` |
 | `clearance.gate.url: https://clearance-core.<namespace>.svc:8443` (plugin, wait Job and its admission pin, agent and audit-collector core URL, targets publisher and its egress) | `clearance.gate.url: http://clearance-core.<namespace>.svc:8080` |
-| `clearance.gate.caConfigMap: hangar-cluster-ca` (when the gate or the targets publisher is on and a URL is in-cluster https) | `clearance.gate.url` on http, or `clearance.gate.caConfigMap: ""` |
+| `clearance.gate.caConfigMap: hangar-cluster-ca` (when the gate or the targets publisher is on and a URL is in-cluster https) | `clearance.gate.url` on http (then `clearance.gate.caConfigMap: ""` if the plugin should not mount the CA) |
 | `clearance.gate.waitCAConfigMap: hangar-cluster-ca` and `clearance.gate.waitCAInject: true` (with the gate; no unfinished wait Job may exist when it first rolls out) | `clearance.gate.waitCAInject: false`, `clearance.gate.waitCAConfigMap: ""` |
-| `clearance.observe.caConfigMap: hangar-cluster-ca` (audit collector, when its core URL is in-cluster https) | `clearance.observe.coreURL: http://clearance-core.<namespace>.svc:8080`, or `clearance.observe.caConfigMap: ""` |
-| `clearance.observeAWS.apiURL: https://clearance-api.<namespace>.svc:8443` and `caConfigMap: hangar-cluster-ca` (AWS collector) | `clearance.observeAWS.apiURL` and `coreURL` on http (8080), or `caConfigMap: ""` |
+| `clearance.observe.caConfigMap: hangar-cluster-ca` (audit collector, when its core URL is in-cluster https) | `clearance.observe.coreURL` and `clearance.gate.url` on http (8080); then `clearance.observe.caConfigMap: ""` if the collector should not mount the CA |
+| `clearance.observeAWS.apiURL: https://clearance-api.<namespace>.svc:8443` and `caConfigMap: hangar-cluster-ca` (AWS collector) | `clearance.observeAWS.apiURL` and `coreURL` on http (8080); then `clearance.observeAWS.caConfigMap: ""` if the collector should not mount the CA |
 
 Not defaulted (still plain http on 8080 in a default render, a gap against the A-26 decision, raised as a `needs-architect` issue):
 the Autopilot gateway and read API (`CLEARANCE_CORE_URL`, `CLEARANCE_API_URL`) and the Glidepath catalog's

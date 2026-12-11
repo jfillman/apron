@@ -494,7 +494,9 @@ def violations(v, fleet=None):
     client_bad = False
     for key in CLIENT_URL_KEYS + CLIENT_CM_KEYS:
         # Only where the client is rendered (the agent: the gate with its agent), as render.py does.
-        if key.startswith("clearance.gate.agent."):
+        if key.startswith("autopilot.gateway."):
+            client_on = on("components.autopilot")
+        elif key.startswith("clearance.gate.agent."):
             client_on = (get(v, "zone") == "upper" or on("clearance.gate.lowerZone")) and on("clearance.gate.enabled") and bool(get(v, "clearance.gate.agent"))
         else:
             client_on = on(key.rsplit(".", 1)[0] + ".enabled")

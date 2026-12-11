@@ -50,3 +50,9 @@ has "${HD}/gate/55-clearance/clearance/application.yaml" "^        tls:" "explic
 new "${HD}/prod" prod hangar-prod kind --repo-url https://github.com/acme/gitops-cluster-hangar-prod --scm-owner acme --fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev
 python3 hack/render.py --print-values --cluster "${HD}/prod/cluster.yaml" 2>/dev/null | python3 -c 'import json,sys; v=json.load(sys.stdin); sys.exit(1 if (v.get("components",{}).get("clusterCA") or v.get("clearance",{}).get("tls",{}).get("enabled")) else 0)' \
   && ok "no components.clearance: no https default" || bad "no components.clearance: a default applied"
+# CodeRabbit on SEC-3c: an explicit empty waitCAConfigMap must not default the injection on; a bad Autopilot URL is refused by check
+new "${HD}/nowait" dev hangar-dev kiac "${H_BASE[@]}" --set clearance.gate.enabled=true --set 'clearance.gate.waitCAConfigMap=""'
+python3 hack/render.py --print-values --cluster "${HD}/nowait/cluster.yaml" 2>/dev/null | python3 -c 'import json,sys; v=json.load(sys.stdin); sys.exit(1 if v["clearance"]["gate"].get("waitCAInject") else 0)' \
+  && ok "waitCAConfigMap empty: waitCAInject is not defaulted on" || bad "waitCAConfigMap empty: waitCAInject defaulted on"
+new "${HD}/apbad" dev hangar-dev kiac "${H_BASE[@]}" --set 'autopilot.gateway.clearanceCoreURL=https://['
+python3 hack/check.py --cluster "${HD}/apbad/cluster.yaml" >/dev/null 2>&1 && bad "a bad autopilot.gateway.clearanceCoreURL passed check" || ok "a bad autopilot.gateway.clearanceCoreURL is refused by check"
