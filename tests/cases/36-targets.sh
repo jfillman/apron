@@ -98,8 +98,24 @@ yaml.safe_dump(c, open(sys.argv[2], "w"))
 PY
 render_ok "${TMP}/tgt-dev-tls" "targets on (dev, the core), in-cluster https gate.url and caConfigMap"
 TDT="${TMP}/tgt-dev-tls/59-clearance-targets/publisher.yaml"
-has "${TDT}" 'egress: \[\{"to": \[\{"namespaceSelector": .*"podSelector": .*"port": 8443' "targets (dev, https): egress to the core's pod on 8443, no hostAlias"
+python3 - "${TDT}" <<'PY' && ok "targets (dev, https): egress to the core's pod (clearance-system, clearance-core) on TCP 8443, no hostAlias" || bad "targets (dev, https): egress wrong"
+import sys, yaml
+np = next(d for d in yaml.safe_load_all(open(sys.argv[1])) if d and d["kind"] == "NetworkPolicy" and d["metadata"]["name"] == "clearance-targets-core")
+(rule,) = np["spec"]["egress"]
+(peer,) = rule["to"]
+assert peer["namespaceSelector"]["matchLabels"] == {"kubernetes.io/metadata.name": "clearance-system"}, peer
+assert peer["podSelector"]["matchLabels"] == {"app.kubernetes.io/name": "clearance-core"}, peer
+assert rule["ports"] == [{"protocol": "TCP", "port": 8443}], rule
+PY
 has "${TDT}" '\{name: SSL_CERT_FILE, value: /etc/clearance-ca/ca.crt\}' "targets (dev, https): the CA is wired"
+# ...but with a hostAlias for that name the core is elsewhere: the egress stays pinned to the address.
+python3 - "${TMP}/tgt-dev-tls/cluster.yaml" <<'PY'
+import sys, yaml
+c = yaml.safe_load(open(sys.argv[1])); c["clearance"]["gate"]["hostAlias"] = "192.0.2.7=clearance-core.clearance-system.svc"
+yaml.safe_dump(c, open(sys.argv[1], "w"))
+PY
+render_ok "${TMP}/tgt-dev-tls" "targets on (dev), own-core https URL with a hostAlias"
+has "${TDT}" 'cidr": "192.0.2.7/32"' "targets (dev, https): a hostAlias keeps the egress pinned to its address"
 TC="${TMP}/tgt-dev/55-clearance/clearance/application.yaml"
 has "${TMP}/tgt-dev/55-clearance/clearance-config/routes.yaml" 'value: "\^/v1/targets/\[a-z0-9\]\[a-z0-9-\]\*\$"' "targets (dev): the Gateway routes a remote publisher's PUT /v1/targets/<source> to the core"
 # I-81: a remote gate agent (clearance.feedReaders) reads the core's protection state and reports its own cluster's pairs
