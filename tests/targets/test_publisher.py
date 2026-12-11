@@ -162,6 +162,9 @@ class CAFile(unittest.TestCase):
     def child(self, ca):
         env = {k: v for k, v in os.environ.items() if k != "SSL_CERT_FILE"}
         env.update(CLEARANCE_URL=self.url, TARGETS_SOURCE="src")
+        for k in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"):
+            env.pop(k, None)  # the local server is reached directly, whatever proxy the runner inherited
+        env["NO_PROXY"] = env["no_proxy"] = "localhost,127.0.0.1"
         if ca:
             env["SSL_CERT_FILE"] = f"{self.dir}/ca.crt"
         code = ("import urllib.request as u, sys; "

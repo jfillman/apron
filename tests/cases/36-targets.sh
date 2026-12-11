@@ -86,6 +86,20 @@ new "${TMP}/tgt-dev" dev hangar-dev kiac --repo-url https://github.com/acme/gito
 render_ok "${TMP}/tgt-dev" "targets on (dev, the core)"
 EXPECT_DEV='{"targets": [{"env": "lab", "gates": [{"instance": "github:repo:acme/infra:ref:refs/heads/main", "mode": "enforce", "type": "g-tf"}], "group": "111122223333", "id": "aws.111122223333", "kind": "aws-account", "name": "aws-lab", "observers": [{"provider": "observe-aws", "source": "observe-aws"}], "owner": "group:default/admins", "scope": "111122223333"}, {"gates": [], "group": "hangar-dev", "id": "hangar-dev.observe-rehearsal", "kind": "k8s-namespace", "name": "observe-rehearsal", "observers": [{"provider": "observe-k8s", "source": "k8s-audit-webhook"}], "registry": "ground", "scope": "hangar-dev"}]}'
 [ "$(targets_json "${TMP}/tgt-dev")" = "${EXPECT_DEV}" ] && ok "targets (dev): the AWS account (scope = the account, G-TF from cluster.yaml) and the rehearsal namespace (no app: no gates), Ground" || bad "targets (dev): unexpected set: $(targets_json "${TMP}/tgt-dev")"
+# The core's own cluster with an https gate.url to its in-cluster Service and clearance.gate.caConfigMap: no hostAlias needed, egress to the core pod on 8443.
+mkdir -p "${TMP}/tgt-dev-tls"
+python3 - "${TMP}/tgt-dev/cluster.yaml" "${TMP}/tgt-dev-tls/cluster.yaml" <<'PY'
+import sys, yaml
+c = yaml.safe_load(open(sys.argv[1]))
+c["clearance"].setdefault("gate", {}).update({"url": "https://clearance-core.clearance-system.svc:8443", "caConfigMap": "hangar-cluster-ca"})
+c["clearance"]["observe"]["caConfigMap"] = "hangar-cluster-ca"
+c["clearance"]["observeAWS"]["caConfigMap"] = "hangar-cluster-ca"
+yaml.safe_dump(c, open(sys.argv[2], "w"))
+PY
+render_ok "${TMP}/tgt-dev-tls" "targets on (dev, the core), in-cluster https gate.url and caConfigMap"
+TDT="${TMP}/tgt-dev-tls/59-clearance-targets/publisher.yaml"
+has "${TDT}" 'egress: \[\{"to": \[\{"namespaceSelector": .*"podSelector": .*"port": 8443' "targets (dev, https): egress to the core's pod on 8443, no hostAlias"
+has "${TDT}" '\{name: SSL_CERT_FILE, value: /etc/clearance-ca/ca.crt\}' "targets (dev, https): the CA is wired"
 TC="${TMP}/tgt-dev/55-clearance/clearance/application.yaml"
 has "${TMP}/tgt-dev/55-clearance/clearance-config/routes.yaml" 'value: "\^/v1/targets/\[a-z0-9\]\[a-z0-9-\]\*\$"' "targets (dev): the Gateway routes a remote publisher's PUT /v1/targets/<source> to the core"
 # I-81: a remote gate agent (clearance.feedReaders) reads the core's protection state and reports its own cluster's pairs
