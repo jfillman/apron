@@ -128,3 +128,10 @@ rules:
     resources: ["persistentvolumeclaims", "persistentvolumeclaims/status"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
 #@end
+# SEC-4: server mode composes a cert-manager Certificate for the Dex admin API's serving certificate (mutual TLS), signed
+# by the cluster CA's ClusterIssuer.
+#@if components.dex and components.clusterCA
+  - apiGroups: ["cert-manager.io"]
+    resources: ["certificates", "certificates/status"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+#@end
