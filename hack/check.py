@@ -411,6 +411,10 @@ def violations(v, fleet=None):
             add("components.trustManager needs versions.trustManager.chart, a chart version (vX.Y.Z)")
         if not re.fullmatch(r"sha256:[0-9a-f]{64}", str(get(v, "versions.trustManager.imageDigest") or "")):
             add("components.trustManager needs versions.trustManager.imageDigest, the image index's digest (sha256:<64 hex>)")
+        if on("components.clearance") and get(v, "autopilot.peopleTls") and on("autopilot.peopleTlsClusterCA") \
+                and not re.fullmatch(r"sha256:[0-9a-f]{64}", str(get(v, "versions.trustManager.packageImageDigest") or "")):
+            add("autopilot.peopleTlsClusterCA with components.clearance needs versions.trustManager.packageImageDigest (sha256:<64 hex>): "
+                "Clearance reads people-dex's keys over https through Bundle hangar-cluster-ca-with-public-roots, which needs trust-manager's default package")
     # cert-manager's DNS-01 propagation self-check resolvers (docs/cert-manager.md)
     out.extend(certmanager_dns01_problems(v))
     if on("components.clusterCA") and not (on("components.certManager") and on("components.trustManager")):
