@@ -15,7 +15,7 @@ for d in sys.argv[1:]:
         if not os.path.isfile(p):
             continue
         doc = yaml.safe_load(open(p))
-        sp = doc["spec"]["syncPolicy"]
+        sp = ((doc or {}).get("spec") or {}).get("syncPolicy") or {}
         seen += 1
         if "SkipDryRunOnMissingResource=true" not in sp.get("syncOptions", []):
             print(f"{p}: syncPolicy.syncOptions lacks SkipDryRunOnMissingResource=true")
@@ -24,8 +24,8 @@ for d in sys.argv[1:]:
 if seen < 8:
     print(f"only {seen} Applications found; the check is vacuous")
 PY
-)"
-  [ -z "${out}" ] && ok "crd consumers: sloth, opentelemetry-operator, mongodb-kubernetes and analysis-catalog skip the dry run for a missing kind and retry 15 times, 30s doubling to 5m" || bad "crd consumers: ${out}"
+)"; rc=$?
+  [ "${rc}" -eq 0 ] && [ -z "${out}" ] && ok "crd consumers: sloth, opentelemetry-operator, mongodb-kubernetes and analysis-catalog skip the dry run for a missing kind and retry 15 times, 30s doubling to 5m" || bad "crd consumers: validator exit ${rc}: ${out}"
 else
   ok "crd consumers: skipped (no PyYAML)"
 fi
