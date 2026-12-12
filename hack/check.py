@@ -511,6 +511,8 @@ def violations(v, fleet=None):
         # Only where the client is rendered (the agent: the gate with its agent), as render.py does.
         if key.startswith("autopilot.gateway."):
             client_on = on("components.autopilot")
+        elif key.startswith("glidepath."):
+            client_on = on("components.glidepath")
         elif key.startswith("clearance.gate.agent."):
             client_on = (get(v, "zone") == "upper" or on("clearance.gate.lowerZone")) and on("clearance.gate.enabled") and bool(get(v, "clearance.gate.agent"))
         else:

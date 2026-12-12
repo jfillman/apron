@@ -73,3 +73,6 @@ python3 hack/render.py --print-values --cluster "${HD}/nowait/cluster.yaml" 2>/d
   && ok "waitCAConfigMap empty: waitCAInject is not defaulted on" || bad "waitCAConfigMap empty: waitCAInject defaulted on"
 new "${HD}/apbad" dev hangar-dev kiac "${H_BASE[@]}" --set 'autopilot.gateway.clearanceCoreURL=https://['
 python3 hack/check.py --cluster "${HD}/apbad/cluster.yaml" >/dev/null 2>&1 && bad "a bad autopilot.gateway.clearanceCoreURL passed check" || ok "a bad autopilot.gateway.clearanceCoreURL is refused by check"
+# CodeRabbit on SEC-11: the Glidepath keys are checked where render checks them (components.glidepath)
+new "${HD}/gpbad" dev hangar-dev kiac "${H_BASE[@]}" --set 'glidepath.clearanceCAConfigMap=bad/name'
+python3 hack/check.py --cluster "${HD}/gpbad/cluster.yaml" >/dev/null 2>&1 && bad "a bad glidepath.clearanceCAConfigMap passed check" || ok "a bad glidepath.clearanceCAConfigMap is refused by check"
