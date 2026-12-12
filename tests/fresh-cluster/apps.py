@@ -3,6 +3,8 @@
 
     apps.py expected DIR                      the Applications DIR's render declares (name per line)
     apps.py manual DIR                        the manual ones (no automated sync policy), in docs/after-up.md's sync order
+    apps.py leftout FULL_DIR SLIM_DIR         the apps the full dev render declares and the slim one does not; exit 1 unless that is
+                                              exactly LEFT_OUT (the observability stack the fresh-cluster test leaves out)
     apps.py judge --render DIR APPS.json      judge one `kubectl get applications -A -o json`; exit 1 if any app fails
     apps.py wait --render DIR --context C --timeout S [--interval S] [--no-secret-store]
                                               poll until every app passes or S seconds pass; exit 1 on timeout
@@ -42,6 +44,27 @@ CI_UNSYNCABLE = {
 # That keeps the namespace-order and CRD-order mistakes this test exists for (a sync failure) visible, including the
 # negative's glidepath-control-plane/fulcio-system failure. glidepath-catalog and cdevents-broker-auth must never be added
 # here: step 6b requires them. Add to this only for an app that waits on a secret from the store, never for a broken one.
+# The apps this test leaves out on purpose (I-8, M-57): the observability stack, switched off in the TEST cluster only with
+# `--set components.observability=false` (run.sh; FRESH_OBSERVABILITY=true keeps it). On the 4-CPU runner the dev profile's
+# kind node went NotReady (docs/fresh-cluster.md has the runs). `leftout` compares the full dev render with the slim one and
+# fails unless the difference is exactly these names, so the list cannot drift silently: a new observability app, or a switch
+# that stops dropping one, fails the test before any cluster exists. Every other app is judged as before.
+# Never add an app here for being broken or slow: only for being part of the observability component.
+LEFT_OUT = {
+    "kube-prometheus-stack": "the metrics stack (Prometheus, Alertmanager, Grafana)",
+    "argocd-sync-alerts": "alert rules for kube-prometheus-stack",
+    "loki": "log storage",
+    "tempo": "trace storage",
+    "thanos": "long-term metrics",
+    "thanos-receive-access": "Thanos Receive access for the Tower cluster",
+    "minio": "object storage for Thanos, Loki and Tempo",
+    "minio-secrets": "MinIO credentials from the platform secret store",
+    "otel-collector": "OpenTelemetry collector",
+    "otel-instrumentation": "OpenTelemetry auto-instrumentation",
+    "opentelemetry-operator": "OpenTelemetry operator",
+}
+
+
 SECRET_STORE_DEPENDENT = {
     "holmesgpt": "its pods mount Secrets that holmesgpt-creds' ExternalSecrets fill from the platform secret store",
     "holmesgpt-creds": "its ExternalSecrets read the platform secret store",
@@ -223,6 +246,22 @@ def report(failures, passed, out=sys.stdout):
         print(f"  {n}: {why}: {msg[:600]}", file=out)
 
 
+def leftout(full, slim, out=None):
+    """0 when the apps `full` declares and `slim` does not are exactly LEFT_OUT, and the slim render adds none; else 1."""
+    out = out or sys.stdout
+    gone, added = set(full) - set(slim), set(slim) - set(full)
+    for n in sorted(gone):
+        print(f"  left out: {n}: {LEFT_OUT.get(n, 'NOT in LEFT_OUT')}", file=out)
+    bad = False
+    if gone != set(LEFT_OUT):
+        print(f"FAIL the switch dropped {sorted(gone - set(LEFT_OUT))} not in LEFT_OUT, and did not drop {sorted(set(LEFT_OUT) - gone)}", file=out)
+        bad = True
+    if added:
+        print(f"FAIL the slim render declares apps the full one does not: {sorted(added)}", file=out)
+        bad = True
+    return 1 if bad else 0
+
+
 def kubectl_apps(context, deadline=None, tries=3):
     """One `kubectl get` of every Application, retried: on 12-09 a loaded API server timed out at 60s. Every attempt and pause
     is bounded by the time left before `deadline` (epoch seconds), so retries never push a wait past its timeout."""
@@ -254,6 +293,9 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     for c in ("expected", "manual"):
         sub.add_parser(c).add_argument("render")
+    lo = sub.add_parser("leftout")
+    lo.add_argument("full")
+    lo.add_argument("slim")
     j = sub.add_parser("judge")
     j.add_argument("--render", required=True)
     j.add_argument("apps")
@@ -266,6 +308,8 @@ def main():
                    help="platform-secret-store is not Ready: excuse the health of SECRET_STORE_DEPENDENT apps, and print each")
     w.add_argument("--failed-out", help="on a timeout, write the failing apps' names here, one per line")
     a = ap.parse_args()
+    if a.cmd == "leftout":
+        return leftout(declared(a.full), declared(a.slim))
     decl = declared(a.render)
     if a.cmd == "expected":
         print("\n".join(order(decl)))
