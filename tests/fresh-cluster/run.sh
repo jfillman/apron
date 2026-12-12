@@ -173,7 +173,7 @@ publish "Argo CD timeouts and repo-server parallelism for the slow runner (CI ca
 echo "argocd repo-server: git request timeout 120s, exec timeout 300s, parallelism 2; controller and server wait 300s"
 
 # Peak memory and CPU of the runner and of each kind node, every 20s (the workflow's diagnostics step summarises it).
-bash "${HERE}/sample.sh" "${WORK}/samples.tsv" 20 >/dev/null 2>&1 &
+bash "${HERE}/sample.sh" "${WORK}/samples.tsv" 20 >"${WORK}/sampler.log" 2>&1 &
 SAMPLER=$!
 trap 'kill "${SAMPLER}" 2>/dev/null || true' EXIT
 

@@ -178,6 +178,7 @@ jobs:
           kubectl --context fresh-dev top nodes || true
           echo "== resource numbers (I-8): runner and kind node peaks, node conditions, NodeNotReady"
           bash tests/fresh-cluster/sample.sh --summary "${RUNNER_TEMP}/fresh-cluster/samples.tsv" || true
+          cat "${RUNNER_TEMP}/fresh-cluster/sampler.log" 2>/dev/null || true
           free -m || true
           kubectl --context fresh-dev get nodes -o custom-columns=NAME:.metadata.name,READY:'.status.conditions[?(@.type=="Ready")].status',MEMPRESSURE:'.status.conditions[?(@.type=="MemoryPressure")].status',PIDPRESSURE:'.status.conditions[?(@.type=="PIDPressure")].status' || true
           echo "NodeNotReady events (0 too when kubectl is unreachable): $(kubectl --context fresh-dev get events -A --request-timeout=30s 2>/dev/null | grep -c NodeNotReady)"
