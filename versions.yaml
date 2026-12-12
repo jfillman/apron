@@ -68,6 +68,9 @@ versions:
   trustManager:
     chart: v0.26.0
     imageDigest: sha256:783afe31d39f122a811b96ac3aedab9f358488088df21622ae5b057b4a38b5c2
+    # quay.io/jetstack/trust-pkg-debian-trixie:20250419-deb13u1.1 (the chart's default package image, pinned by index digest: linux/amd64,
+    # arm64, arm, ppc64le, s390x). Used only where the default package is on (Clearance fetching people-dex's keys over https, SEC-2).
+    packageImageDigest: sha256:477cc69ef6a026b90a6d67d4ac7114735c5f66edf1cc97e68b9da599adf231af
 infisical:
   nodePort: 31800 # the Infisical host's NodePort, how other clusters reach it
   bootstrapImageTag: "0.43.99-arm64" # autoBootstrap Job image; arm64 nodes need the -arm64 tag (see the template)

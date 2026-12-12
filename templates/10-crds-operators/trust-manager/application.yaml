@@ -32,8 +32,18 @@ spec:
         image:
           tag: "@@TRUST_MANAGER_CHART_VERSION@@"
           digest: "@@TRUST_MANAGER_IMAGE_DIGEST@@"
+#@if components.clearance and autopilot.peopleTls and autopilot.peopleTlsClusterCA and not clearance.slack.enabled
+        # SEC-2 part 2: on only where Clearance fetches people-dex's keys over https (Bundle hangar-cluster-ca-with-public-roots uses
+        # useDefaultCAs); the package image is versions.trustManager.packageImageDigest, an index by digest.
+        defaultPackage:
+          enabled: true
+        defaultPackageImage:
+          digest: "@@TRUST_MANAGER_PACKAGE_IMAGE_DIGEST@@"
+#@end
+#@if not (components.clearance and autopilot.peopleTls and autopilot.peopleTlsClusterCA and not clearance.slack.enabled)
         defaultPackage:
           enabled: false
+#@end
         secretTargets:
           enabled: false
         app:
