@@ -20,7 +20,7 @@ import sys, yaml
 p = sys.argv[1]; d = yaml.safe_load(open(p))
 a = d.setdefault("autopilot", {})
 a["people"] = ["acme-user"]
-a["gateway"] = {"implementation": "go", "go": {"tag": "gateway-go-v0.1.0", "digest": "sha256:" + "a" * 64, "brokerUrl": "https://broker.example.dev",
+a["gateway"] = {"implementation": "go", "go": {"tag": "gateway-go-v0.7.0", "digest": "sha256:" + "42a47dbb0ddd3d8b874910064abe57413dfaa5813db6d841f217e419c5d04c53", "brokerUrl": "https://broker.example.dev",
     "githubOwners": ["acme"], "airframeUpperClusters": ["prod-a"], "agentXRs": {"namespaces": ["app-gate-api-cicd"], "names": {"gate-reader": "app-gate-api-cicd"}},
     "egress": {"apiServerCIDRs": ["203.0.113.10/32"]}, "plainHttp": {"glidepath": True, "logs": True, "jwks": True, "clearanceApi": True, "catalog": True}}}
 if "slack" in sys.argv[2:]:

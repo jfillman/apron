@@ -35,6 +35,7 @@ the cluster CA on, `clearance.tls.enabled` true, charts new enough; `clearance.g
 carries `CLEARANCE_CA_FILE` (SEC-9, autopilot#134), which this change pins, and the Glidepath catalog that carries
 `agentGates.clearanceCAConfigMap` (SEC-10, glidepath#327, on glidepath main: `versions.glidepath` is `main` and the catalog Application tracks it,
 so a sync picks it up). A cluster whose `autopilot.gateway.go.tag` is older than `gateway-go-v0.7.0` must set it first (or restore http below).
+`hack/check.py` enforces this floor: a Go gateway (`implementation: go`) tagged older than `gateway-go-v0.7.0` is refused while its Clearance URL (core or api) is https, with the message naming the minimum and how to restore http.
 
 | Default now | Restore the old behaviour with |
 |---|---|

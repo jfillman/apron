@@ -347,6 +347,17 @@ def violations(v, fleet=None):
         if not re.fullmatch(r"gateway-go-v\d+\.\d+\.\d+", str(get(v, f"{go}.tag") or "")):
             add(f"{go}.tag must be the Go image's release tag, gateway-go-vMAJOR.MINOR.PATCH (it is also the version the Clearance "
                 "core registers for the gateway)")
+        # SEC-11 version floor: a Go gateway older than gateway-go-v0.7.0 has no CLEARANCE_CA_FILE, so it cannot trust the cluster CA
+        # that signs the https Clearance URLs. Applies only here (the Go gateway is rendered) and only while either effective URL
+        # (core or api, default or override) is https. A tag that is not gateway-go-vX.Y.Z is already refused above, so it is not
+        # judged again here (conservative: refused, never waved through).
+        _gt = re.fullmatch(r"gateway-go-v(\d+)\.(\d+)\.(\d+)", str(get(v, f"{go}.tag") or ""))
+        if _gt and tuple(int(x) for x in _gt.groups()) < (0, 7, 0) and any(
+                str(get(v, f"autopilot.gateway.{k}") or "").lower().startswith("https://") for k in ("clearanceCoreURL", "clearanceApiURL")):
+            add(f"{go}.tag {get(v, f'{go}.tag')} is older than gateway-go-v0.7.0, the minimum that trusts the cluster CA "
+                "(CLEARANCE_CA_FILE), and the gateway's Clearance URL is https (the SEC-11 default). Set the tag to gateway-go-v0.7.0 or newer, "
+                "or restore http: clearance.tls.enabled: false or components.clusterCA: false, or explicit http "
+                "autopilot.gateway.clearanceCoreURL and clearanceApiURL")
         if not re.fullmatch(r"sha256:[0-9a-f]{64}", str(get(v, f"{go}.digest") or "")):
             add(f"{go}.digest must be the image's sha256 digest (from the release run's summary): the deployment pins tag and digest")
         for key, why in (("brokerUrl", "the installation-token broker the repository tools mint a token from (no default: Python's names a lab Service)"),
