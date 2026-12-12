@@ -63,17 +63,23 @@ fi
 # SEC-4: function-dex's client certificate for Dex's mutual-TLS admin API: only with the cluster CA (and dex), from its ClusterIssuer, short-lived,
 # mounted through function-dex's own runtime config; Crossplane may compose Certificates (the server's serving certificate).
 XPD="${CAD}/on/10-crds-operators/crossplane"
-expect "${CAD}/on" "dev trustManager + clusterCA" '10-crds-operators/crossplane/function-dex-client-cert.yaml' '10-crds-operators/crossplane/function-dex-runtime.yaml'
+FDC="${CAD}/on/10-crds-operators/function-dex-client"
+expect "${CAD}/on" "dev trustManager + clusterCA" '10-crds-operators/function-dex-client/certificate.yaml' '10-crds-operators/function-dex-client/application.yaml' '!10-crds-operators/crossplane/function-dex-client-cert.yaml' '10-crds-operators/crossplane/function-dex-runtime.yaml'
 # SEC-3c: dev defaults the cluster CA on (Clearance + cert-manager), so the dex client certificate renders by default there; prod has no CA, so nothing.
-expect "${LAB}/dev" "dev/kiac default (cluster CA on by default)" '10-crds-operators/crossplane/function-dex-client-cert.yaml' '10-crds-operators/crossplane/function-dex-runtime.yaml'
-expect "${LAB}/prod" "prod/kind default" '!10-crds-operators/crossplane/function-dex-client-cert.yaml' '!10-crds-operators/crossplane/function-dex-runtime.yaml'
+expect "${LAB}/dev" "dev/kiac default (cluster CA on by default)" '10-crds-operators/function-dex-client/certificate.yaml' '10-crds-operators/crossplane/function-dex-runtime.yaml'
+expect "${LAB}/prod" "prod/kind default" '!10-crds-operators/function-dex-client/certificate.yaml' '!10-crds-operators/crossplane/function-dex-runtime.yaml'
 new "${CAD}/noca" dev hangar-dev kiac --repo-url https://github.com/acme/gitops-cluster-hangar-dev --scm-owner acme --tower-cluster hangar-prod \
   --set components.clusterCA=false
 render_ok "${CAD}/noca" "dev with components.clusterCA=false"
-expect "${CAD}/noca" "dev without the cluster CA" '!10-crds-operators/crossplane/function-dex-client-cert.yaml' '!10-crds-operators/crossplane/function-dex-runtime.yaml'
-has "${XPD}/function-dex-client-cert.yaml" 'name: hangar-cluster-ca,' "function-dex client certificate: signed by the cluster CA ClusterIssuer"
-has "${XPD}/function-dex-client-cert.yaml" 'usages: \[digital signature, key encipherment, client auth\]' "function-dex client certificate: client auth"
-has "${XPD}/function-dex-client-cert.yaml" 'duration: 24h' "function-dex client certificate: short-lived"
+expect "${CAD}/noca" "dev without the cluster CA" '!10-crds-operators/function-dex-client/certificate.yaml' '!10-crds-operators/crossplane/function-dex-runtime.yaml'
+has "${FDC}/certificate.yaml" 'name: hangar-cluster-ca,' "function-dex client certificate: signed by the cluster CA ClusterIssuer"
+has "${FDC}/certificate.yaml" 'usages: \[digital signature, key encipherment, client auth\]' "function-dex client certificate: client auth"
+has "${FDC}/certificate.yaml" 'duration: 24h' "function-dex client certificate: short-lived"
+# SEC-4 follow-up (I-8): the Certificate needs cert-manager's webhook and the cluster CA, so it is not in crossplane-packages' directory; its own app retries with backoff.
+has "${FDC}/application.yaml" 'name: function-dex-client$' "function-dex client certificate: its own Argo CD app"
+has "${FDC}/application.yaml" 'path: 10-crds-operators/function-dex-client$' "function-dex client certificate app: syncs its own directory, not crossplane-packages'"
+has "${FDC}/application.yaml" 'limit: 10$' "function-dex client certificate app: retries with backoff while cert-manager's webhook and the CA come up"
+if grep -rq 'kind: Certificate' "${XPD}"; then bad "crossplane-packages holds a Certificate (it would wait on cert-manager's webhook)"; else ok "crossplane-packages holds no cert-manager object"; fi
 has "${XPD}/function-dex-runtime.yaml" 'mountPath: /etc/function-dex/tls' "function-dex runtime config: mounts the client certificate where the function reads it"
 has "${XPD}/function-dex-runtime.yaml" 'secretName: function-dex-client-tls' "function-dex runtime config: the certificate's Secret"
 has "${XPD}/functions.yaml" 'name: function-dex-runtime$' "function-dex uses its own runtime config"
