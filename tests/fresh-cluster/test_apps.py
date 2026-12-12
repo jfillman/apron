@@ -201,5 +201,32 @@ class Judge(unittest.TestCase):
         self.assertFalse({"glidepath-catalog", "cdevents-broker-auth"} & set(apps.SECRET_STORE_DEPENDENT))
 
 
+class LeftOut(unittest.TestCase):
+    """The observability apps the test leaves out are an explicit list, and the render must drop exactly it (I-8)."""
+
+    def test_exactly_the_list_passes(self):
+        full = {n: {} for n in ("crossplane", "glidepath-control-plane", *apps.LEFT_OUT)}
+        slim = {n: {} for n in ("crossplane", "glidepath-control-plane")}
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(apps.leftout(full, slim), 0)
+
+    def test_a_missing_or_extra_drop_fails(self):
+        base = ("crossplane", "glidepath-control-plane")
+        full = {n: {} for n in (*base, *apps.LEFT_OUT)}
+        out = io.StringIO()
+        # the switch stopped dropping loki
+        self.assertEqual(apps.leftout(full, {n: {} for n in (*base, "loki")}, out), 1)
+        self.assertIn("loki", out.getvalue())
+        # the switch dropped an app that is not observability
+        out = io.StringIO()
+        self.assertEqual(apps.leftout(full, {n: {} for n in ("crossplane",)}, out), 1)
+        self.assertIn("glidepath-control-plane", out.getvalue())
+        # an app of the slim render that the full one lacks
+        self.assertEqual(apps.leftout({n: {} for n in (*base, *apps.LEFT_OUT)}, {n: {} for n in (*base, "extra")}, io.StringIO()), 1)
+
+    def test_nothing_that_remains_is_left_out(self):
+        self.assertFalse({"glidepath-catalog", "cdevents-broker-auth", "clearance", "glidepath-control-plane"} & set(apps.LEFT_OUT))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
