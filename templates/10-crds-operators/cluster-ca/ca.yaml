@@ -68,3 +68,30 @@ spec:
   target:
     configMap:
       key: ca.crt
+#@if components.clearance and autopilot.peopleTls and autopilot.peopleTlsClusterCA and not clearance.slack.enabled
+---
+# SEC-2: Clearance's core, API and Slack fetch people-dex's keys over https with Go's default client, which reads the system roots
+# and, when SSL_CERT_FILE is set, only that file. So they get this bundle: the public roots (useDefaultCAs; needs trust-manager's
+# default package, on for this case) plus the cluster CA, in ConfigMap hangar-cluster-ca-with-public-roots (key bundle.pem), in
+# Clearance's namespace only. The Bundle above stays CA-only: Clearance's clients use it as CLEARANCE_CA_FILE and must not trust
+# public roots for the core.
+apiVersion: trust.cert-manager.io/v1alpha1
+kind: Bundle
+metadata:
+  name: hangar-cluster-ca-with-public-roots
+  labels: {hangar.io/component: cluster-config, hangar.io/subcomponent: cluster-ca}
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  sources:
+    - useDefaultCAs: true
+    - secret:
+        name: hangar-cluster-ca
+        key: ca.crt
+  target:
+    configMap:
+      key: bundle.pem
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: "@@CLEARANCE_NAMESPACE@@"
+#@end

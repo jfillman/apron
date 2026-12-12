@@ -37,6 +37,7 @@ DIGEST_KEYS = {
     "versions.clearance.grcImageDigest": "{host}/{owner}/clearance-grc",
     "versions.clearance.vantaMockImageDigest": "{host}/{owner}/clearance-vanta-mock",
     "versions.trustManager.imageDigest": "quay.io/jetstack/trust-manager",
+    "versions.trustManager.packageImageDigest": "quay.io/jetstack/trust-pkg-debian-trixie",
 }
 # Digests of images that no longer exist, kept in an admission allow-list only so objects that already carry them stay updatable (an
 # ephemeral container cannot be removed from a pod). Keyed by the exact digest, with the one template file where it may appear: there
