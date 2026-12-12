@@ -29,3 +29,12 @@ PY
 else
   ok "crd consumers: skipped (no PyYAML)"
 fi
+
+# I-8 backstop: crossplane-packages (Provider/Function packages whose runtimes start slowly) gets the cluster-ca budget.
+for d in "${LAB}/dev" "${LAB}/prod"; do
+  XP="${d}/10-crds-operators/crossplane/packages-application.yaml"
+  [ -f "${XP}" ] || continue
+  has "${XP}" '^    retry:$' "crossplane-packages (${d##*/}): has a sync retry"
+  has "${XP}" 'backoff: \{duration: 30s, factor: 2, maxDuration: 10m\}' "crossplane-packages (${d##*/}): backoff 30s doubling to 10m"
+  has "${XP}" '^      limit: 10$' "crossplane-packages (${d##*/}): retry limit 10"
+done
