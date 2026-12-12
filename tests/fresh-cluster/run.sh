@@ -232,6 +232,7 @@ else
 fi
 
 step "5. manual syncs, in docs/after-up.md's order"
+PORT_FAILED=""
 kubectl config set-context "${CTX}" --namespace argocd >/dev/null
 for _ in $(seq 1 60); do kc get namespace argocd-apps >/dev/null 2>&1 && break; sleep 10; done
 if kc get namespace argocd-apps >/dev/null 2>&1; then repo_secrets argocd-apps; else echo "  no argocd-apps namespace after 10 minutes"; fi
@@ -243,14 +244,17 @@ for app in $(python3 "${HERE}/apps.py" manual "${REPO}"); do
   # 100 minutes after the last "sync"), so the bound is now `timeout -k`: TERM, then KILL 15s later if the CLI ignores it. The CLI picks a
   # free local port for that port-forward and binds it a moment later, so another process can take it ("bind: address already in
   # use", argo-rollouts on that run, never synced): that failure, and only that one, is retried.
-  synced=0
+  synced=0; port_taken=0
   for attempt in 1 2 3; do
     if timeout -k 15 120 argocd app sync "${app}" --core --kube-context "${CTX}" --async >/dev/null 2>"${WORK}/sync-${app}.err"; then synced=1; break; fi
     grep -q "address already in use" "${WORK}/sync-${app}.err" || break
+    port_taken=${attempt}
     echo "    argocd app sync ${app}: local port taken, retrying (${attempt}/3)"; sleep 5
   done
   if [ "${synced}" != 1 ]; then
     echo "    argocd app sync ${app} failed: $(head -c 400 "${WORK}/sync-${app}.err")"
+    # Retries spent on a taken local port: the app was never synced, so fail the run for that, by name (step 6 reports it).
+    [ "${port_taken}" = 3 ] && PORT_FAILED="${PORT_FAILED:-} ${app}"
     continue
   fi
   timeout -k 15 330 argocd app wait "${app}" --core --kube-context "${CTX}" --operation --timeout 300 >/dev/null 2>&1 \
@@ -259,6 +263,10 @@ done
 
 step "6. every Argo CD app Synced and Healthy (up to ${TIMEOUT}s)"
 rc=0
+if [ -n "${PORT_FAILED}" ]; then
+  echo "  FAIL never synced, the argocd CLI's local port was taken on all 3 tries:${PORT_FAILED}"
+  rc=1
+fi
 # This test has no secret provider (no Infisical project or machine identity: a person makes them by hand), so the ClusterSecretStore
 # never becomes Ready and the apps that wait on its ExternalSecrets stay unhealthy. Say so, and let apps.py excuse exactly the
 # listed ones (SECRET_STORE_DEPENDENT, printing each); if the store is Ready, nothing is excused.
