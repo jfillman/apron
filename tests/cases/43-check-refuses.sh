@@ -67,6 +67,19 @@ python3 hack/check.py --cluster "${TMP}/alerts-on/cluster.yaml" >/dev/null && ok
 has "${TMP}/alerts-on/${CA}" '^          metricsListen: ":9090"$' "core alerts on: the chart's core.metricsListen"
 has "${TMP}/alerts-on/${CA}" '^          alerts: \{enabled: true, labels: \{"release": "prom"\}, verifiedStaleAfter: "72h"\}$' "core alerts on: only the keys set"
 if grep -rqE 'metricsListen|alerts:' "${LAB}/dev/${CA}" "${LAB}/prod/${CA}"; then bad "core alerts default: rendered"; else ok "core alerts default: nothing rendered"; fi
+# A-27 (c): who may scrape the core. Unset with components.observability on, Apron's own Prometheus; the alerts' labels stay as set.
+has "${TMP}/alerts-on/${CA}" '^            metricsFrom: \[\{"namespaceSelector": \{"matchLabels": \{"kubernetes.io/metadata.name": "observability"\}\}, "podSelector": \{"matchLabels": \{"app.kubernetes.io/name": "prometheus"\}\}\}\]$' "core alerts on: metricsFrom defaults to Apron's Prometheus"
+if grep -qE 'metricsFrom' "${LAB}/dev/${CA}" "${LAB}/prod/${CA}"; then bad "core metricsFrom default: rendered without metricsListen"; else ok "core metricsFrom: nothing rendered without metricsListen"; fi
+new "${TMP}/alerts-nolabels" dev hangar-dev kiac --repo-url https://github.com/acme/gitops-cluster-hangar-dev --scm-owner acme --tower-cluster hangar-prod \
+  --set clearance.core.metricsListen=:9090 --set clearance.core.alerts.enabled=true \
+  --set 'clearance.core.metricsFrom=[{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}}]'
+render_ok "${TMP}/alerts-nolabels" "core alerts, own metricsFrom, no labels"
+has "${TMP}/alerts-nolabels/${CA}" '^            metricsFrom: \[\{"namespaceSelector": \{"matchLabels": \{"kubernetes.io/metadata.name": "monitoring"\}\}\}\]$' "core metricsFrom: the cluster's own peers, as given"
+has "${TMP}/alerts-nolabels/${CA}" '^          alerts: \{enabled: true, labels: \{"release": "kube-prometheus-stack"\}\}$' "core alerts on, no labels, own observability: the rule selector's label"
+refuse "core alerts with metricsFrom: []" "${D}" 'clearance: {core: {metricsListen: ":9090", alerts: {enabled: true}, metricsFrom: []}}'
+refuse "core alerts with nobody allowed to scrape" "${D}" 'components: {observability: false}' 'clearance: {core: {metricsListen: ":9090", alerts: {enabled: true}}}'
+refuse "a core metricsFrom peer with an unknown key" "${D}" 'clearance: {core: {metricsListen: ":9090", metricsFrom: [{namespace: observability}]}}'
+refuse "a core metricsFrom that is not a list" "${D}" 'clearance: {core: {metricsListen: ":9090", metricsFrom: {namespaceSelector: {}}}}'
 refuse "a coverage cache that is not a whole number" "${D}" 'clearance: {api: {coverageCacheSeconds: "30s"}}'
 # Slack refusals: each case is built from the working Slack cluster with one --set changed (the keys sit in a block cluster.yaml
 # already has, so refuse() above, which appends a second top-level key, cannot reach them), and must be refused for the stated reason.
