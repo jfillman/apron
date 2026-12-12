@@ -428,6 +428,11 @@ def violations(v, fleet=None):
                 "Clearance reads people-dex's keys over https through Bundle hangar-cluster-ca-with-public-roots, which needs trust-manager's default package")
     # cert-manager's DNS-01 propagation self-check resolvers (docs/cert-manager.md)
     out.extend(certmanager_dns01_problems(v))
+    # SEC-4: function-dex v0.1.13 serves and calls Dex's admin gRPC over mutual TLS from hangar-cluster-ca, with no plaintext fallback.
+    if on("components.dex") and not on("components.clusterCA"):
+        add("components.dex needs components.clusterCA: function-dex v0.1.13 takes Dex's admin gRPC (5557) over mutual TLS from the cluster CA "
+            "(ClusterIssuer hangar-cluster-ca) and has no plaintext fallback, so attach fails with DexAttachFailed; set components.clusterCA: true "
+            "(with components.certManager and components.trustManager), or components.dex: false to run without Dex")
     if on("components.clusterCA") and not (on("components.certManager") and on("components.trustManager")):
         add("components.clusterCA needs components.certManager (it makes the CA) and components.trustManager (its Bundle publishes it)")
     # clearance.gate.agent.ownedProject renders the agent's Namespaces and AppProjects: only with the gate and its agent (else it would silently do nothing).
@@ -666,6 +671,11 @@ def violations(v, fleet=None):
     ml = get(v, "clearance.core.metricsListen")
     if ml is not None and (not isinstance(ml, str) or not re.fullmatch(r"[^:\s]*:([1-9][0-9]{0,4})", ml) or int(ml.rsplit(":", 1)[1]) > 65535):
         add("clearance.core.metricsListen is host:port with a numeric port, 1 to 65535 (such as :9090); unset is off")
+    mf = get(v, "clearance.core.metricsFrom")
+    if mf is not None and (not isinstance(mf, list) or any(
+            not isinstance(p, dict) or not p or set(p) - {"namespaceSelector", "podSelector", "ipBlock"} for p in mf)):
+        add("clearance.core.metricsFrom is a list of NetworkPolicy peers, each a mapping of namespaceSelector, podSelector "
+            "and/or ipBlock")
     alerts = get(v, "clearance.core.alerts")
     if ml is not None or alerts is not None:
         try:
@@ -690,6 +700,11 @@ def violations(v, fleet=None):
                 elif int(stale[:-1]) * {"s": 1, "m": 60, "h": 3600}[stale[-1]] <= CORE_VERIFY_INTERVAL_S:
                     add("clearance.core.alerts.verifiedStaleAfter must be longer than the core's verify interval (24h): the chart refuses it")
             if alerts.get("enabled") is True:
+                mf = get(v, "clearance.core.metricsFrom")
+                if (mf is None and not on("components.observability")) or mf == []:
+                    add("clearance.core.alerts.enabled needs someone allowed to scrape the core: set clearance.core.metricsFrom (NetworkPolicy "
+                        "peers for your Prometheus), or turn on components.observability; otherwise the network policy blocks the scrape "
+                        "and the alerts never fire")
                 if not ml:
                     add("clearance.core.alerts.enabled needs clearance.core.metricsListen: the alerts read the core's /metrics, and the chart refuses to render without it")
                 extra = get(v, "clearance.core.extraEnv")

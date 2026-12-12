@@ -38,7 +38,7 @@ new "${HD}/off" dev hangar-dev kiac "${H_BASE[@]}" --set clearance.tls.enabled=f
 render_ok "${HD}/off" "clearance.tls.enabled false"
 has "${HD}/off/55-autopilot/gateway/gateway.yaml" 'CLEARANCE_CORE_URL, value: "http://clearance-core[.]clearance-system[.]svc:8080"' "restore: tls false keeps the old gateway URL"
 has "${HD}/off/50-glidepath/glidepath-catalog/application.yaml" 'clearanceUrl: "http://clearance-core[.]clearance-system[.]svc[.]cluster[.]local:8080"' "restore: tls false keeps the catalog's http URL"
-new "${HD}/noca" dev hangar-dev kiac "${H_BASE[@]}" --set components.clusterCA=false
+new "${HD}/noca" dev hangar-dev kiac "${H_BASE[@]}" --set components.clusterCA=false --set components.dex=false
 render_ok "${HD}/noca" "components.clusterCA false"
 has "${HD}/noca/55-autopilot/gateway/gateway.yaml" 'CLEARANCE_CORE_URL, value: "http://clearance-core[.]clearance-system[.]svc:8080"' "restore: clusterCA false keeps the old gateway URL"
 # The explicit keys still win (SEC-11 keeps them as overrides): the old http URLs and no CA restore Autopilot and the catalog alone.
@@ -63,9 +63,9 @@ out="$(python3 hack/check.py --cluster "${HD}/apnoca/cluster.yaml" 2>&1)" && bad
 new "${HD}/gate" dev hangar-dev kiac "${H_BASE[@]}" --set 'clearance.gate.url=""'
 render_ok "${HD}/gate" "clearance.gate.url empty"
 has "${HD}/gate/55-clearance/clearance/application.yaml" "^        tls:" "explicit empty gate.url keeps tls on"
-# No Clearance, no defaults (the prod profile)
+# No Clearance, no https defaults (the prod profile); the cluster CA defaults on there only for Dex (SEC-4)
 new "${HD}/prod" prod hangar-prod kind --repo-url https://github.com/acme/gitops-cluster-hangar-prod --scm-owner acme --fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev
-python3 hack/render.py --print-values --cluster "${HD}/prod/cluster.yaml" 2>/dev/null | python3 -c 'import json,sys; v=json.load(sys.stdin); sys.exit(1 if (v.get("components",{}).get("clusterCA") or v.get("clearance",{}).get("tls",{}).get("enabled")) else 0)' \
+python3 hack/render.py --print-values --cluster "${HD}/prod/cluster.yaml" 2>/dev/null | python3 -c 'import json,sys; v=json.load(sys.stdin); sys.exit(1 if (v.get("clearance",{}).get("tls",{}).get("enabled")) else 0)' \
   && ok "no components.clearance: no https default" || bad "no components.clearance: a default applied"
 # CodeRabbit on SEC-3c: an explicit empty waitCAConfigMap must not default the injection on; a bad Autopilot URL is refused by check
 new "${HD}/nowait" dev hangar-dev kiac "${H_BASE[@]}" --set clearance.gate.enabled=true --set 'clearance.gate.waitCAConfigMap=""'

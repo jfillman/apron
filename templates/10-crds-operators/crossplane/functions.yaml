@@ -122,7 +122,11 @@ spec:
   # volume. First tag published by CI (airframe function-dex-ci, airframe#155); multi-arch (amd64 + arm64).
   # 2026-11-29: v0.1.11 -> v0.1.12 (airframe#156): Recreate strategy for a server pod on a ReadWriteOnce claim, so a
   # Dex rollout on EBS can't deadlock on the volume. Published by CI (function-dex-ci); multi-arch (amd64 + arm64).
-  package: @@REGISTRY_HOST@@/@@REGISTRY_OWNER@@/function-dex:v0.1.12
+  # 2026-12-12: v0.1.12 -> v0.1.13 (airframe#161, SEC-4): Dex's admin gRPC (5557) takes mutual TLS from hangar-cluster-ca,
+  # with no plaintext fallback: the function reads its client certificate from /etc/function-dex/tls (function-dex-client-cert
+  # and function-dex-runtime, components.dex with components.clusterCA) and attach fails with DexAttachFailed without it.
+  # Published by CI (function-dex-ci); multi-arch (amd64 + arm64, skopeo-verified).
+  package: @@REGISTRY_HOST@@/@@REGISTRY_OWNER@@/function-dex:v0.1.13
 #@end
 #@if components.dex and components.clusterCA
   # SEC-4: the function's client certificate, mounted by function-dex-runtime.yaml (the Dex admin API takes mutual TLS).
