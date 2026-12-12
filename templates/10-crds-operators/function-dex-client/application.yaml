@@ -1,0 +1,35 @@
+# function-dex's client certificate (SEC-4; certificate.yaml, beside this file), in its own app and not in crossplane-packages
+# (SEC-4 follow-up, I-8). The Certificate needs cert-manager's webhook and the cluster CA's ClusterIssuer hangar-cluster-ca, which a
+# fresh install has not made ready when crossplane-packages first syncs; there the sync ran out of its five retries on "failed
+# calling webhook". Argo CD cannot order one app after another's health, so this app owns the wait: it is a separate app that
+# crossplane-packages never depends on, and it retries with backoff (as cluster-ca does) until the webhook and the issuer answer.
+# function-dex-runtime.yaml (the mount) stays in crossplane-packages: it is a plain Crossplane object with no webhook, and the
+# function pod waits in ContainerCreating for the Secret this app's Certificate makes. Needs components.dex and components.clusterCA.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: function-dex-client
+  namespace: argocd
+  labels:
+    hangar.io/component: cluster-config
+    hangar.io/subcomponent: crds-operators
+spec:
+  project: default
+  source:
+    repoURL: @@REPO_URL@@
+    targetRevision: main
+    path: 10-crds-operators/function-dex-client
+    directory:
+      exclude: "{application.yaml}"
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: crossplane-system
+  syncPolicy:
+    automated:
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - SkipDryRunOnMissingResource=true
+    retry:
+      limit: 10
+      backoff: {duration: 30s, factor: 2, maxDuration: 10m}

@@ -24,6 +24,7 @@ automated:
   - eks-man-root
   - eks-prod-root
   - external-secrets-packages
+  - function-dex-client
   - gateway-api
   - gateway-routes
   - glidepath-catalog
