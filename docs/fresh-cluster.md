@@ -17,6 +17,12 @@ and not judged: `kube-prometheus-stack`, `argocd-sync-alerts`, `loki`, `tempo`, 
 unless the switch drops exactly that list, so the omission is explicit and cannot grow quietly. Every other app is judged
 as before; `excusable()` and the pass/fail rules did not change. `FRESH_OBSERVABILITY=true` keeps the stack.
 
+Two things the apps that remain need from the stack are still installed, by step 2b of `run.sh`, with no pod: the Prometheus
+Operator CRDs (from the `kube-prometheus-stack` chart version the render pins), because `sloth`, `autopilot-gateway`,
+`tekton-operator` and `glidepath-control-plane` write ServiceMonitor, PodMonitor and PrometheusRule objects, and the
+`observability` namespace, which `backstage-ingestor-rbac`'s Role lives in. Without them (runs 48973612105, 48973631388 and
+48973650022 on apron#379, which had only the switch) those apps never synced.
+
 Why: the dev profile asks for about 11 CPUs and the runner has 4. On runs 48961861286, 48961869457, 48961877055 and
 48879259397 the kind node went NotReady (`NodeNotReady` events), Deployments stalled at Progressing and `kubectl` became
 unreachable. The observability stack is the heaviest part (Prometheus, Loki, Tempo, Thanos, MinIO, the collector), and a sync

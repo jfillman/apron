@@ -15,6 +15,9 @@
 # NotReady (NodeNotReady events), Deployments stalled at Progressing and kubectl became unreachable. The test's cluster.yaml
 # therefore sets components.observability=false: no kube-prometheus-stack, Loki, Tempo, Thanos, MinIO, OTel collector, operator or
 # instrumentation, no Argo CD sync alerts (apps.py LEFT_OUT lists the 11 apps, and run.sh fails if the switch drops any other).
+# Only the Prometheus Operator CRDs (no pods) and the observability namespace are installed by run.sh step 2b: sloth, autopilot-gateway,
+# tekton-operator and glidepath-control-plane write ServiceMonitor, PodMonitor and PrometheusRule objects, and without the CRDs they
+# never sync (runs 48973612105, 48973631388, 48973650022 on apron#379).
 # What they are not tested for here (that the stack syncs on a fresh cluster) is covered only by the offline render tests
 # (tests/cases/61-sync-policy.sh, 69-sync-failed-alert.sh, 20-gate-i44.sh and the dev renders of 01-lab.sh); a sync order bug
 # inside the stack would not show on this run. Every other app is judged exactly as before. If the node still goes NotReady, the

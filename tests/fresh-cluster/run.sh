@@ -38,7 +38,8 @@
 # cluster.yaml sets components.observability=false (kube-prometheus-stack, Loki, Tempo, Thanos, MinIO, the OTel collector, operator and
 # instrumentation, the Argo CD sync alerts). Step 1 renders the full dev profile as well and fails unless the slim render drops
 # exactly the apps in apps.py's LEFT_OUT, and prints them, so the omission is never silent. Every app that remains is judged as
-# before. Render tests cover the observability templates (docs/fresh-cluster.md). FRESH_OBSERVABILITY=true keeps the stack.
+# before, except that step 2b installs the Prometheus Operator CRDs and the observability namespace they write to (no pods).
+# Render tests cover the observability templates (docs/fresh-cluster.md). FRESH_OBSERVABILITY=true keeps the stack.
 #
 # Needs: docker, kind, kubectl, argocd, yq, jq, git, curl, openssl, python3 with PyYAML. Writes under FRESH_WORK
 # (default ${RUNNER_TEMP:-/tmp}/fresh-cluster). Exit status: 0 only when every app passed and every route call succeeded.
@@ -179,6 +180,26 @@ trap 'kill "${SAMPLER}" 2>/dev/null || true' EXIT
 
 step "2. apron up (cluster, Calico, Argo CD; stops at the hand-planted Secrets)"
 "${APRON}/apron" up --out "${REPO}" --yes
+
+if [ "${OBSERVABILITY}" != true ]; then
+  # What the apps that remain still need from the stack (runs 48973612105, 48973631388, 48973650022 on apron#379, observability
+  # off alone): Prometheus Operator CRDs, which kube-prometheus-stack installs and sloth, autopilot-gateway, tekton-operator and
+  # glidepath-control-plane write ServiceMonitor, PodMonitor and PrometheusRule objects against ("no matches for kind PodMonitor"),
+  # and the observability namespace (backstage-ingestor-rbac's Role). Installing only those, from the chart version the render pins,
+  # costs no pod; every app that remains is judged as before, and nothing here makes an app pass that did not sync.
+  step "2b. Prometheus Operator CRDs and the observability namespace (the apps that remain need them; the stack is left out)"
+  KPS="$(grep -m1 '^ *targetRevision:' "${FULL}/40-observability/kube-prometheus-stack/application.yaml" | sed 's/.*targetRevision: *//; s/"//g')"
+  [ -n "${KPS}" ] || die "no kube-prometheus-stack targetRevision in the full render"
+  CRD_BASE="https://raw.githubusercontent.com/prometheus-community/helm-charts/kube-prometheus-stack-${KPS}/charts/kube-prometheus-stack/charts/crds/crds"
+  for crd in alertmanagerconfigs alertmanagers podmonitors probes prometheusagents prometheuses prometheusrules scrapeconfigs servicemonitors thanosrulers; do
+    curl -fsSL --retry 5 --retry-delay 5 -o "${WORK}/crd-${crd}.yaml" "${CRD_BASE}/crd-${crd}.yaml" || die "could not fetch ${CRD_BASE}/crd-${crd}.yaml"
+    kc apply --server-side --force-conflicts -f "${WORK}/crd-${crd}.yaml" >/dev/null || die "could not apply the ${crd} CRD"
+  done
+  kc wait --for=condition=Established --timeout=120s crd/podmonitors.monitoring.coreos.com crd/servicemonitors.monitoring.coreos.com \
+    crd/prometheusrules.monitoring.coreos.com >/dev/null
+  kc get namespace observability >/dev/null 2>&1 || kc create namespace observability >/dev/null
+  echo "  Prometheus Operator CRDs from kube-prometheus-stack ${KPS} (10, no pods) and namespace observability"
+fi
 
 step "3. hand-planted Secrets (throwaway values, made here)"
 VALUES="$(python3 "${APRON}/hack/render.py" --cluster "${REPO}/cluster.yaml" --print-values)"
