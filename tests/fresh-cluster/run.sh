@@ -239,12 +239,21 @@ for app in $(python3 "${HERE}/apps.py" manual "${REPO}"); do
   for _ in $(seq 1 60); do kc -n argocd get application "${app}" >/dev/null 2>&1 && break; sleep 10; done
   echo "  sync ${app}"
   # Each argocd --core call is bounded by timeout(1) as well: on run e0f7fa1 one never returned despite its own --timeout
-  # (the in-process port-forward), and the job hung for two hours.
-  if ! timeout 120 argocd app sync "${app}" --core --kube-context "${CTX}" --async >/dev/null 2>"${WORK}/sync-${app}.err"; then
+  # (the in-process port-forward), and the job hung for two hours. On the nightly 48879259397 the same happened again (no output for
+  # 100 minutes after the last "sync"), so the bound is now `timeout -k`: TERM, then KILL 15s later if the CLI ignores it. The CLI picks a
+  # free local port for that port-forward and binds it a moment later, so another process can take it ("bind: address already in
+  # use", argo-rollouts on that run, never synced): that failure, and only that one, is retried.
+  synced=0
+  for attempt in 1 2 3; do
+    if timeout -k 15 120 argocd app sync "${app}" --core --kube-context "${CTX}" --async >/dev/null 2>"${WORK}/sync-${app}.err"; then synced=1; break; fi
+    grep -q "address already in use" "${WORK}/sync-${app}.err" || break
+    echo "    argocd app sync ${app}: local port taken, retrying (${attempt}/3)"; sleep 5
+  done
+  if [ "${synced}" != 1 ]; then
     echo "    argocd app sync ${app} failed: $(head -c 400 "${WORK}/sync-${app}.err")"
     continue
   fi
-  timeout 330 argocd app wait "${app}" --core --kube-context "${CTX}" --operation --timeout 300 >/dev/null 2>&1 \
+  timeout -k 15 330 argocd app wait "${app}" --core --kube-context "${CTX}" --operation --timeout 300 >/dev/null 2>&1 \
     || echo "    ${app}: its sync did not finish in 300s (the final check reports it)"
 done
 
@@ -262,7 +271,7 @@ if ! python3 "${HERE}/apps.py" wait --render "${REPO}" --context "${CTX}" --time
   # Argo CD 3 keeps resource health out of the Application object, so the resources that are not Healthy come from the CLI.
   echo "resources not Healthy, per failing app:"
   while read -r app; do
-    timeout 60 argocd app get "${app}" --core --kube-context "${CTX}" 2>/dev/null \
+    timeout -k 15 60 argocd app get "${app}" --core --kube-context "${CTX}" 2>/dev/null \
       | awk -v a="${app}" '/Degraded|Progressing|Missing|Suspended|Unknown|SyncFailed/ && !/^(Health Status|Sync Status|Name|Project)/ {print "  " a ": " $0}' \
       | head -n 8 || true
   done <"${WORK}/failed"
