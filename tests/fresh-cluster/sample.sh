@@ -22,14 +22,20 @@ INTERVAL="${2:-20}"
 while :; do
   avail="$(awk '/^MemAvailable:/ {printf "%d", $2 / 1024}' /proc/meminfo 2>/dev/null || echo 0)"
   load="$(cut -d' ' -f1 /proc/loadavg 2>/dev/null || echo 0)"
-  nodes="$(timeout 20 docker stats --no-stream --format '{{.Name}}={{.MemUsage}}/{{.CPUPerc}}' 2>/dev/null \
-    | awk -F'[=/ ]+' '
+  # A failed or slow collection (docker busy on a starved runner) is logged and retried next interval; only output that
+  # cannot be parsed stops the sampler.
+  if ! raw="$(timeout 20 docker stats --no-stream --format '{{.Name}}={{.MemUsage}}/{{.CPUPerc}}' 2>/dev/null)"; then
+    echo "sample.sh: docker stats failed or timed out at $(date +%s); retrying in ${INTERVAL}s" >&2
+    sleep "${INTERVAL}"; continue
+  fi
+  nodes="$(printf '%s\n' "${raw}" | awk -F'[=/ ]+' '
         function mib(v,   n, u) { n = v + 0; u = v; sub(/^[0-9.]+/, "", u)
           if (u == "B") return n / 1048576; if (u == "KiB") return n / 1024; if (u == "MiB") return n
           if (u == "GiB") return n * 1024; if (u == "TiB") return n * 1048576
           if (u == "kB" || u == "KB") return n * 1000 / 1048576; if (u == "MB") return n * 1000000 / 1048576
           if (u == "GB") return n * 1000000000 / 1048576; if (u == "TB") return n * 1000000000000 / 1048576
           print "sample.sh: unknown memory unit \"" u "\" in \"" v "\"" > "/dev/stderr"; bad = 1; return -1 }
+        NF == 0 { next }
         { m = mib($2); c = $NF; sub(/%/, "", c); printf "\t%s=%d/%s", $1, m, c }
         END { if (bad) exit 3 }')" || { echo "sample.sh: docker stats output not understood; stopping" >&2; exit 3; }
   printf '%s\t%s\t%s%s\n' "$(date +%s)" "${avail}" "${load}" "${nodes}" >>"${FILE}"
