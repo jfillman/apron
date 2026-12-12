@@ -50,8 +50,9 @@
 # Autopilot AP-A3: provider-kubernetes's stable service account (D15) and function-agentrun's cluster name.
 10-crds-operators/crossplane/provider-kubernetes-runtime.yaml         components.autopilot
 10-crds-operators/crossplane/function-agentrun-runtime.yaml           components.autopilot
-# SEC-4: function-dex's client certificate for Dex's mutual-TLS admin API, signed by the cluster CA, and the mount of it.
-10-crds-operators/crossplane/function-dex-client-cert.yaml            components.dex and components.clusterCA
+# SEC-4: function-dex's client certificate for Dex's mutual-TLS admin API, signed by the cluster CA (its own app, so crossplane-packages
+# does not wait on cert-manager's webhook), and the mount of it.
+10-crds-operators/function-dex-client/                                components.dex and components.clusterCA
 10-crds-operators/crossplane/function-dex-runtime.yaml                components.dex and components.clusterCA
 10-crds-operators/external-secrets/     components.externalSecrets
 10-crds-operators/external-secrets/cluster-secret-store.yaml          components.externalSecrets and not infisical.host and not components.glidepath
