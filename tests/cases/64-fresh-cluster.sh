@@ -18,6 +18,22 @@ if [ "${HAVE_YAML}" = true ]; then
   man="$(python3 tests/fresh-cluster/apps.py manual "${LAB}/dev" | head -n 2 | tr '\n' ' ')"
   [ "${man}" = "crossplane external-secrets " ] && ok "fresh-cluster judge: manual syncs start with crossplane, then external-secrets" \
     || bad "fresh-cluster judge: manual sync order starts '${man}'"
+  # I-8: the observability stack the test leaves out. The slim render is the dev profile with components.observability=false,
+  # as run.sh makes it; apps.py leftout fails unless what it drops is exactly apps.LEFT_OUT, and the full render declares it.
+  new "${TMP}/fresh-slim" dev fresh-dev kind --repo-url https://github.com/acme/gitops-cluster-fresh-dev --scm-owner acme \
+    --tower-cluster fresh-dev --set components.observability=false
+  render_ok "${TMP}/fresh-slim" "fresh-cluster slim (observability off)"
+  new "${TMP}/fresh-full" dev fresh-dev kind --repo-url https://github.com/acme/gitops-cluster-fresh-dev --scm-owner acme \
+    --tower-cluster fresh-dev
+  render_ok "${TMP}/fresh-full" "fresh-cluster full dev"
+  if lo="$(python3 tests/fresh-cluster/apps.py leftout "${TMP}/fresh-full" "${TMP}/fresh-slim")"; then
+    ok "fresh-cluster: observability off drops exactly the LEFT_OUT apps ($(grep -c 'left out:' <<<"${lo}"))"
+  else
+    bad "fresh-cluster: leftout: ${lo}"
+  fi
+  # Not vacuous: comparing the full render with itself drops nothing, which leftout refuses.
+  python3 tests/fresh-cluster/apps.py leftout "${TMP}/fresh-full" "${TMP}/fresh-full" >/dev/null \
+    && bad "fresh-cluster: leftout accepted a render that drops nothing" || ok "fresh-cluster: leftout refuses a render that drops nothing"
 else
   ok "fresh-cluster judge: skipped (no PyYAML)"
 fi

@@ -10,7 +10,17 @@
 # runs nightly, by hand, and on a pull request or push that changes the test itself (tests/fresh-cluster/, this file);
 # otherwise it ends at its first step.
 #
-# GitHub Actions only: never run it on a laptop. It installs the whole dev profile.
+# Left out on purpose (I-8, M-57): the observability stack. The dev profile asks for about 11 CPUs, and the runner has 4 (kind
+# runs the node containers on that one host). On runs 48961861286, 48961869457, 48961877055 and 48879259397 the kind node went
+# NotReady (NodeNotReady events), Deployments stalled at Progressing and kubectl became unreachable. The test's cluster.yaml
+# therefore sets components.observability=false: no kube-prometheus-stack, Loki, Tempo, Thanos, MinIO, OTel collector, operator or
+# instrumentation, no Argo CD sync alerts (apps.py LEFT_OUT lists the 11 apps, and run.sh fails if the switch drops any other).
+# What they are not tested for here (that the stack syncs on a fresh cluster) is covered only by the offline render tests
+# (tests/cases/61-sync-policy.sh, 69-sync-failed-alert.sh, 20-gate-i44.sh and the dev renders of 01-lab.sh); a sync order bug
+# inside the stack would not show on this run. Every other app is judged exactly as before. If the node still goes NotReady, the
+# diagnostics step prints the numbers (peak node memory and CPU, NodeNotReady events) for the next decision.
+#
+# GitHub Actions only: never run it on a laptop. It installs the whole dev profile, less the observability stack.
 name: fresh-cluster
 on:
   pull_request:
@@ -166,4 +176,10 @@ jobs:
           kubectl --context fresh-dev get jobs -A || true
           kubectl --context fresh-dev get events -A --field-selector=type=Warning --sort-by=.lastTimestamp | tail -n 80 || true
           kubectl --context fresh-dev top nodes || true
+          echo "== resource numbers (I-8): runner and kind node peaks, node conditions, NodeNotReady"
+          bash tests/fresh-cluster/sample.sh --summary "${RUNNER_TEMP}/fresh-cluster/samples.tsv" || true
+          free -m || true
+          kubectl --context fresh-dev get nodes -o custom-columns=NAME:.metadata.name,READY:'.status.conditions[?(@.type=="Ready")].status',MEMPRESSURE:'.status.conditions[?(@.type=="MemoryPressure")].status',PIDPRESSURE:'.status.conditions[?(@.type=="PIDPressure")].status' || true
+          echo "NodeNotReady events (0 too when kubectl is unreachable): $(kubectl --context fresh-dev get events -A --request-timeout=30s 2>/dev/null | grep -c NodeNotReady)"
+          grep -E "^(== |  sync phase)" "${RUNNER_TEMP}/fresh-cluster.log" || true
           kubectl --context fresh-dev describe nodes | grep -A 12 "Allocated resources" || true
