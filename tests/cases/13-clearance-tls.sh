@@ -50,7 +50,7 @@ PY
     bad "gatewayBackendTLS: ${out}"
   fi
 fi
-new "${TLSDIR}/own" dev hangar-dev kiac "${TLS_BASE[@]}" --set clearance.tls.enabled=true --set components.clusterCA=false
+new "${TLSDIR}/own" dev hangar-dev kiac "${TLS_BASE[@]}" --set clearance.tls.enabled=true --set components.clusterCA=false --set components.dex=false
 render_ok "${TLSDIR}/own" "dev clearance tls without the cluster CA"
 has "${TLSDIR}/own/${CLR}" 'issuerRef: \{"name": "", "kind": "Issuer"\}' "tls without components.clusterCA: the chart's own CA"
 [ "$(grep -c 'port: 8443' "${TLSDIR}/own/55-clearance/clearance-config/routes.yaml")" = 0 ] && ok "tls without gatewayBackendTLS: the routes stay on 8080" || bad "tls without gatewayBackendTLS moved a route"
@@ -62,7 +62,7 @@ tls_refused() { # tls_refused LABEL WANT --set ...
   grep -qF "${want}" <<<"${out}" && ok "${label}: refused" || bad "${label}: refusal text: ${out}"
 }
 tls_refused "gatewayBackendTLS without tls" "clearance.tls.gatewayBackendTLS needs clearance.tls.enabled" --set components.trustManager=true --set components.clusterCA=true --set clearance.tls.enabled=false --set clearance.tls.gatewayBackendTLS=true
-tls_refused "gatewayBackendTLS without the cluster CA" "needs components.clusterCA" --set components.clusterCA=false --set clearance.tls.enabled=true --set clearance.tls.gatewayBackendTLS=true
+tls_refused "gatewayBackendTLS without the cluster CA" "needs components.clusterCA" --set components.clusterCA=false --set components.dex=false --set clearance.tls.enabled=true --set clearance.tls.gatewayBackendTLS=true
 tls_refused "tls on an older chart" "versions.clearance.chart 0.54.0 or later" --set clearance.tls.enabled=true --set versions.clearance.chart=0.53.0
 tls_refused "tls without cert-manager" "clearance.tls.enabled needs components.certManager" --set clearance.tls.enabled=true --set components.certManager=false
 tls_refused "tls.enabled not a bool" "clearance.tls.enabled is true or false" --set clearance.tls.enabled=yes-please
@@ -153,7 +153,7 @@ PYB
     then ok "clusterCA.trustedCAs: the Bundle publishes the other cluster's CA beside its own"; else bad "clusterCA.trustedCAs: the Bundle sources are wrong"; fi
   fi
   if grep -q inLine "${TLSDIR}/on/10-crds-operators/cluster-ca/ca.yaml"; then bad "clusterCA.trustedCAs unset: the Bundle has an inLine source"; else ok "clusterCA.trustedCAs unset: the Bundle is unchanged"; fi
-  tls_refused "trustedCAs without the cluster CA" "clusterCA.trustedCAs needs components.clusterCA" --set components.clusterCA=false --set "clusterCA.trustedCAs=${PEMJSON}"
+  tls_refused "trustedCAs without the cluster CA" "clusterCA.trustedCAs needs components.clusterCA" --set components.clusterCA=false --set components.dex=false --set "clusterCA.trustedCAs=${PEMJSON}"
 else
   ok "openssl missing: the clusterCA.trustedCAs render is skipped"
 fi

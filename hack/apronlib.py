@@ -745,13 +745,15 @@ def clearance_https_defaults(v):
         if get(v, key) is None:  # an explicit "" is the cluster's own choice (the restore value), so it stays
             set_dotted(v, key, value)
 
-    if not (on("components.clearance") and on("components.certManager")):
+    # SEC-4: function-dex v0.1.13 needs the cluster CA for Dex's mutual-TLS admin API, so components.dex with cert-manager defaults it on too
+    # (an explicit components.clusterCA: false is refused by check.py, not overridden).
+    if not (on("components.certManager") and (on("components.clearance") or on("components.dex"))):
         return
     if get(v, "components.trustManager") is None and get(v, "versions.trustManager.chart") and get(v, "versions.trustManager.imageDigest"):
         set_dotted(v, "components.trustManager", True)
     if get(v, "components.clusterCA") is None and on("components.trustManager"):
         set_dotted(v, "components.clusterCA", True)
-    if not (on("components.trustManager") and on("components.clusterCA")):
+    if not (on("components.clearance") and on("components.trustManager") and on("components.clusterCA")):
         return
     gate_on = on("clearance.gate.enabled")
     agent_on = gate_on and bool(get(v, "clearance.gate.agent")) and (get(v, "zone") == "upper" or on("clearance.gate.lowerZone"))
