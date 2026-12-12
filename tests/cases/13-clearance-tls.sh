@@ -7,7 +7,7 @@ echo "== 1-tls. the Clearance core's and API's https (clearance.tls, A-19)"
 CLR="55-clearance/clearance/application.yaml"
 TLSDIR="${TMP}/ctls"
 TLS_BASE=(--repo-url https://github.com/acme/gitops-cluster-hangar-dev --scm-owner acme --tower-cluster hangar-prod --set components.clearance=true)
-new "${TLSDIR}/off" dev hangar-dev kiac "${TLS_BASE[@]}"
+new "${TLSDIR}/off" dev hangar-dev kiac "${TLS_BASE[@]}" --set clearance.tls.enabled=false   # SEC-3c: tls is on by default; false restores the old render
 render_ok "${TLSDIR}/off" "dev clearance, tls off"
 if grep -q '^        tls:' "${TLSDIR}/off/${CLR}"; then bad "tls off: the Clearance Application has a tls block"; else ok "tls off: no tls block"; fi
 [ "$(grep -c 'port: 8080' "${TLSDIR}/off/55-clearance/clearance-config/routes.yaml")" -ge 2 ] && ok "tls off: the routes send to 8080" || bad "tls off: the routes do not send to 8080"
@@ -50,7 +50,7 @@ PY
     bad "gatewayBackendTLS: ${out}"
   fi
 fi
-new "${TLSDIR}/own" dev hangar-dev kiac "${TLS_BASE[@]}" --set clearance.tls.enabled=true
+new "${TLSDIR}/own" dev hangar-dev kiac "${TLS_BASE[@]}" --set clearance.tls.enabled=true --set components.clusterCA=false
 render_ok "${TLSDIR}/own" "dev clearance tls without the cluster CA"
 has "${TLSDIR}/own/${CLR}" 'issuerRef: \{"name": "", "kind": "Issuer"\}' "tls without components.clusterCA: the chart's own CA"
 [ "$(grep -c 'port: 8443' "${TLSDIR}/own/55-clearance/clearance-config/routes.yaml")" = 0 ] && ok "tls without gatewayBackendTLS: the routes stay on 8080" || bad "tls without gatewayBackendTLS moved a route"
@@ -61,26 +61,27 @@ tls_refused() { # tls_refused LABEL WANT --set ...
   out="$(python3 hack/render.py --cluster "${TLSDIR}/bad/cluster.yaml" 2>&1)" && { bad "${label}: rendered"; return; }
   grep -qF "${want}" <<<"${out}" && ok "${label}: refused" || bad "${label}: refusal text: ${out}"
 }
-tls_refused "gatewayBackendTLS without tls" "clearance.tls.gatewayBackendTLS needs clearance.tls.enabled" --set components.trustManager=true --set components.clusterCA=true --set clearance.tls.gatewayBackendTLS=true
-tls_refused "gatewayBackendTLS without the cluster CA" "needs components.clusterCA" --set clearance.tls.enabled=true --set clearance.tls.gatewayBackendTLS=true
+tls_refused "gatewayBackendTLS without tls" "clearance.tls.gatewayBackendTLS needs clearance.tls.enabled" --set components.trustManager=true --set components.clusterCA=true --set clearance.tls.enabled=false --set clearance.tls.gatewayBackendTLS=true
+tls_refused "gatewayBackendTLS without the cluster CA" "needs components.clusterCA" --set components.clusterCA=false --set clearance.tls.enabled=true --set clearance.tls.gatewayBackendTLS=true
 tls_refused "tls on an older chart" "versions.clearance.chart 0.54.0 or later" --set clearance.tls.enabled=true --set versions.clearance.chart=0.53.0
 tls_refused "tls without cert-manager" "clearance.tls.enabled needs components.certManager" --set clearance.tls.enabled=true --set components.certManager=false
 tls_refused "tls.enabled not a bool" "clearance.tls.enabled is true or false" --set clearance.tls.enabled=yes-please
 tls_refused "plainHttp false with plain-http routes" "the Gateway's routes (set clearance.tls.gatewayBackendTLS)" --set clearance.tls.enabled=true --set clearance.tls.plainHttp=false
 tls_refused "plainHttp false with Autopilot" "the Autopilot gateway and read API" --set components.trustManager=true --set components.clusterCA=true \
   --set clearance.tls.enabled=true --set clearance.tls.gatewayBackendTLS=true --set clearance.tls.plainHttp=false
-tls_refused "plainHttp false without tls" "clearance.tls.plainHttp false needs clearance.tls.enabled" --set clearance.tls.plainHttp=false
+tls_refused "plainHttp false without tls" "clearance.tls.plainHttp false needs clearance.tls.enabled" --set clearance.tls.enabled=false --set clearance.tls.plainHttp=false
 tls_refused "plainHttp false with Glidepath" "Glidepath's agent gates and deployment gate" --set components.trustManager=true --set components.clusterCA=true \
   --set clearance.tls.enabled=true --set clearance.tls.gatewayBackendTLS=true --set clearance.tls.plainHttp=false
 # The callers of clearance.gate.url are refused only while that URL is plain http (CodeRabbit on #270).
 new "${TLSDIR}/gurl" dev hangar-dev kiac "${TLS_BASE[@]}" --set components.trustManager=true --set components.clusterCA=true \
-  --set clearance.tls.enabled=true --set clearance.tls.gatewayBackendTLS=true --set clearance.tls.plainHttp=false --set clearance.targets.enabled=true
+  --set clearance.tls.enabled=true --set clearance.tls.gatewayBackendTLS=true --set clearance.tls.plainHttp=false --set clearance.targets.enabled=true --set clearance.gate.url=http://clearance-core.clearance-system.svc:8080
 out="$(python3 hack/check.py --cluster "${TLSDIR}/gurl/cluster.yaml" 2>&1)"
 grep -qF "the target registry publisher (clearance.gate.url is plain http)" <<<"${out}" && ok "plainHttp false: the publisher on a plain-http gate.url is named" || bad "plainHttp false, publisher on http: ${out}"
 python3 - "${TLSDIR}/gurl/cluster.yaml" <<'PYG'
 import sys, yaml
 p = sys.argv[1]; d = yaml.safe_load(open(p))
 d["clearance"].setdefault("gate", {})["url"] = "https://clearance-core.clearance-system.svc:8443"
+d["clearance"]["gate"]["caConfigMap"] = ""   # SEC-3c: the default would set it; this case holds the refusal without it
 yaml.safe_dump(d, open(p, "w"), sort_keys=False)
 PYG
 out="$(python3 hack/check.py --cluster "${TLSDIR}/gurl/cluster.yaml" 2>&1)"
@@ -152,7 +153,7 @@ PYB
     then ok "clusterCA.trustedCAs: the Bundle publishes the other cluster's CA beside its own"; else bad "clusterCA.trustedCAs: the Bundle sources are wrong"; fi
   fi
   if grep -q inLine "${TLSDIR}/on/10-crds-operators/cluster-ca/ca.yaml"; then bad "clusterCA.trustedCAs unset: the Bundle has an inLine source"; else ok "clusterCA.trustedCAs unset: the Bundle is unchanged"; fi
-  tls_refused "trustedCAs without the cluster CA" "clusterCA.trustedCAs needs components.clusterCA" --set "clusterCA.trustedCAs=${PEMJSON}"
+  tls_refused "trustedCAs without the cluster CA" "clusterCA.trustedCAs needs components.clusterCA" --set components.clusterCA=false --set "clusterCA.trustedCAs=${PEMJSON}"
 else
   ok "openssl missing: the clusterCA.trustedCAs render is skipped"
 fi

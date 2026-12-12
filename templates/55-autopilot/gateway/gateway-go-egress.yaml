@@ -43,6 +43,9 @@ spec:
             matchLabels: {kubernetes.io/metadata.name: @@CLEARANCE_NAMESPACE@@}
       ports:
         - {protocol: TCP, port: 8080}
+#@if autopilot.gateway.clearanceCAConfigMap
+        - {protocol: TCP, port: 8443}
+#@end
     - to:
         - namespaceSelector:
             matchLabels: {kubernetes.io/metadata.name: platform-system}

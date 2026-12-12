@@ -147,7 +147,8 @@ has "${TC}" '"name": "targets-hangar-dev", "version": "[0-9.]+", "principals": \
 has "${TC}" '"name": "targets-hangar-prod", "version": "[0-9.]+", "principals": \["hangar-prod/clearance-system/clearance-targets"\], "kinds": \[\], "targets": \["hangar-prod"\]' "targets (dev): and the remote publisher, for its source only"
 has "${TC}" 'serviceAccounts: \[.*"clearance-system/clearance-targets"\]' "targets (dev): the remote publisher's account is a foreign service account of the Tower cluster"
 has "${TC}" 'app.kubernetes.io/name: clearance-targets' "targets (dev): the core's NetworkPolicy admits the local publisher"
-has "${TMP}/tgt-dev/59-clearance-targets/publisher.yaml" 'value: "http://clearance-core.clearance-system.svc:8080"' "targets (dev): the local publisher talks to the in-cluster core"
+has "${TMP}/tgt-dev/59-clearance-targets/publisher.yaml" 'value: "https://clearance-core.clearance-system.svc:8443"' "targets (dev): the local publisher talks to the in-cluster core over https (SEC-3c default)"
+has "${TMP}/tgt-dev/59-clearance-targets/publisher.yaml" 'SSL_CERT_FILE' "targets (dev): and trusts the cluster CA (gate.caConfigMap default)"
 has "${TMP}/tgt-dev/59-clearance-targets/publisher.yaml" 'app.kubernetes.io/name": "clearance-core"' "targets (dev): egress to the core pod only"
 if grep -q 'targets' "${TMP}/aws-dev/55-clearance/clearance/application.yaml"; then bad "targets off: the core's providers or policy mention targets"; else ok "targets off: the core's Application is unchanged"; fi
 # A real address never leaks into the templates: the only account id in the render is the one cluster.yaml gave.

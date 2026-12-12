@@ -69,8 +69,13 @@ spec:
             - name: GATEWAY_API_DSN
               valueFrom: {secretKeyRef: {name: autopilot-pg-reader, key: uri}}
             # Clearance's reads, named in /v1/contract.
-            - {name: CLEARANCE_API_URL, value: "http://clearance-api.@@CLEARANCE_NAMESPACE@@.svc:8080"}
+            - {name: CLEARANCE_API_URL, value: "@@AUTOPILOT_CLEARANCE_API_URL@@"}
             - {name: AUTOPILOT_AUDIENCE, value: clearance}
+#@if autopilot.gateway.clearanceCAConfigMap
+            # autopilot.gateway.clearanceCAConfigMap: the cluster CA (trust-manager's ConfigMap, key ca.crt) for the https Clearance URLs.
+            # SSL_CERT_FILE names the roots loaded for them; the image's /etc/ssl/certs directory is still read, so public hosts verify.
+            - {name: SSL_CERT_FILE, value: /etc/clearance-ca/ca.crt}
+#@end
             - {name: AUTOPILOT_GATEWAY_URL, value: "@@GATEWAY_SCHEME@@://autopilot.@@CLUSTER_DOMAIN@@"}
 #@if components.observability and observability.full
             # Its log lines to Loki: a copy of each goes to the cluster's OpenTelemetry collector (40-observability
@@ -126,9 +131,18 @@ spec:
             readOnlyRootFilesystem: true
             capabilities: {drop: ["ALL"]}
           volumeMounts:
+#@if autopilot.gateway.clearanceCAConfigMap
+            - {name: clearance-ca, mountPath: /etc/clearance-ca, readOnly: true}
+#@end
             - {name: tmp, mountPath: /tmp}
             - {name: tokens, mountPath: /var/run/clearance, readOnly: true}
       volumes:
+#@if autopilot.gateway.clearanceCAConfigMap
+        - name: clearance-ca
+          configMap:
+            name: "@@AUTOPILOT_CLEARANCE_CA_CONFIGMAP@@"
+            items: [{key: ca.crt, path: ca.crt}]
+#@end
         - name: tmp
           emptyDir: {sizeLimit: 16Mi}
         # Tower's catalog, as this pod (catalog-token-policy.yaml admits this service account too).

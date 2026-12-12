@@ -18,6 +18,7 @@ automated:
   - check-rides
   - clearance
   - clearance-config
+  - cluster-ca
   - crossplane-packages
   - eks-dev-root
   - eks-man-root
@@ -54,6 +55,7 @@ automated:
   - thanos-receive-access
   - tower-access
   - tower-breakglass
+  - trust-manager
   - traefik
   - xr-requests-appproject
 manual:   # the reason of each is hangar.io/sync-manual-reason in its template

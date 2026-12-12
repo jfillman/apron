@@ -3,9 +3,10 @@
 # secs: 6
 # needs: lab
 echo "== 1-ca. trust-manager and the cluster CA (A-19)"
-# Off by default: neither renders. On: the chart and its image are pinned (the image by digest), no public-CA package image runs,
+# Off by default without Clearance (on with it, SEC-3c): neither renders. On: the chart and its image are pinned (the image by digest), no public-CA package image runs,
 # the CA is ECDSA P-256 with its key never rotated, and the Bundle writes ConfigMap hangar-cluster-ca (key ca.crt) to every namespace.
-expect "${LAB}/dev" "dev/kiac default" '!10-crds-operators/trust-manager/application.yaml' '!10-crds-operators/cluster-ca/ca.yaml'
+# SEC-3c: dev has Clearance and cert-manager, so both default on there; prod (no Clearance) keeps them off.
+expect "${LAB}/dev" "dev/kiac default" '10-crds-operators/trust-manager/application.yaml' '10-crds-operators/cluster-ca/ca.yaml'
 expect "${LAB}/prod" "prod/kind default" '!10-crds-operators/trust-manager/application.yaml' '!10-crds-operators/cluster-ca/ca.yaml'
 CAD="${TMP}/cluster-ca"
 new "${CAD}/on" dev hangar-dev kiac --repo-url https://github.com/acme/gitops-cluster-hangar-dev --scm-owner acme --tower-cluster hangar-prod \
@@ -59,6 +60,25 @@ PY
     bad "cluster CA: ${out}"
   fi
 fi
+# SEC-4: function-dex's client certificate for Dex's mutual-TLS admin API: only with the cluster CA (and dex), from its ClusterIssuer, short-lived,
+# mounted through function-dex's own runtime config; Crossplane may compose Certificates (the server's serving certificate).
+XPD="${CAD}/on/10-crds-operators/crossplane"
+expect "${CAD}/on" "dev trustManager + clusterCA" '10-crds-operators/crossplane/function-dex-client-cert.yaml' '10-crds-operators/crossplane/function-dex-runtime.yaml'
+# SEC-3c: dev defaults the cluster CA on (Clearance + cert-manager), so the dex client certificate renders by default there; prod has no CA, so nothing.
+expect "${LAB}/dev" "dev/kiac default (cluster CA on by default)" '10-crds-operators/crossplane/function-dex-client-cert.yaml' '10-crds-operators/crossplane/function-dex-runtime.yaml'
+expect "${LAB}/prod" "prod/kind default" '!10-crds-operators/crossplane/function-dex-client-cert.yaml' '!10-crds-operators/crossplane/function-dex-runtime.yaml'
+new "${CAD}/noca" dev hangar-dev kiac --repo-url https://github.com/acme/gitops-cluster-hangar-dev --scm-owner acme --tower-cluster hangar-prod \
+  --set components.clusterCA=false
+render_ok "${CAD}/noca" "dev with components.clusterCA=false"
+expect "${CAD}/noca" "dev without the cluster CA" '!10-crds-operators/crossplane/function-dex-client-cert.yaml' '!10-crds-operators/crossplane/function-dex-runtime.yaml'
+has "${XPD}/function-dex-client-cert.yaml" 'name: hangar-cluster-ca,' "function-dex client certificate: signed by the cluster CA ClusterIssuer"
+has "${XPD}/function-dex-client-cert.yaml" 'usages: \[digital signature, key encipherment, client auth\]' "function-dex client certificate: client auth"
+has "${XPD}/function-dex-client-cert.yaml" 'duration: 24h' "function-dex client certificate: short-lived"
+has "${XPD}/function-dex-runtime.yaml" 'mountPath: /etc/function-dex/tls' "function-dex runtime config: mounts the client certificate where the function reads it"
+has "${XPD}/function-dex-runtime.yaml" 'secretName: function-dex-client-tls' "function-dex runtime config: the certificate's Secret"
+has "${XPD}/functions.yaml" 'name: function-dex-runtime$' "function-dex uses its own runtime config"
+has "${XPD}/native-resources-rbac.yaml" 'cert-manager.io' "Crossplane may compose cert-manager Certificates"
+if grep -q 'function-dex-runtime' "${CAD}/noca/10-crds-operators/crossplane/functions.yaml"; then bad "function-dex runtime config ref without the cluster CA"; else ok "no cluster CA: function-dex has no runtime config ref"; fi
 for c in "components.clusterCA=true:components.clusterCA needs components.certManager" \
          "components.trustManager=true:components.trustManager needs components.certManager"; do
   new "${CAD}/bad" dev hangar-dev kiac --repo-url https://github.com/acme/gitops-cluster-hangar-dev --scm-owner acme --tower-cluster hangar-prod \
@@ -67,7 +87,7 @@ for c in "components.clusterCA=true:components.clusterCA needs components.certMa
     || { grep -qF "${c#*:}" <<<"${out}" && ok "${c%%:*} without cert-manager is refused" || bad "${c%%:*} without cert-manager: ${out}"; }
 done
 new "${CAD}/notm" dev hangar-dev kiac --repo-url https://github.com/acme/gitops-cluster-hangar-dev --scm-owner acme --tower-cluster hangar-prod \
-  --set components.clusterCA=true
+  --set components.trustManager=false --set components.clusterCA=true
 out="$(python3 hack/render.py --cluster "${CAD}/notm/cluster.yaml" 2>&1)" && bad "clusterCA without trustManager rendered" \
   || { grep -qF "components.clusterCA needs" <<<"${out}" && ok "clusterCA without trustManager is refused" || bad "clusterCA without trustManager: ${out}"; }
 new "${CAD}/nodig" dev hangar-dev kiac --repo-url https://github.com/acme/gitops-cluster-hangar-dev --scm-owner acme --tower-cluster hangar-prod \

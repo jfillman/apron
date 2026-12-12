@@ -178,6 +178,25 @@ class Judge(unittest.TestCase):
         hook2 = {"kind": "Job", "hookType": "PreSync", "hookType": "PreSync", "hookPhase": "Failed", "message": "x"}
         self.assertFalse(self.excused(live("glidepath-control-plane", health="Degraded", op="Running", resources=[hook2])))
 
+    def test_externalsecret_store_wait_marked_sync_failed_is_excused_but_only_that(self):
+        # crossplane-packages on a cluster with no secret provider (OPS-4): the ExternalSecrets are Degraded waiting on the store
+        # and Argo CD records them SyncFailed with that health message
+        wait = {"kind": "ExternalSecret", "namespace": "crossplane-system", "name": "provider-github-creds", "status": "SyncFailed",
+                "message": "could not get secret data from provider"}
+        app = live("glidepath-control-plane", sync="Synced", health="Degraded", op="Failed", message="retried 5 times", resources=[wait])
+        self.assertTrue(self.excused(app))
+        # ...but not beside any other failed resource, nor for an apply error, nor for a hook
+        other = {"kind": "ClusterProviderConfig", "name": "default", "status": "SyncFailed", "message": "no matches for kind"}
+        self.assertFalse(self.excused(live("glidepath-control-plane", sync="OutOfSync", health="Degraded", op="Failed", resources=[wait, other])))
+        denied = {**wait, "message": "admission webhook denied"}
+        self.assertFalse(self.excused(live("glidepath-control-plane", sync="OutOfSync", health="Degraded", op="Failed", resources=[denied])))
+        hook = {**wait, "hookType": "PreSync"}
+        self.assertFalse(self.excused(live("glidepath-control-plane", sync="OutOfSync", health="Degraded", op="Failed", resources=[hook])))
+        # and without secret_store_down nothing is excused
+        items = [i for i in self.healthy()["items"] if i["metadata"]["name"] != "glidepath-control-plane"] + [app]
+        failures, _ = apps.judge(self.decl, {"items": items})
+        self.assertEqual([f[0] for f in failures], ["glidepath-control-plane"])
+
     def test_the_two_required_objects_are_never_excused(self):
         self.assertFalse({"glidepath-catalog", "cdevents-broker-auth"} & set(apps.SECRET_STORE_DEPENDENT))
 

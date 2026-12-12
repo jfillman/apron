@@ -3,6 +3,7 @@ site_description: 'Ground infrastructure a cluster needs before a Hangar can run
 
 nav:
   - Home: index.md
+  - Release notes (default changes): release-notes.md
   - The apron CLI: cli.md
   - After apron up: after-up.md
   - The fleet file (clusters.yaml): clusters-file.md
