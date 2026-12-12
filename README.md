@@ -114,7 +114,7 @@ it and trust-manager publishes its certificate. With `components.clearance` and 
 | Key | Renders | Turn it on when |
 |---|---|---|
 | `components.trustManager` | `10-crds-operators/trust-manager/`: jetstack's chart `versions.trustManager.chart` in `cert-manager` (also the trust namespace), its image index by digest (`versions.trustManager.imageDigest`, multi-arch: one pin for arm64 and amd64 nodes). No public-CA package image (`defaultPackage` off) and no Secret targets. Needs `components.certManager` | first, alone: check the Deployment is Ready and a dry-run Bundle is accepted |
-| `components.clusterCA` | `10-crds-operators/cluster-ca/`: a self-signed ClusterIssuer `hangar-cluster-ca-bootstrap`, the CA Certificate `hangar-cluster-ca` in `cert-manager` (ECDSA P-256, 10 years, `rotationPolicy: Never`), the CA ClusterIssuer `hangar-cluster-ca`, and the Bundle `hangar-cluster-ca` (`trust.cert-manager.io/v1alpha1`), which writes the ConfigMap `hangar-cluster-ca`, key `ca.crt`, into **every** namespace (only the certificate, never the key; no public CAs). Needs `components.certManager` and `components.trustManager`. With `components.dex` it also renders `function-dex-client-cert.yaml` (a 24-hour client Certificate for function-dex, renewed 8 hours early) and `function-dex-runtime.yaml` (mounts it at `/etc/function-dex/tls`), because Airframe's Dex admin API (gRPC 5557) takes mutual TLS from the cluster CA (SEC-4); a cluster with `components.dex` and no `components.clusterCA` must get it before function-dex moves to the Airframe release that requires the certificate | trust-manager is Ready |
+| `components.clusterCA` | `10-crds-operators/cluster-ca/`: a self-signed ClusterIssuer `hangar-cluster-ca-bootstrap`, the CA Certificate `hangar-cluster-ca` in `cert-manager` (ECDSA P-256, 10 years, `rotationPolicy: Never`), the CA ClusterIssuer `hangar-cluster-ca`, and the Bundle `hangar-cluster-ca` (`trust.cert-manager.io/v1alpha1`), which writes the ConfigMap `hangar-cluster-ca`, key `ca.crt`, into **every** namespace (only the certificate, never the key; no public CAs). Needs `components.certManager` and `components.trustManager`. With `components.dex` it also renders `10-crds-operators/function-dex-client/` (its own Argo CD app `function-dex-client`, with retries and backoff, so `crossplane-packages` never waits on cert-manager's webhook: a 24-hour client Certificate for function-dex, renewed 8 hours early) and `10-crds-operators/crossplane/function-dex-runtime.yaml` (mounts it at `/etc/function-dex/tls`), because Airframe's Dex admin API (gRPC 5557) takes mutual TLS from the cluster CA (SEC-4); a cluster with `components.dex` and no `components.clusterCA` must get it before function-dex moves to the Airframe release that requires the certificate | trust-manager is Ready |
 
 The ConfigMaps carry a controller ownerReference to the Bundle, so the Clearance agent's exception scan skips them. The
 Kubernetes audit collector (`clearance.observe`) still sees trust-manager write the ConfigMap into each protected namespace it
@@ -629,8 +629,13 @@ the chart adds a `PodMonitor` and a `PrometheusRule` with `ClearanceChainSuspect
 `verifiedStaleAfter` is one unit (`50h`, `3000m`) and longer than the core's verify interval (24h). `apron check` refuses alerts
 without `metricsListen`, `CLEARANCE_VERIFY_INTERVAL` in the core's `extraEnv` while alerts are on (the chart refuses it; its
 `core.verifyInterval` is the value), a malformed port or duration, other keys, and a chart older than 0.65.0. The listener is
-unauthenticated numbers: the chart's `networkPolicy.core.metricsFrom` says who may scrape it, and Apron does not set it, so with the
-network policy on nothing reaches the port until the scraper is allowed there.
+unauthenticated numbers, so only the NetworkPolicy peers in `clearance.core.metricsFrom` may reach it (chart
+`networkPolicy.core.metricsFrom`). Unset, with `components.observability` on, it is Apron's own Prometheus (pods named
+`prometheus` in `observability`), and with the alerts on and no `labels` set the labels default to
+`release: kube-prometheus-stack`, the one that Prometheus's rule selector loads: on a standard install the alerts work with no
+more configuration. A cluster with its own Prometheus sets `metricsFrom` (and `labels`) for it. `apron check` refuses the alerts
+when nobody may scrape (no `metricsFrom` and no `components.observability`, or `metricsFrom: []`), because the alerts would never
+fire, and a `metricsFrom` that is not a list of peers (`namespaceSelector`, `podSelector`, `ipBlock`).
 
 ### Restoring the Clearance database
 
