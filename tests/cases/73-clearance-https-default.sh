@@ -19,28 +19,45 @@ sys.exit(0 if v is True else 1)
 PY
 done
 has "${HD}/on/55-clearance/clearance/application.yaml" '^          enabled: true$' "default: the chart's tls is enabled"
-has "${HD}/on/55-autopilot/gateway/gateway.yaml" 'CLEARANCE_CORE_URL, value: "http://clearance-core[.]clearance-system[.]svc:8080"' "default: the Autopilot gateway stays on http (no published CA setting; opt-in keys below)"
-has "${HD}/on/50-glidepath/glidepath-catalog/application.yaml" 'clearanceUrl: http://clearance-core' "default: the Glidepath catalog stays on http (its chart has no CA setting)"
-# Every other rendered Clearance URL is https.
-left="$(grep -rnE 'http://clearance-(core|api)' "${HD}/on" --include=*.yaml | grep -v 'glidepath-catalog/application.yaml' | grep -v '55-autopilot/gateway/' | grep -v '^[^:]*:[0-9]*: *#' | head -3)"
-[ -z "${left}" ] && ok "default: no plain-http Clearance URL besides the catalog's and Autopilot's" || bad "default: plain http left: ${left}"
+# SEC-11 (A-28): the Autopilot gateway and read API and the Glidepath catalog are https by default too, with CLEARANCE_CA_FILE.
+G="${HD}/on/55-autopilot/gateway"
+has "${G}/gateway.yaml" 'CLEARANCE_CORE_URL, value: "https://clearance-core[.]clearance-system[.]svc:8443"' "default: the Autopilot gateway's core URL is https 8443"
+has "${G}/gateway.yaml" 'CLEARANCE_CA_FILE, value: /etc/clearance-ca/ca.crt' "default: the gateway's CLEARANCE_CA_FILE"
+has "${G}/gateway.yaml" 'name: "hangar-cluster-ca"' "default: the gateway mounts the cluster CA's ConfigMap"
+has "${G}/autopilot-api.yaml" 'CLEARANCE_API_URL, value: "https://clearance-api[.]clearance-system[.]svc:8443"' "default: the read API's API URL is https 8443"
+has "${G}/autopilot-api.yaml" 'CLEARANCE_CA_FILE, value: /etc/clearance-ca/ca.crt' "default: the read API's CLEARANCE_CA_FILE"
+has "${HD}/on/50-glidepath/glidepath-catalog/application.yaml" 'clearanceUrl: "https://clearance-core[.]clearance-system[.]svc:8443"' "default: the Glidepath catalog's clearanceUrl is https 8443"
+has "${HD}/on/50-glidepath/glidepath-catalog/application.yaml" 'clearanceCAConfigMap: "hangar-cluster-ca"' "default: the catalog trusts the cluster CA's ConfigMap"
+if grep -rq 'SSL_CERT_FILE, value: /etc/clearance-ca' "${G}"; then bad "default: SSL_CERT_FILE still names the Clearance CA"; else ok "default: no SSL_CERT_FILE for the Clearance CA (CLEARANCE_CA_FILE replaced it)"; fi
+# No rendered Clearance URL is http, anywhere (comments aside).
+left="$(grep -rnE 'http://clearance-(core|api)' "${HD}/on" --include=*.yaml | grep -v '^[^:]*:[0-9]*: *#' | head -3)"
+[ -z "${left}" ] && ok "default: no plain-http Clearance URL in the render" || bad "default: plain http left: ${left}"
 python3 hack/check.py --cluster "${HD}/on/cluster.yaml" >/dev/null 2>&1 && ok "default: passes check" || bad "default: fails check"
 # Restore values
 new "${HD}/off" dev hangar-dev kiac "${H_BASE[@]}" --set clearance.tls.enabled=false
 render_ok "${HD}/off" "clearance.tls.enabled false"
 has "${HD}/off/55-autopilot/gateway/gateway.yaml" 'CLEARANCE_CORE_URL, value: "http://clearance-core[.]clearance-system[.]svc:8080"' "restore: tls false keeps the old gateway URL"
+has "${HD}/off/50-glidepath/glidepath-catalog/application.yaml" 'clearanceUrl: "http://clearance-core[.]clearance-system[.]svc[.]cluster[.]local:8080"' "restore: tls false keeps the catalog's http URL"
 new "${HD}/noca" dev hangar-dev kiac "${H_BASE[@]}" --set components.clusterCA=false
 render_ok "${HD}/noca" "components.clusterCA false"
 has "${HD}/noca/55-autopilot/gateway/gateway.yaml" 'CLEARANCE_CORE_URL, value: "http://clearance-core[.]clearance-system[.]svc:8080"' "restore: clusterCA false keeps the old gateway URL"
-# Autopilot's https URLs are opt-in: URLs plus the CA ConfigMap mount it and drop the Go gateway's plain-http switch need
+# The explicit keys still win (SEC-11 keeps them as overrides): the old http URLs and no CA restore Autopilot and the catalog alone.
+new "${HD}/aphttp" dev hangar-dev kiac "${H_BASE[@]}" --set autopilot.gateway.clearanceCoreURL=http://clearance-core.clearance-system.svc:8080 \
+  --set autopilot.gateway.clearanceApiURL=http://clearance-api.clearance-system.svc:8080 --set 'autopilot.gateway.clearanceCAConfigMap=""' \
+  --set glidepath.clearanceUrl=http://clearance-core.clearance-system.svc.cluster.local:8080 --set 'glidepath.clearanceCAConfigMap=""'
+render_ok "${HD}/aphttp" "autopilot and glidepath http restore"
+has "${HD}/aphttp/55-autopilot/gateway/gateway.yaml" 'CLEARANCE_CORE_URL, value: "http://clearance-core[.]clearance-system[.]svc:8080"' "restore: the gateway's http core URL"
+has "${HD}/aphttp/50-glidepath/glidepath-catalog/application.yaml" 'clearanceCAConfigMap: ""' "restore: the catalog has no CA ConfigMap"
+if grep -rq "name: CLEARANCE_CA_FILE" "${HD}/aphttp/55-autopilot/gateway"; then bad "restore: CLEARANCE_CA_FILE still rendered"; else ok "restore: no CLEARANCE_CA_FILE"; fi
+python3 hack/check.py --cluster "${HD}/aphttp/cluster.yaml" >/dev/null 2>&1 && ok "restore: passes check" || bad "restore: fails check"
 new "${HD}/ap" dev hangar-dev kiac "${H_BASE[@]}" --set autopilot.gateway.clearanceCoreURL=https://clearance-core.clearance-system.svc:8443 \
   --set autopilot.gateway.clearanceApiURL=https://clearance-api.clearance-system.svc:8443 --set autopilot.gateway.clearanceCAConfigMap=hangar-cluster-ca
-render_ok "${HD}/ap" "autopilot https opt-in"
+render_ok "${HD}/ap" "autopilot https explicit"
 has "${HD}/ap/55-autopilot/gateway/gateway.yaml" 'CLEARANCE_CORE_URL, value: "https://clearance-core[.]clearance-system[.]svc:8443"' "opt-in: the gateway's https core URL"
-has "${HD}/ap/55-autopilot/gateway/gateway.yaml" 'SSL_CERT_FILE, value: /etc/clearance-ca/ca.crt' "opt-in: the CA file"
+has "${HD}/ap/55-autopilot/gateway/gateway.yaml" 'CLEARANCE_CA_FILE, value: /etc/clearance-ca/ca.crt' "explicit: the CA file"
 has "${HD}/ap/55-autopilot/gateway/autopilot-api.yaml" 'CLEARANCE_API_URL, value: "https://clearance-api[.]clearance-system[.]svc:8443"' "opt-in: the read API's https URL"
 python3 hack/check.py --cluster "${HD}/ap/cluster.yaml" >/dev/null 2>&1 && ok "opt-in: passes check" || bad "opt-in: fails check"
-new "${HD}/apnoca" dev hangar-dev kiac "${H_BASE[@]}" --set autopilot.gateway.clearanceCoreURL=https://clearance-core.clearance-system.svc:8443
+new "${HD}/apnoca" dev hangar-dev kiac "${H_BASE[@]}" --set autopilot.gateway.clearanceCoreURL=https://clearance-core.clearance-system.svc:8443 --set 'autopilot.gateway.clearanceCAConfigMap=""'
 out="$(python3 hack/check.py --cluster "${HD}/apnoca/cluster.yaml" 2>&1)" && bad "autopilot https URL without a CA passed check" || { grep -qF "autopilot.gateway.clearanceCAConfigMap" <<<"${out}" && ok "autopilot https URL without a CA is refused" || bad "autopilot https without CA: ${out}"; }
 # Explicit "" is the restore value of the CA defaults
 new "${HD}/gate" dev hangar-dev kiac "${H_BASE[@]}" --set 'clearance.gate.url=""'

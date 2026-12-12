@@ -20,7 +20,7 @@ refuse "go without the API server's addresses" "${GD}" "$(gocfg "tag: gateway-go
 refuse "go without the namespaces the loader reads" "${GD}" "$(gocfg "tag: gateway-go-v0.1.0, digest: ${GODIG}, brokerUrl: https://b.example.dev, githubOwners: [acme], airframeUpperClusters: [eks-prod], ${GOEGR}, ${GOHTTP}")"
 refuse "an airframeOwner outside githubOwners" "${GD}" "$(gocfg "tag: gateway-go-v0.1.0, digest: ${GODIG}, ${GOREST}, airframeOwner: other, ${GOEGR}, ${GOHTTP}")"
 refuse "a plain-http switch that does not exist" "${GD}" "$(gocfg "tag: gateway-go-v0.1.0, digest: ${GODIG}, ${GOREST}, ${GOEGR}, ${GOHTTPBAD}")"
-mkdir -p "${K}/gonoca" && python3 tests/merge_yaml.py "${GD}/cluster.yaml" "$(gocfg "tag: gateway-go-v0.1.0, digest: ${GODIG}, ${GOREST}, ${GOEGR}, ${GOHTTPNOCA}")" >"${K}/gonoca/cluster.yaml"
+mkdir -p "${K}/gonoca" && python3 tests/merge_yaml.py "${GD}/cluster.yaml" "autopilot: {gateway: {implementation: go, clearanceCoreURL: 'http://clearance-core.clearance-system.svc:8080', clearanceApiURL: 'http://clearance-api.clearance-system.svc:8080', go: {tag: gateway-go-v0.1.0, digest: ${GODIG}, ${GOREST}, ${GOEGR}, ${GOHTTPNOCA}}}}" >"${K}/gonoca/cluster.yaml"
 if python3 hack/check.py --cluster "${K}/gonoca/cluster.yaml" >/dev/null 2>"${TMP}/gonoca"; then bad "check accepted go without plainHttp.clearanceApi"
 elif grep -q 'plainHttp.clearanceApi must be true' "${TMP}/gonoca"; then ok "check names go.plainHttp.clearanceApi when clearance-api's URL is plain http and the switch is off"
 else bad "go without clearanceApi refused for another reason: $(head -1 "${TMP}/gonoca")"; fi
@@ -49,6 +49,13 @@ render_ok "${K}/gocat" "go with a plain-http catalog"
 n80="$(grep -c 'port: 80}' "${K}/gocat/55-autopilot/gateway/gateway-go-egress.yaml")"; n80b="$(grep -c 'port: 80}' "${K}/go/55-autopilot/gateway/gateway-go-egress.yaml")"
 [ "${n80}" = 3 ] && ok "go: plainHttp.catalog opens port 80 (gateway, read API; Loki's :80 is the third)" || bad "go: plainHttp.catalog port 80 rules: ${n80}"
 [ "${n80b}" = 1 ] && ok "go: without plainHttp.catalog port 80 is only Loki's" || bad "go: port 80 rules without plainHttp.catalog: ${n80b}"
+# SEC-11: with the https default, the Go gateway needs no plainHttp.clearanceApi and gets no CLEARANCE_API_ALLOW_HTTP
+mkdir -p "${K}/gohttps" && python3 tests/merge_yaml.py "${GD}/cluster.yaml" "$(gocfg "tag: gateway-go-v0.1.0, digest: ${GODIG}, ${GOREST}, ${GOEGR}, ${GOHTTPNOCA}")" >"${K}/gohttps/cluster.yaml"
+if python3 hack/check.py --cluster "${K}/gohttps/cluster.yaml" >/dev/null 2>"${TMP}/gohttps"; then ok "go: the https default passes check without plainHttp.clearanceApi"; else bad "go: https default refused: $(head -3 "${TMP}/gohttps")"; fi
+render_ok "${K}/gohttps" "go with the https Clearance default"
+has "${K}/gohttps/55-autopilot/gateway/gateway-go.yaml" 'name: CLEARANCE_API_URL, value: "https://clearance-api\.[^"]*\.svc:8443"' "go: serve's CLEARANCE_API_URL is https 8443 by default"
+has "${K}/gohttps/55-autopilot/gateway/gateway-go.yaml" 'name: CLEARANCE_CA_FILE, value: /etc/clearance-ca/ca\.crt' "go: serve gets CLEARANCE_CA_FILE by default"
+if grep -rq 'name: CLEARANCE_API_ALLOW_HTTP' "${K}/gohttps/55-autopilot/gateway"; then bad "go: CLEARANCE_API_ALLOW_HTTP rendered with an https URL"; else ok "go: no CLEARANCE_API_ALLOW_HTTP with an https URL"; fi
 # the same values, complete, pass: the refusals above are each about the one thing left out
 mkdir -p "${K}/gook" && cp "${GD}/cluster.yaml" "${K}/gook/cluster.yaml" && printf '%s\n' "$(gocfg "tag: gateway-go-v0.1.0, digest: ${GODIG}, ${GOREST}, ${GOEGR}, ${GOHTTP}")" >>"${K}/gook/cluster.yaml"
 python3 hack/check.py --cluster "${K}/gook/cluster.yaml" >/dev/null 2>"${TMP}/gook" && ok "go: the complete values pass check" || bad "go: complete values refused: $(cat "${TMP}/gook")"

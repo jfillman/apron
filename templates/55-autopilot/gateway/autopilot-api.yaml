@@ -61,7 +61,7 @@ spec:
       containers:
         - name: api
           # The gateway's image (gateway.yaml pins the same digest); `api` selects its read API.
-          image: @@REGISTRY_HOST@@/@@REGISTRY_OWNER@@/autopilot-gateway:gateway-v0.10.0@sha256:a7f30caa8f823f141401c603b77f71149afdb2daf810e4f3e819677fa30c1452
+          image: @@REGISTRY_HOST@@/@@REGISTRY_OWNER@@/autopilot-gateway:gateway-v0.11.0@sha256:3a2d4f6bb32b0e0d544eaafae1b8f46d462748c42a69964312c11f155e280e33
           args: [api]
           ports:
             - {name: http, containerPort: 8080}
@@ -72,9 +72,10 @@ spec:
             - {name: CLEARANCE_API_URL, value: "@@AUTOPILOT_CLEARANCE_API_URL@@"}
             - {name: AUTOPILOT_AUDIENCE, value: clearance}
 #@if autopilot.gateway.clearanceCAConfigMap
-            # autopilot.gateway.clearanceCAConfigMap: the cluster CA (trust-manager's ConfigMap, key ca.crt) for the https Clearance URLs.
-            # SSL_CERT_FILE names the roots loaded for them; the image's /etc/ssl/certs directory is still read, so public hosts verify.
-            - {name: SSL_CERT_FILE, value: /etc/clearance-ca/ca.crt}
+            # autopilot.gateway.clearanceCAConfigMap (default hangar-cluster-ca with the cluster CA, SEC-11): the cluster CA
+            # (trust-manager's ConfigMap, key ca.crt) for the https Clearance URLs. CLEARANCE_CA_FILE (autopilot SEC-9) is the
+            # Clearance clients' own CA setting; it trusts that file for Clearance only and leaves every other host on the system roots.
+            - {name: CLEARANCE_CA_FILE, value: /etc/clearance-ca/ca.crt}
 #@end
             - {name: AUTOPILOT_GATEWAY_URL, value: "@@GATEWAY_SCHEME@@://autopilot.@@CLUSTER_DOMAIN@@"}
 #@if components.observability and observability.full

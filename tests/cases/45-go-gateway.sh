@@ -5,6 +5,9 @@
 echo "== 3b. the Go gateway (autopilot.gateway.implementation): off by default, the same Services when on"
 GO_SETTINGS='  gateway:
     implementation: go
+    # SEC-11: https is the default; these tests cover the http restore (47 covers the https default and refusals).
+    clearanceCoreURL: http://clearance-core.clearance-system.svc:8080
+    clearanceApiURL: http://clearance-api.clearance-system.svc:8080
     go:
       tag: gateway-go-v0.1.0
       digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
@@ -107,7 +110,8 @@ if grep -q 'kind: Secret' "${K}/gotls/55-identity/people-dex/tls.yaml"; then bad
 # autopilot.peopleTlsClusterCA (A-19, plan step P6): the cluster CA signs people-dex's certificate (90 days, renewed 30 early) and the
 # gateway and read API trust the Bundle's ConfigMap; off (the gotls render above), the namespace's own CA as before.
 has "${K}/gotls/55-identity/people-dex/tls.yaml" '^  duration: 8760h$' "peopleTls without the cluster CA: the 1-year leaf as before"
-if grep -q 'hangar-cluster-ca' "${K}/gotls/55-identity/people-dex/tls.yaml" "${T}/gateway-go.yaml" "${T}/autopilot-api-go.yaml"; then
+# (SEC-11: the Clearance CA volume, the same ConfigMap by a quoted name, is a different mount and is on by default.)
+if grep -qE '^ *(name: )?hangar-cluster-ca$|hangar-cluster-ca' "${K}/gotls/55-identity/people-dex/tls.yaml" || grep -qE '^ *name: hangar-cluster-ca$|people-dex-cluster-ca' "${T}/gateway-go.yaml" "${T}/autopilot-api-go.yaml"; then
   bad "peopleTlsClusterCA off: the cluster CA rendered"; else ok "peopleTlsClusterCA off: nothing of the cluster CA"; fi
 mkdir -p "${K}/gotlsca"
 python3 - "${K}/gotls/cluster.yaml" "${K}/gotlsca/cluster.yaml" <<'PYCA'

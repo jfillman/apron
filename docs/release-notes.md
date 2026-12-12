@@ -21,14 +21,33 @@ the observe charts 0.66.0+ when they are on). Otherwise the cluster renders as b
 | `clearance.observe.caConfigMap: hangar-cluster-ca` (audit collector, when its core URL is in-cluster https) | `clearance.observe.coreURL` and `clearance.gate.url` on http (8080); then `clearance.observe.caConfigMap: ""` if the collector should not mount the CA |
 | `clearance.observeAWS.apiURL: https://clearance-api.<namespace>.svc:8443` and `caConfigMap: hangar-cluster-ca` (AWS collector) | `clearance.observeAWS.apiURL` and `coreURL` on http (8080); then `clearance.observeAWS.caConfigMap: ""` if the collector should not mount the CA |
 
-Not defaulted (still plain http on 8080 in a default render, a gap against the A-26 decision, raised as a `needs-architect` issue):
-the Autopilot gateway and read API (`CLEARANCE_CORE_URL`, `CLEARANCE_API_URL`) and the Glidepath catalog's
-`agentGates.clearanceUrl`. Neither product publishes a setting that trusts a private CA for its Clearance URL (the Autopilot
-env contract has no such variable; the catalog chart has no CA value), and `SSL_CERT_FILE` is in neither. For Autopilot the keys
-`autopilot.gateway.clearanceCoreURL`, `clearanceApiURL` and `clearanceCAConfigMap` exist as an explicit opt-in (https URLs, the
-ConfigMap mounted with `SSL_CERT_FILE`, the Go gateway's egress on 8443); it is unverified against the gateway images.
+The Autopilot gateway and read API and the Glidepath catalog were not defaulted by SEC-3c (neither product could trust a private CA for its Clearance URL); SEC-11 below completes them.
 `clearance.tls.plainHttp` stays true, so 8080 keeps answering.
 
 `apron check` no longer demands `autopilot.gateway.go.plainHttp.clearanceApi` once `autopilot.gateway.clearanceApiURL` is https.
 
 An explicit empty string (`caConfigMap: ""`) is a value and wins over a default; a key that is absent or null takes the default.
+
+## Autopilot and Glidepath over https by default (SEC-11, A-26 a / A-28 a)
+
+A public default change, in the same `clearance_https_defaults`, under the same conditions as SEC-3c (Clearance, cert-manager, trust-manager and
+the cluster CA on, `clearance.tls.enabled` true, charts new enough; `clearance.gate.hostAlias` unset). It needs the Autopilot gateway that
+carries `CLEARANCE_CA_FILE` (SEC-9, autopilot#134), which this change pins, and the Glidepath catalog that carries
+`agentGates.clearanceCAConfigMap` (SEC-10, glidepath#327, on glidepath main: `versions.glidepath` is `main` and the catalog Application tracks it,
+so a sync picks it up). A cluster whose `autopilot.gateway.go.tag` is older than `gateway-go-v0.7.0` must set it first (or restore http below).
+
+| Default now | Restore the old behaviour with |
+|---|---|
+| `versions.autopilot.gateway` and the Python gateway and read API image `gateway-v0.11.0` (was `gateway-v0.10.0`; the Hangar policy bundle is unchanged) | none needed; pin it back only by editing the template |
+| `autopilot.gateway.clearanceCoreURL: https://clearance-core.<namespace>.svc:8443` (gateway) | `autopilot.gateway.clearanceCoreURL: http://clearance-core.<namespace>.svc:8080` |
+| `autopilot.gateway.clearanceApiURL: https://clearance-api.<namespace>.svc:8443` (gateway and read API; the Go gateway no longer gets `CLEARANCE_API_ALLOW_HTTP`) | `autopilot.gateway.clearanceApiURL: http://clearance-api.<namespace>.svc:8080` (then `autopilot.gateway.go.plainHttp.clearanceApi: true` with the Go gateway) |
+| `autopilot.gateway.clearanceCAConfigMap: hangar-cluster-ca`, mounted at `/etc/clearance-ca` and named by `CLEARANCE_CA_FILE` (was `SSL_CERT_FILE`, opt-in) | `autopilot.gateway.clearanceCAConfigMap: ""` (with both URLs on http) |
+| `glidepath.clearanceUrl: https://clearance-core.<namespace>.svc:8443`, the catalog's `agentGates.clearanceUrl` (new key; was fixed http 8080) | `glidepath.clearanceUrl: http://clearance-core.<namespace>.svc.cluster.local:8080` |
+| `glidepath.clearanceCAConfigMap: hangar-cluster-ca`, the catalog's `agentGates.clearanceCAConfigMap` (new key; the Bundle's ConfigMap exists in every namespace, so each app's `-cicd` namespace has it) | `glidepath.clearanceCAConfigMap: ""` |
+
+`autopilot.gateway.clearanceCoreURL`, `clearanceApiURL` and `clearanceCAConfigMap` stay as overrides. Restoring everything:
+`clearance.tls.enabled: false` or `components.clusterCA: false` turns every default in this file and the SEC-3c table off at once. A default
+render with Clearance on has no `http://` Clearance URL (`tests/cases/73-clearance-https-default.sh` asserts it). `apron check` now also
+refuses `glidepath.clearanceUrl` on in-cluster https without `glidepath.clearanceCAConfigMap`, and `clearance.tls.plainHttp: false` while
+`glidepath.clearanceUrl` is plain http. The vendored `tests/fixtures/autopilot-envtable.json` is the table at autopilot 2f7e2e1, with one local
+`deployed` mark for `CLEARANCE_CA_FILE`.

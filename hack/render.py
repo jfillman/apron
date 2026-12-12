@@ -30,7 +30,7 @@ STATE = ".apron-rendered"
 KEEP = {"cluster.yaml", ".git", STATE, "clusters.yaml", "signing-pki"}
 NEVER_RENDER = {"MANIFEST", "TOKENS.md"}
 # Tokens that may legitimately render empty (an optional value the chart treats as "not set").
-MAY_BE_EMPTY = {"AUTOPILOT_CLEARANCE_CA_CONFIGMAP", "CI_ZONE", "CLEARANCE_LEDGER_TOWER_HOSTNAMES_MORE", "CLEARANCE_GITHUB_APP_ID", "CLEARANCE_GATE_HOST_ALIAS", "GLIDEPATH_PROMOTER_REPO", "FLIGHT_PREFIX", "FLIGHT_PROMOTER_SUBJECT_RE", "TOWER_HOST_ALIAS_IP", "TOWER_BASE_URL", "ITSM_PROVIDER", "ITSM_WEBHOOK_URL", "CLEARANCE_GATE_WAIT_IMAGE", "CLEARANCE_LEDGER_HOST_ALIASES_MORE", "AUTOPILOT_GO_IMAGE", "AUTOPILOT_GO_BROKER_URL", "AUTOPILOT_GO_GITHUB_OWNERS", "AUTOPILOT_GO_AIRFRAME_OWNER", "AUTOPILOT_GO_UPPER_CLUSTERS", "AUTOPILOT_GO_XR_NAMESPACES", "AUTOPILOT_GO_XR_NAMES", "AUTOPILOT_GO_DELEGATES", "AUTOPILOT_GO_NOTIFIERS", "AUTOPILOT_GO_AUDITORS"}
+MAY_BE_EMPTY = {"AUTOPILOT_CLEARANCE_CA_CONFIGMAP", "GLIDEPATH_CLEARANCE_CA_CONFIGMAP", "CI_ZONE", "CLEARANCE_LEDGER_TOWER_HOSTNAMES_MORE", "CLEARANCE_GITHUB_APP_ID", "CLEARANCE_GATE_HOST_ALIAS", "GLIDEPATH_PROMOTER_REPO", "FLIGHT_PREFIX", "FLIGHT_PROMOTER_SUBJECT_RE", "TOWER_HOST_ALIAS_IP", "TOWER_BASE_URL", "ITSM_PROVIDER", "ITSM_WEBHOOK_URL", "CLEARANCE_GATE_WAIT_IMAGE", "CLEARANCE_LEDGER_HOST_ALIASES_MORE", "AUTOPILOT_GO_IMAGE", "AUTOPILOT_GO_BROKER_URL", "AUTOPILOT_GO_GITHUB_OWNERS", "AUTOPILOT_GO_AIRFRAME_OWNER", "AUTOPILOT_GO_UPPER_CLUSTERS", "AUTOPILOT_GO_XR_NAMESPACES", "AUTOPILOT_GO_XR_NAMES", "AUTOPILOT_GO_DELEGATES", "AUTOPILOT_GO_NOTIFIERS", "AUTOPILOT_GO_AUDITORS"}
 
 
 def signing_file(v, name):
@@ -459,6 +459,10 @@ def clearance_tokens(g):
         "AUTOPILOT_CLEARANCE_CORE_URL": (_client_setting(g, "autopilot.gateway.clearanceCoreURL", f"http://clearance-core.{c('namespace', 'clearance-system')}.svc:8080") if g("components.autopilot", False) else f"http://clearance-core.{c('namespace', 'clearance-system')}.svc:8080"),
         "AUTOPILOT_CLEARANCE_API_URL": (_client_setting(g, "autopilot.gateway.clearanceApiURL", f"http://clearance-api.{c('namespace', 'clearance-system')}.svc:8080") if g("components.autopilot", False) else f"http://clearance-api.{c('namespace', 'clearance-system')}.svc:8080"),
         "AUTOPILOT_CLEARANCE_CA_CONFIGMAP": (_client_setting(g, "autopilot.gateway.clearanceCAConfigMap", "") if g("components.autopilot", False) else ""),
+        # The Glidepath catalog's agentGates.clearanceUrl and clearanceCAConfigMap (glidepath.clearanceUrl, glidepath.clearanceCAConfigMap;
+        # https 8443 and hangar-cluster-ca by default with the cluster CA). Empty when unset (the chart's own default).
+        "GLIDEPATH_CLEARANCE_URL": (_client_setting(g, "glidepath.clearanceUrl", f"http://clearance-core.{c('namespace', 'clearance-system')}.svc.cluster.local:8080") if g("components.glidepath", False) else f"http://clearance-core.{c('namespace', 'clearance-system')}.svc.cluster.local:8080"),
+        "GLIDEPATH_CLEARANCE_CA_CONFIGMAP": (_client_setting(g, "glidepath.clearanceCAConfigMap", "") if g("components.glidepath", False) else ""),
         "CLEARANCE_GATEWAY_POD_NAMES": json.dumps(list(c("gatewayPodNames", None) or ["autopilot-gateway"])),
         # The nightly pg_dump of clearance-pg (clearance-config backup.yaml, clearance.backup.enabled): cron schedule,
         # how many dumps the PVC keeps, and its size.

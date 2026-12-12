@@ -533,6 +533,9 @@ def violations(v, fleet=None):
             if _in_cluster_https(get(v, f"autopilot.gateway.{k}")):
                 add(f"autopilot.gateway.{k} is https to the in-cluster Clearance, whose certificate a private CA signs, and "
                     "autopilot.gateway.clearanceCAConfigMap (the cluster CA's ConfigMap) is not set to trust it: set it or keep the URL on http")
+    if on("components.glidepath") and not get(v, "glidepath.clearanceCAConfigMap") and _in_cluster_https(get(v, "glidepath.clearanceUrl")):
+        add("glidepath.clearanceUrl is https to the in-cluster Clearance, whose certificate a private CA signs, and "
+            "glidepath.clearanceCAConfigMap (the cluster CA's ConfigMap) is not set to trust it: set it or keep the URL on http")
     # SEC-7: the Gateway's https listener for the core's and the API's hosts, and the other cluster's CA a caller trusts it with.
     if get(v, "clearance.tls.gatewayHTTPS") is not None and not isinstance(get(v, "clearance.tls.gatewayHTTPS"), bool):
         add("clearance.tls.gatewayHTTPS is true or false")
@@ -582,8 +585,8 @@ def violations(v, fleet=None):
             aws_core = str(get(v, "clearance.observeAWS.coreURL") or get(v, "clearance.gate.url") or "")
             if not (_is_https(get(v, "clearance.observeAWS.apiURL") or "") and _is_https(aws_core)):
                 still.append("the AWS collector (clearance.observeAWS.apiURL or coreURL is plain http)")
-        if on("components.glidepath") and on("components.clearance"):
-            still.append("Glidepath's agent gates and deployment gate (the glidepath-catalog's clearanceUrl is plain http)")
+        if on("components.glidepath") and on("components.clearance") and not _is_https(get(v, "glidepath.clearanceUrl") or ""):
+            still.append("Glidepath's agent gates and deployment gate (glidepath.clearanceUrl is plain http)")
         # The plugin, the wait Job, the audit collector and the target registry publisher all call clearance.gate.url.
         gate_url_plain = not _is_https(get(v, "clearance.gate.url") or "")
         for key, who in (("clearance.gate.enabled", "the gate's plugin and wait Job"), ("clearance.targets.enabled", "the target registry publisher")):
