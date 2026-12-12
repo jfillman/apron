@@ -64,7 +64,13 @@ fi
 # mounted through function-dex's own runtime config; Crossplane may compose Certificates (the server's serving certificate).
 XPD="${CAD}/on/10-crds-operators/crossplane"
 expect "${CAD}/on" "dev trustManager + clusterCA" '10-crds-operators/crossplane/function-dex-client-cert.yaml' '10-crds-operators/crossplane/function-dex-runtime.yaml'
-expect "${LAB}/dev" "dev/kiac default" '!10-crds-operators/crossplane/function-dex-client-cert.yaml' '!10-crds-operators/crossplane/function-dex-runtime.yaml'
+# SEC-3c: dev defaults the cluster CA on (Clearance + cert-manager), so the dex client certificate renders by default there; prod has no CA, so nothing.
+expect "${LAB}/dev" "dev/kiac default (cluster CA on by default)" '10-crds-operators/crossplane/function-dex-client-cert.yaml' '10-crds-operators/crossplane/function-dex-runtime.yaml'
+expect "${LAB}/prod" "prod/kind default" '!10-crds-operators/crossplane/function-dex-client-cert.yaml' '!10-crds-operators/crossplane/function-dex-runtime.yaml'
+new "${CAD}/noca" dev hangar-dev kiac --repo-url https://github.com/acme/gitops-cluster-hangar-dev --scm-owner acme --tower-cluster hangar-prod \
+  --set components.clusterCA=false
+render_ok "${CAD}/noca" "dev with components.clusterCA=false"
+expect "${CAD}/noca" "dev without the cluster CA" '!10-crds-operators/crossplane/function-dex-client-cert.yaml' '!10-crds-operators/crossplane/function-dex-runtime.yaml'
 has "${XPD}/function-dex-client-cert.yaml" 'name: hangar-cluster-ca,' "function-dex client certificate: signed by the cluster CA ClusterIssuer"
 has "${XPD}/function-dex-client-cert.yaml" 'usages: \[digital signature, key encipherment, client auth\]' "function-dex client certificate: client auth"
 has "${XPD}/function-dex-client-cert.yaml" 'duration: 24h' "function-dex client certificate: short-lived"
@@ -72,7 +78,7 @@ has "${XPD}/function-dex-runtime.yaml" 'mountPath: /etc/function-dex/tls' "funct
 has "${XPD}/function-dex-runtime.yaml" 'secretName: function-dex-client-tls' "function-dex runtime config: the certificate's Secret"
 has "${XPD}/functions.yaml" 'name: function-dex-runtime$' "function-dex uses its own runtime config"
 has "${XPD}/native-resources-rbac.yaml" 'cert-manager.io' "Crossplane may compose cert-manager Certificates"
-if grep -q 'function-dex-runtime' "${LAB}/dev/10-crds-operators/crossplane/functions.yaml"; then bad "function-dex runtime config ref without the cluster CA"; else ok "no cluster CA: function-dex has no runtime config ref"; fi
+if grep -q 'function-dex-runtime' "${CAD}/noca/10-crds-operators/crossplane/functions.yaml"; then bad "function-dex runtime config ref without the cluster CA"; else ok "no cluster CA: function-dex has no runtime config ref"; fi
 for c in "components.clusterCA=true:components.clusterCA needs components.certManager" \
          "components.trustManager=true:components.trustManager needs components.certManager"; do
   new "${CAD}/bad" dev hangar-dev kiac --repo-url https://github.com/acme/gitops-cluster-hangar-dev --scm-owner acme --tower-cluster hangar-prod \
