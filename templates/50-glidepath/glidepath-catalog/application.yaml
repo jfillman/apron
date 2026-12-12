@@ -92,7 +92,9 @@ spec:
           # agent-gates- check is retired and the onboarding resync removes its .tekton file. clearanceUrl stays: the
           # deployment gate, agent definitions and agent releases still call the core.
           agentGates:
-            clearanceUrl: http://clearance-core.@@CLEARANCE_NAMESPACE@@.svc.cluster.local:8080
+            clearanceUrl: "@@GLIDEPATH_CLEARANCE_URL@@"
+            # SEC-11 (glidepath SEC-10): the cluster CA (trust-manager's ConfigMap, key ca.crt, in every namespace) for the https URL; "" for none.
+            clearanceCAConfigMap: "@@GLIDEPATH_CLEARANCE_CA_CONFIGMAP@@"
             clearanceChecks: true
             clearanceAppId: "@@CLEARANCE_GITHUB_APP_ID@@"
 #@end
@@ -100,7 +102,9 @@ spec:
           # The agent gates (glidepath docs/admin/agent-gates.md): without the Clearance GitHub App, Glidepath's
           # agent-gates- check asks the core (55-clearance) about every PR; without it the gate fails agent-looking PRs.
           agentGates:
-            clearanceUrl: http://clearance-core.@@CLEARANCE_NAMESPACE@@.svc.cluster.local:8080
+            clearanceUrl: "@@GLIDEPATH_CLEARANCE_URL@@"
+            # SEC-11 (glidepath SEC-10): the cluster CA (trust-manager's ConfigMap, key ca.crt, in every namespace) for the https URL; "" for none.
+            clearanceCAConfigMap: "@@GLIDEPATH_CLEARANCE_CA_CONFIGMAP@@"
 #@end
 #@if components.clearance
           # The deployment gate (glidepath docs/admin/clearance-gate.md): the PR comment links a holding change to the

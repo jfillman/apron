@@ -67,11 +67,14 @@ tls_refused "tls on an older chart" "versions.clearance.chart 0.54.0 or later" -
 tls_refused "tls without cert-manager" "clearance.tls.enabled needs components.certManager" --set clearance.tls.enabled=true --set components.certManager=false
 tls_refused "tls.enabled not a bool" "clearance.tls.enabled is true or false" --set clearance.tls.enabled=yes-please
 tls_refused "plainHttp false with plain-http routes" "the Gateway's routes (set clearance.tls.gatewayBackendTLS)" --set clearance.tls.enabled=true --set clearance.tls.plainHttp=false
+# SEC-11: Autopilot and the Glidepath catalog default to https, so they are refused only on the explicit http URLs (the restore values).
 tls_refused "plainHttp false with Autopilot" "the Autopilot gateway and read API" --set components.trustManager=true --set components.clusterCA=true \
-  --set clearance.tls.enabled=true --set clearance.tls.gatewayBackendTLS=true --set clearance.tls.plainHttp=false
+  --set clearance.tls.enabled=true --set clearance.tls.gatewayBackendTLS=true --set clearance.tls.plainHttp=false \
+  --set autopilot.gateway.clearanceCoreURL=http://clearance-core.clearance-system.svc:8080 --set autopilot.gateway.clearanceApiURL=http://clearance-api.clearance-system.svc:8080
 tls_refused "plainHttp false without tls" "clearance.tls.plainHttp false needs clearance.tls.enabled" --set clearance.tls.enabled=false --set clearance.tls.plainHttp=false
 tls_refused "plainHttp false with Glidepath" "Glidepath's agent gates and deployment gate" --set components.trustManager=true --set components.clusterCA=true \
-  --set clearance.tls.enabled=true --set clearance.tls.gatewayBackendTLS=true --set clearance.tls.plainHttp=false
+  --set clearance.tls.enabled=true --set clearance.tls.gatewayBackendTLS=true --set clearance.tls.plainHttp=false \
+  --set glidepath.clearanceUrl=http://clearance-core.clearance-system.svc.cluster.local:8080
 # The callers of clearance.gate.url are refused only while that URL is plain http (CodeRabbit on #270).
 new "${TLSDIR}/gurl" dev hangar-dev kiac "${TLS_BASE[@]}" --set components.trustManager=true --set components.clusterCA=true \
   --set clearance.tls.enabled=true --set clearance.tls.gatewayBackendTLS=true --set clearance.tls.plainHttp=false --set clearance.targets.enabled=true --set clearance.gate.url=http://clearance-core.clearance-system.svc:8080

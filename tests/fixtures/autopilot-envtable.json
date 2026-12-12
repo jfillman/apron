@@ -1,7 +1,7 @@
 {
  "deployed_recorded": {
-  "serve": 37,
-  "api": 24
+  "serve": 38,
+  "api": 25
  },
  "_": "Every environment variable the Python gateway and autopilot-api read, against the Go gateway's (docs/admin/go-gateway-env.md is generated from this file by tools/gen_gateway_env_table.py). class: same | new (Go only) | not_carried (Python reads, Go does not: say why) | refused (both refuse it) | retired (renamed, both refuse the old name) | kubelet (set on the pod, read by no process). python/go: the processes that read it (serve, api, migrate). deployed: the Python Deployment sets it today (apron templates/55-autopilot/gateway). example: a value the test gives it.",
  "vars": [
@@ -36,6 +36,14 @@
    "go": "serve",
    "class": "same",
    "note": "Seconds per attempt, 0.05 to 30."
+  },
+  {
+   "name": "CLEARANCE_CA_FILE",
+   "python": "serve",
+   "go": "serve,api",
+   "class": "same",
+   "note": "Optional PEM file of extra CA certificates, added to the system roots (never replacing them), that every client of CLEARANCE_CORE_URL and CLEARANCE_API_URL trusts: a Clearance served over https with a certificate from a private CA. A missing, unreadable or certificate-free file refuses to start. Unset: the system roots only. Python's serve reads it for the core client (it calls no other Clearance URL); Go's serve applies it to the core clients and the clearance-api reader; api checks the file at start and makes no call to Clearance.",
+   "deployed": "serve,api"
   },
   {
    "name": "CLEARANCE_API_URL",

@@ -347,6 +347,17 @@ def violations(v, fleet=None):
         if not re.fullmatch(r"gateway-go-v\d+\.\d+\.\d+", str(get(v, f"{go}.tag") or "")):
             add(f"{go}.tag must be the Go image's release tag, gateway-go-vMAJOR.MINOR.PATCH (it is also the version the Clearance "
                 "core registers for the gateway)")
+        # SEC-11 version floor: a Go gateway older than gateway-go-v0.7.0 has no CLEARANCE_CA_FILE, so it cannot trust the cluster CA
+        # that signs the https Clearance URLs. Applies only here (the Go gateway is rendered) and only while either effective URL
+        # (core or api, default or override) is https. A tag that is not gateway-go-vX.Y.Z is already refused above, so it is not
+        # judged again here (conservative: refused, never waved through).
+        _gt = re.fullmatch(r"gateway-go-v(\d+)\.(\d+)\.(\d+)", str(get(v, f"{go}.tag") or ""))
+        if _gt and tuple(int(x) for x in _gt.groups()) < (0, 7, 0) and any(
+                str(get(v, f"autopilot.gateway.{k}") or "").lower().startswith("https://") for k in ("clearanceCoreURL", "clearanceApiURL")):
+            add(f"{go}.tag {get(v, f'{go}.tag')} is older than gateway-go-v0.7.0, the minimum that trusts the cluster CA "
+                "(CLEARANCE_CA_FILE), and the gateway's Clearance URL is https (the SEC-11 default). Set the tag to gateway-go-v0.7.0 or newer, "
+                "or restore http: clearance.tls.enabled: false or components.clusterCA: false, or explicit http "
+                "autopilot.gateway.clearanceCoreURL and clearanceApiURL")
         if not re.fullmatch(r"sha256:[0-9a-f]{64}", str(get(v, f"{go}.digest") or "")):
             add(f"{go}.digest must be the image's sha256 digest (from the release run's summary): the deployment pins tag and digest")
         for key, why in (("brokerUrl", "the installation-token broker the repository tools mint a token from (no default: Python's names a lab Service)"),
@@ -505,6 +516,8 @@ def violations(v, fleet=None):
         # Only where the client is rendered (the agent: the gate with its agent), as render.py does.
         if key.startswith("autopilot.gateway."):
             client_on = on("components.autopilot")
+        elif key.startswith("glidepath."):
+            client_on = on("components.glidepath")
         elif key.startswith("clearance.gate.agent."):
             client_on = (get(v, "zone") == "upper" or on("clearance.gate.lowerZone")) and on("clearance.gate.enabled") and bool(get(v, "clearance.gate.agent"))
         else:
@@ -538,6 +551,9 @@ def violations(v, fleet=None):
             if _in_cluster_https(get(v, f"autopilot.gateway.{k}")):
                 add(f"autopilot.gateway.{k} is https to the in-cluster Clearance, whose certificate a private CA signs, and "
                     "autopilot.gateway.clearanceCAConfigMap (the cluster CA's ConfigMap) is not set to trust it: set it or keep the URL on http")
+    if on("components.glidepath") and not get(v, "glidepath.clearanceCAConfigMap") and _in_cluster_https(get(v, "glidepath.clearanceUrl")):
+        add("glidepath.clearanceUrl is https to the in-cluster Clearance, whose certificate a private CA signs, and "
+            "glidepath.clearanceCAConfigMap (the cluster CA's ConfigMap) is not set to trust it: set it or keep the URL on http")
     # SEC-7: the Gateway's https listener for the core's and the API's hosts, and the other cluster's CA a caller trusts it with.
     if get(v, "clearance.tls.gatewayHTTPS") is not None and not isinstance(get(v, "clearance.tls.gatewayHTTPS"), bool):
         add("clearance.tls.gatewayHTTPS is true or false")
@@ -587,8 +603,8 @@ def violations(v, fleet=None):
             aws_core = str(get(v, "clearance.observeAWS.coreURL") or get(v, "clearance.gate.url") or "")
             if not (_is_https(get(v, "clearance.observeAWS.apiURL") or "") and _is_https(aws_core)):
                 still.append("the AWS collector (clearance.observeAWS.apiURL or coreURL is plain http)")
-        if on("components.glidepath") and on("components.clearance"):
-            still.append("Glidepath's agent gates and deployment gate (the glidepath-catalog's clearanceUrl is plain http)")
+        if on("components.glidepath") and on("components.clearance") and not _is_https(get(v, "glidepath.clearanceUrl") or ""):
+            still.append("Glidepath's agent gates and deployment gate (glidepath.clearanceUrl is plain http)")
         # The plugin, the wait Job, the audit collector and the target registry publisher all call clearance.gate.url.
         gate_url_plain = not _is_https(get(v, "clearance.gate.url") or "")
         for key, who in (("clearance.gate.enabled", "the gate's plugin and wait Job"), ("clearance.targets.enabled", "the target registry publisher")):

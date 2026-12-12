@@ -18,8 +18,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 CLIENT_URL_KEYS = ("clearance.gate.agent.coreURL", "clearance.observe.coreURL", "clearance.observeAWS.apiURL", "clearance.observeAWS.coreURL",
-                   "autopilot.gateway.clearanceCoreURL", "autopilot.gateway.clearanceApiURL")
-CLIENT_CM_KEYS = ("clearance.observe.caConfigMap", "clearance.observeAWS.caConfigMap", "autopilot.gateway.clearanceCAConfigMap")
+                   "autopilot.gateway.clearanceCoreURL", "autopilot.gateway.clearanceApiURL", "glidepath.clearanceUrl")
+CLIENT_CM_KEYS = ("clearance.observe.caConfigMap", "clearance.observeAWS.caConfigMap", "autopilot.gateway.clearanceCAConfigMap",
+                  "glidepath.clearanceCAConfigMap")
 
 
 def client_setting_problem(key, val):
@@ -736,9 +737,9 @@ def clearance_https_defaults(v):
     values. With components.clearance and components.certManager on, trust-manager and the cluster CA default on, and (when the
     cluster CA is on and every Clearance chart in use has the https values) clearance.tls.enabled, the in-cluster https core and
     API URLs, and each client's CA ConfigMap (hangar-cluster-ca) default. Only unset keys (absent or null) are filled: an explicit
-    value in cluster.yaml, false and http URLs included, always wins. The Autopilot gateway and read API and the Glidepath
-    catalog's clearanceUrl are not defaulted: neither product publishes a setting that trusts a private CA for its Clearance
-    URL (README, release notes)."""
+    value in cluster.yaml, false and http URLs included, always wins. SEC-11 (A-28): with Autopilot (the gateway and read API,
+    which trust the CA through CLEARANCE_CA_FILE, autopilot SEC-9) and Glidepath (the catalog's agentGates.clearanceUrl and
+    clearanceCAConfigMap, glidepath SEC-10) the same rule applies: https 8443 URLs and hangar-cluster-ca."""
     on = lambda k: bool(get(v, k))  # noqa: E731
 
     def default(key, value):
@@ -781,6 +782,13 @@ def clearance_https_defaults(v):
         default("clearance.gate.waitCAConfigMap", ca)
         if get(v, "clearance.gate.waitCAInject") is None and get(v, "clearance.gate.waitCAConfigMap"):
             set_dotted(v, "clearance.gate.waitCAInject", True)
+    if on("components.autopilot"):
+        default("autopilot.gateway.clearanceCoreURL", core)
+        default("autopilot.gateway.clearanceApiURL", api)
+        default("autopilot.gateway.clearanceCAConfigMap", ca)
+    if on("components.glidepath"):
+        default("glidepath.clearanceUrl", core)
+        default("glidepath.clearanceCAConfigMap", ca)
     if on("clearance.observe.enabled") and in_cluster_clearance_https(get(v, "clearance.observe.coreURL") or get(v, "clearance.gate.url")):
         default("clearance.observe.caConfigMap", ca)
     if on("clearance.observeAWS.enabled") and any(in_cluster_clearance_https(x) for x in (

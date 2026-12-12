@@ -1,4 +1,5 @@
-e8ab7e0dda7a35e01cfe398191a46725f0fdf337
-# jfillman/autopilot gateway/envtable.json at this commit (autopilot#126, AW-3: TOWER_JWKS_URL is deployed). It lists, as `deployed`, every environment variable the Python gateway and autopilot-api
+2f7e2e1a27dce6812738ceabb4fb07664ebbfe5d
+# jfillman/autopilot gateway/envtable.json at this commit (autopilot#134, SEC-9: CLEARANCE_CA_FILE is deployed). It lists, as `deployed`, every environment variable the Python gateway and autopilot-api
 # Deployments set; tests/run.sh section 3b renders those Deployments and fails if their env names differ. To bump: copy gateway/envtable.json from the new autopilot
 # commit over autopilot-envtable.json, put its SHA on line 1, and run tests/run.sh.
+# Local delta from that commit (apron SEC-11): CLEARANCE_CA_FILE gains `deployed: serve,api` and deployed_recorded 38/25, because Apron now sets it on the gateway and the read API. Autopilot's table marks it undeployed; drop this line when autopilot records it (as autopilot#132's AW-3 did for TOWER_JWKS_URL).

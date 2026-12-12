@@ -5,9 +5,12 @@
 echo "== 3b. the Go gateway (autopilot.gateway.implementation): off by default, the same Services when on"
 GO_SETTINGS='  gateway:
     implementation: go
+    # SEC-11: https is the default; these tests cover the http restore (47 covers the https default and refusals).
+    clearanceCoreURL: http://clearance-core.clearance-system.svc:8080
+    clearanceApiURL: http://clearance-api.clearance-system.svc:8080
     go:
-      tag: gateway-go-v0.1.0
-      digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      tag: gateway-go-v0.7.0
+      digest: sha256:42a47dbb0ddd3d8b874910064abe57413dfaa5813db6d841f217e419c5d04c53
       brokerUrl: https://broker.example.dev
       githubOwners: [acme]
       airframeUpperClusters: [eks-prod]
@@ -33,7 +36,7 @@ G="${K}/go/55-autopilot/gateway"
 expect "${K}/go" "implementation: go" 55-autopilot/gateway/gateway-go.yaml 55-autopilot/gateway/autopilot-api-go.yaml 55-autopilot/gateway/gateway-go-extras.yaml \
   55-autopilot/gateway/gateway-go-egress.yaml '!55-autopilot/gateway/gateway.yaml' '!55-autopilot/gateway/autopilot-api.yaml' '!55-autopilot/gateway/gateway-go-migrate.yaml'
 for f in gateway-go.yaml autopilot-api-go.yaml; do
-  has "${G}/${f}" 'image: [^ ]*/autopilot-gateway-go:gateway-go-v0\.1\.0@sha256:a{64}$' "go: ${f} pins the Go image by tag and digest"
+  has "${G}/${f}" 'image: [^ ]*/autopilot-gateway-go:gateway-go-v0\.7\.0@sha256:42a47dbb0ddd3d8b874910064abe57413dfaa5813db6d841f217e419c5d04c53$' "go: ${f} pins the Go image by tag and digest"
 done
 if [ "${HAVE_YAML}" = true ]; then
   python3 - "${G}/gateway-go-egress.yaml" <<'PY6' && ok "go: both egress policies are wave 2 (with the Go Deployments, after migrate) and the read API's allow DNS, the database, the API server and the OTLP collector" || bad "go: egress policies not in wave 2 or missing a destination the read API needs"
@@ -107,7 +110,8 @@ if grep -q 'kind: Secret' "${K}/gotls/55-identity/people-dex/tls.yaml"; then bad
 # autopilot.peopleTlsClusterCA (A-19, plan step P6): the cluster CA signs people-dex's certificate (90 days, renewed 30 early) and the
 # gateway and read API trust the Bundle's ConfigMap; off (the gotls render above), the namespace's own CA as before.
 has "${K}/gotls/55-identity/people-dex/tls.yaml" '^  duration: 8760h$' "peopleTls without the cluster CA: the 1-year leaf as before"
-if grep -q 'hangar-cluster-ca' "${K}/gotls/55-identity/people-dex/tls.yaml" "${T}/gateway-go.yaml" "${T}/autopilot-api-go.yaml"; then
+# (SEC-11: the Clearance CA volume, the same ConfigMap by a quoted name, is a different mount and is on by default.)
+if grep -qE '^ *(name: )?hangar-cluster-ca$|hangar-cluster-ca' "${K}/gotls/55-identity/people-dex/tls.yaml" || grep -qE '^ *name: hangar-cluster-ca$|people-dex-cluster-ca' "${T}/gateway-go.yaml" "${T}/autopilot-api-go.yaml"; then
   bad "peopleTlsClusterCA off: the cluster CA rendered"; else ok "peopleTlsClusterCA off: nothing of the cluster CA"; fi
 mkdir -p "${K}/gotlsca"
 python3 - "${K}/gotls/cluster.yaml" "${K}/gotlsca/cluster.yaml" <<'PYCA'
@@ -257,13 +261,13 @@ expect "${K}/gomig" "go with migrateJob" 55-autopilot/gateway/gateway-go-migrate
 if grep -q 'argocd\.argoproj\.io/hook' "${K}/gomig/55-autopilot/gateway/gateway-go-migrate.yaml"; then bad "go: the migrate file has an Argo CD hook annotation (hooks are dropped from partial syncs, argo-cd#28701)"; else ok "go: the migrate Job and policy are ordinary resources, not hooks"; fi
 has "${K}/gomig/55-autopilot/gateway/gateway-go-migrate.yaml" 'args: \[migrate\]' "go: the migrate Job runs migrate"
 # the core registers the Go image's tag as the gateway's provider version
-has "${K}/go/55-clearance/clearance/application.yaml" '"version": "gateway-go-v0\.1\.0"' "go: the Clearance core registers the Go image's tag as the provider version"
+has "${K}/go/55-clearance/clearance/application.yaml" '"version": "gateway-go-v0\.7\.0"' "go: the Clearance core registers the Go image's tag as the provider version"
 has "${K}/pyx/55-clearance/clearance/application.yaml" '"version": "gateway-v' "default: the provider version is still the Python gateway's"
 # A-9 S9 step 1 ("prepare"): migrateJob with the Python gateway still serving renders the Job and its NetworkPolicy and nothing else
 mkdir -p "${K}/pymig"
 cp "${K}/pyx/cluster.yaml" "${K}/pymig/cluster.yaml"
-printf '%s\n' '  gateway:' '    implementation: python' '    go:' '      tag: gateway-go-v0.1.0' \
-  '      digest: sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' '      migrateJob: true' >>"${K}/pymig/cluster.yaml"
+printf '%s\n' '  gateway:' '    implementation: python' '    go:' '      tag: gateway-go-v0.7.0' \
+  '      digest: sha256:42a47dbb0ddd3d8b874910064abe57413dfaa5813db6d841f217e419c5d04c53' '      migrateJob: true' >>"${K}/pymig/cluster.yaml"
 render_ok "${K}/pymig" "implementation: python + migrateJob (step 1)"
 expect "${K}/pymig" "step 1" 55-autopilot/gateway/gateway.yaml 55-autopilot/gateway/autopilot-api.yaml 55-autopilot/gateway/gateway-go-migrate.yaml \
   '!55-autopilot/gateway/gateway-go.yaml' '!55-autopilot/gateway/autopilot-api-go.yaml' '!55-autopilot/gateway/gateway-go-extras.yaml' '!55-autopilot/gateway/gateway-go-egress.yaml'
@@ -272,7 +276,7 @@ if [ "$(wc -l <<<"${d}" | tr -d ' ')" = 1 ] && [[ "${d}" == "Only in ${K}/pymig/
   ok "step 1: the only difference from the switch unset is the migrate file (the Python gateway, read API and everything else are byte-identical)"
 else bad "step 1: differences from the switch unset, want only gateway-go-migrate.yaml: ${d}"; fi
 M="${K}/pymig/55-autopilot/gateway/gateway-go-migrate.yaml"
-has "${M}" 'image: [^ ]*/autopilot-gateway-go:gateway-go-v0\.1\.0@sha256:b{64}$' "step 1: the migrate Job pins the Go image by tag and digest"
+has "${M}" 'image: [^ ]*/autopilot-gateway-go:gateway-go-v0\.7\.0@sha256:42a47dbb0ddd3d8b874910064abe57413dfaa5813db6d841f217e419c5d04c53$' "step 1: the migrate Job pins the Go image by tag and digest"
 has "${M}" 'args: \[migrate\]' "step 1: the Job runs migrate"
 has "${M}" 'name: autopilot-pg-migrate' "step 1: the NetworkPolicy that admits the Job to the database renders"
 if [ "${HAVE_YAML}" = true ]; then
@@ -284,7 +288,7 @@ ann = lambda d: d["metadata"].get("annotations", {})
 for d in (np, job):
     assert not any(k.startswith("argocd.argoproj.io/hook") for k in ann(d)), "a hook is dropped from a partial sync (argo-cd#28701)"
 assert int(ann(np)["argocd.argoproj.io/sync-wave"]) < int(ann(job)["argocd.argoproj.io/sync-wave"]) < 2, "policy, then Job, then the Deployments (wave 2)"
-assert job["metadata"]["name"] == "autopilot-gateway-migrate-v0-1-0-bbbbbbbb", job["metadata"]["name"]
+assert job["metadata"]["name"] == "autopilot-gateway-migrate-v0-7-0-42a47dbb", job["metadata"]["name"]
 assert "ttlSecondsAfterFinished" not in job["spec"], "a deleted finished Job would be re-created and migrate re-run"
 assert job["spec"]["activeDeadlineSeconds"] == 300 and job["spec"]["backoffLimit"] == 2
 c = job["spec"]["template"]["spec"]["containers"][0]
@@ -296,5 +300,5 @@ fi
 if grep -c 'kind: Deployment\|kind: Service$' "${M}" | grep -qv '^0$'; then bad "step 1: the migrate file renders a Deployment or Service"; else ok "step 1: the migrate file renders no Deployment or Service"; fi
 if grep -rl 'autopilot-gateway-go\|gateway-go-v' "${K}/pymig" --exclude=cluster.yaml | grep -qv 'gateway-go-migrate.yaml$'; then bad "step 1: the Go image is named outside the migrate file"; else ok "step 1: the Go image is named only in the migrate file"; fi
 has "${K}/pymig/55-clearance/clearance/application.yaml" '"version": "gateway-v' "step 1: the core still registers the Python gateway's version"
-refuse "migrateJob (python) without go.digest" "${K}/pyx" '  gateway: {go: {tag: gateway-go-v0.1.0, migrateJob: true}}'
+refuse "migrateJob (python) without go.digest" "${K}/pyx" '  gateway: {go: {tag: gateway-go-v0.7.0, migrateJob: true}}'
 refuse "migrateJob (python) without go.tag" "${K}/pyx" '  gateway: {go: {digest: sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc, migrateJob: true}}'
