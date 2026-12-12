@@ -108,9 +108,11 @@ p = sys.argv[1]; d = yaml.safe_load(open(p))
 d.setdefault("clearance", {})["namespace"] = "clr-ns"
 yaml.safe_dump(d, open(p, "w"), sort_keys=False)
 PY
-if python3 hack/render.py --cluster "${J}/ns/cluster.yaml" >/dev/null 2>&1; then
+if nsout="$(python3 hack/render.py --cluster "${J}/ns/cluster.yaml" 2>&1)"; then
   has "${J}/ns/${CA}" 'kubernetes.io/metadata.name: "clr-ns"' "namespace: the Bundle follows clearance.namespace"
-else ok "namespace: clearance.namespace is not a cluster.yaml key here (nothing to follow)"; fi
+elif grep -qiE "clearance[.]namespace.*(unknown|unsupported|not a (supported|valid|known)|unrecognized)|(unknown|unsupported|unrecognized).*clearance[.]namespace" <<<"${nsout}"; then
+  ok "namespace: clearance.namespace is refused as an unsupported cluster.yaml key (nothing to follow)"
+else bad "namespace: render failed for another reason: ${nsout}"; fi
 # clearance-slack reads the same oidc.jwksURL and cannot take the bundle yet: with Slack on, part 2 is held (part 1 renders as before) and check warns.
 mkpeople "${J}/slack" peopleTls peopleTlsClusterCA slack
 render_ok "${J}/slack" "dev clearance people, peopleTls on the cluster CA, Slack on"
@@ -121,4 +123,6 @@ grep -A1 'defaultPackage:' "${SL}/${TM}" | grep -q 'enabled: false' && ok "slack
 has "${SL}/55-identity/people-dex/tls.yaml" 'hangar-cluster-ca' "slack: part 1 (people-dex https on the cluster CA) still renders"
 out="$(python3 hack/check.py --cluster "${SL}/cluster.yaml" 2>&1)" && ok "slack: check passes" || bad "slack: check fails: ${out}"
 grep -qF "SEC-2 part 2 is held" <<<"${out}" && ok "slack: check warns that part 2 is held" || bad "slack: no warning: ${out}"
-out="$(python3 hack/check.py --cluster "${ON}/cluster.yaml" 2>&1)"; grep -qF "SEC-2 part 2 is held" <<<"${out}" && bad "slack off: the warning is printed" || ok "slack off: no warning"
+if out="$(python3 hack/check.py --cluster "${ON}/cluster.yaml" 2>&1)"; then
+  grep -qF "SEC-2 part 2 is held" <<<"${out}" && bad "slack off: the warning is printed" || ok "slack off: no warning"
+else bad "slack off: check fails: ${out}"; fi
