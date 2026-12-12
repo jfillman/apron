@@ -629,8 +629,13 @@ the chart adds a `PodMonitor` and a `PrometheusRule` with `ClearanceChainSuspect
 `verifiedStaleAfter` is one unit (`50h`, `3000m`) and longer than the core's verify interval (24h). `apron check` refuses alerts
 without `metricsListen`, `CLEARANCE_VERIFY_INTERVAL` in the core's `extraEnv` while alerts are on (the chart refuses it; its
 `core.verifyInterval` is the value), a malformed port or duration, other keys, and a chart older than 0.65.0. The listener is
-unauthenticated numbers: the chart's `networkPolicy.core.metricsFrom` says who may scrape it, and Apron does not set it, so with the
-network policy on nothing reaches the port until the scraper is allowed there.
+unauthenticated numbers, so only the NetworkPolicy peers in `clearance.core.metricsFrom` may reach it (chart
+`networkPolicy.core.metricsFrom`). Unset, with `components.observability` on, it is Apron's own Prometheus (pods named
+`prometheus` in `observability`), and with the alerts on and no `labels` set the labels default to
+`release: kube-prometheus-stack`, the one that Prometheus's rule selector loads: on a standard install the alerts work with no
+more configuration. A cluster with its own Prometheus sets `metricsFrom` (and `labels`) for it. `apron check` refuses the alerts
+when nobody may scrape (no `metricsFrom` and no `components.observability`, or `metricsFrom: []`), because the alerts would never
+fire, and a `metricsFrom` that is not a list of peers (`namespaceSelector`, `podSelector`, `ipBlock`).
 
 ### Restoring the Clearance database
 
