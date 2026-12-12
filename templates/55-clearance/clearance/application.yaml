@@ -286,8 +286,8 @@ spec:
           resources: @@CLEARANCE_CORE_RESOURCES@@
 #@end
 #@if clearance.core.metricsListen
-          # The core's /metrics listener (clearance 0.65.0, FS-7), off in the chart. Numbers only and unauthenticated: the chart's
-          # networkPolicy.core.metricsFrom names who may scrape it, and Apron sets none, so add the scraper there before relying on it.
+          # The core's /metrics listener (clearance 0.65.0, FS-7), off in the chart. Numbers only and unauthenticated: only the
+          # peers in networkPolicy.core.metricsFrom below may reach it.
           metricsListen: @@CLEARANCE_CORE_METRICS_LISTEN@@
 #@end
 #@if clearance.core.alerts
@@ -385,6 +385,11 @@ spec:
 #@end
               # The cluster's Gateway: GitHub's webhooks, clearance register, Tower's clear/deny.
               - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: @@GATEWAY_NAMESPACE@@}}
+#@if clearance.core.metricsListen
+            # Who may scrape the core's /metrics (clearance.core.metricsFrom; unset, Apron's own Prometheus in observability when
+            # components.observability is on). Empty: nothing reaches the port, and apron check refuses the alerts.
+            metricsFrom: @@CLEARANCE_CORE_METRICS_FROM@@
+#@end
           api:
             from:
               - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: @@GATEWAY_NAMESPACE@@}}

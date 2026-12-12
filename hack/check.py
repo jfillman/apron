@@ -646,6 +646,11 @@ def violations(v, fleet=None):
     ml = get(v, "clearance.core.metricsListen")
     if ml is not None and (not isinstance(ml, str) or not re.fullmatch(r"[^:\s]*:([1-9][0-9]{0,4})", ml) or int(ml.rsplit(":", 1)[1]) > 65535):
         add("clearance.core.metricsListen is host:port with a numeric port, 1 to 65535 (such as :9090); unset is off")
+    mf = get(v, "clearance.core.metricsFrom")
+    if mf is not None and (not isinstance(mf, list) or any(
+            not isinstance(p, dict) or not p or set(p) - {"namespaceSelector", "podSelector", "ipBlock"} for p in mf)):
+        add("clearance.core.metricsFrom is a list of NetworkPolicy peers, each a mapping of namespaceSelector, podSelector "
+            "and/or ipBlock")
     alerts = get(v, "clearance.core.alerts")
     if ml is not None or alerts is not None:
         try:
@@ -670,6 +675,11 @@ def violations(v, fleet=None):
                 elif int(stale[:-1]) * {"s": 1, "m": 60, "h": 3600}[stale[-1]] <= CORE_VERIFY_INTERVAL_S:
                     add("clearance.core.alerts.verifiedStaleAfter must be longer than the core's verify interval (24h): the chart refuses it")
             if alerts.get("enabled") is True:
+                mf = get(v, "clearance.core.metricsFrom")
+                if (mf is None and not on("components.observability")) or mf == []:
+                    add("clearance.core.alerts.enabled needs someone allowed to scrape the core: set clearance.core.metricsFrom (NetworkPolicy "
+                        "peers for your Prometheus), or turn on components.observability; otherwise the network policy blocks the scrape "
+                        "and the alerts never fire")
                 if not ml:
                     add("clearance.core.alerts.enabled needs clearance.core.metricsListen: the alerts read the core's /metrics, and the chart refuses to render without it")
                 extra = get(v, "clearance.core.extraEnv")

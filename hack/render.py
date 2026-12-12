@@ -517,7 +517,11 @@ def clearance_tokens(g):
         # The core's opt-in metrics listener and alerts (chart core.metricsListen, core.alerts.*; clearance 0.65.0, FS-7/FS-8): only the
         # keys cluster.yaml sets. Used only under `#@if clearance.core.metricsListen` and `#@if clearance.core.alerts`.
         "CLEARANCE_CORE_METRICS_LISTEN": json.dumps(str((c("core", {}) or {}).get("metricsListen", "") or "")),
-        "CLEARANCE_CORE_ALERTS": core_alerts((c("core", {}) or {}).get("alerts")),
+        "CLEARANCE_CORE_ALERTS": core_alerts((c("core", {}) or {}).get("alerts"), g("components.observability", False) is True),
+        # Who may scrape that listener (chart networkPolicy.core.metricsFrom; A-27 c): clearance.core.metricsFrom, else Apron's
+        # own Prometheus when components.observability is on, else []. Only under `#@if clearance.core.metricsListen`.
+        "CLEARANCE_CORE_METRICS_FROM": json.dumps(core_metrics_from((c("core", {}) or {}).get("metricsFrom"),
+                                                                    g("components.observability", False) is True)),
         # The Clearance GitHub App's id (public; its key and webhook secret stay in Infisical).
         "CLEARANCE_GITHUB_APP_ID": str(c("githubAppId", "") or ""),
     }
@@ -532,16 +536,36 @@ def core_resources(over):
     return flow_map(parts)
 
 
-def core_alerts(over):
+# Apron's own Prometheus (40-observability/kube-prometheus-stack): the operator labels its pods app.kubernetes.io/name=prometheus,
+# and its default ruleSelector loads only PrometheusRules labelled release=kube-prometheus-stack (that file's header).
+OWN_PROMETHEUS_PEER = {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "observability"}},
+                       "podSelector": {"matchLabels": {"app.kubernetes.io/name": "prometheus"}}}
+OWN_PROMETHEUS_RULE_LABELS = {"release": "kube-prometheus-stack"}
+
+
+def core_metrics_from(over, own_prometheus):
+    """clearance.core.metricsFrom (NetworkPolicy peers) as given; unset, Apron's own Prometheus where components.observability
+    installs it, else none. check.py has already refused a malformed list, and alerts with nobody allowed to scrape."""
+    if over is not None:
+        return list(over)
+    return [OWN_PROMETHEUS_PEER] if own_prometheus else []
+
+
+def core_alerts(over, own_prometheus=False):
     """clearance.core.alerts as a flow mapping of only the keys it sets (enabled, labels, verifiedStaleAfter), for the chart's
     core.alerts; Helm merges it over the chart's defaults (off, {}, 50h). Strings and labels are JSON-quoted (valid YAML).
-    check.py has already refused unknown keys and the combinations the chart refuses."""
+    With the alerts on, no labels set and Apron's own Prometheus installed, the labels default to the one its ruleSelector
+    loads, so the rules are not silently ignored. check.py has already refused unknown keys and the combinations the chart
+    refuses."""
     over = over or {}
     parts = {}
     if "enabled" in over:
         parts["enabled"] = "true" if over["enabled"] else "false"
-    if over.get("labels"):
-        parts["labels"] = json.dumps({str(k): str(x) for k, x in over["labels"].items()})
+    labels = over.get("labels")
+    if labels is None and over.get("enabled") is True and own_prometheus:
+        labels = OWN_PROMETHEUS_RULE_LABELS
+    if labels:
+        parts["labels"] = json.dumps({str(k): str(x) for k, x in labels.items()})
     if over.get("verifiedStaleAfter"):
         parts["verifiedStaleAfter"] = json.dumps(str(over["verifiedStaleAfter"]))
     return flow_map(parts)
