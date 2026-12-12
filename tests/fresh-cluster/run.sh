@@ -9,7 +9,9 @@
 # client registers a clearance, reads it back and reads its grant the way a remote gate's CMP and PreSync wait Job do
 # (POST /v1/clearances, GET /v1/clearances/{id}, GET /v1/clearances/{id}/wait), the routes apron#311 added.
 #
-#   tests/fresh-cluster/run.sh                       the whole test
+#   tests/fresh-cluster/run.sh                       the whole test (the observability stack left out, see below)
+#   FRESH_OBSERVABILITY=true tests/fresh-cluster/run.sh
+#                                                    keep the observability stack, as the dev profile has it
 #   FRESH_DROP=50-glidepath/sigstore-namespace tests/fresh-cluster/run.sh
 #                                                    the negative: remove that rendered directory before the cluster
 #                                                    sees it; the test must fail, naming the app it breaks
@@ -31,6 +33,14 @@
 #   8. the AgentRun reaper: a run started before its CRD existed (step 5a, between the root and the manual syncs)
 #      succeeded, and no reaper Job failed.
 #
+# Left out (I-8, M-57): the observability stack. The dev profile on a 4-CPU runner took the kind node NotReady (runs 48961861286,
+# 48961869457, 48961877055, 48879259397: NodeNotReady events, Deployments stuck Progressing, kubectl unreachable), so this test's
+# cluster.yaml sets components.observability=false (kube-prometheus-stack, Loki, Tempo, Thanos, MinIO, the OTel collector, operator and
+# instrumentation, the Argo CD sync alerts). Step 1 renders the full dev profile as well and fails unless the slim render drops
+# exactly the apps in apps.py's LEFT_OUT, and prints them, so the omission is never silent. Every app that remains is judged as
+# before, except that step 2b installs the Prometheus Operator CRDs and the observability namespace they write to (no pods).
+# Render tests cover the observability templates (docs/fresh-cluster.md). FRESH_OBSERVABILITY=true keeps the stack.
+#
 # Needs: docker, kind, kubectl, argocd, yq, jq, git, curl, openssl, python3 with PyYAML. Writes under FRESH_WORK
 # (default ${RUNNER_TEMP:-/tmp}/fresh-cluster). Exit status: 0 only when every app passed and every route call succeeded.
 set -euo pipefail
@@ -47,7 +57,8 @@ REPO="${WORK}/repo"
 SERVE="${WORK}/serve"
 CTX="${NAME}"
 
-step() { echo; echo "== $*"; }
+T0="$(date +%s)"
+step() { echo; echo "== $* [+$(( $(date +%s) - T0 ))s]"; }
 die() { echo "fresh-cluster: $*" >&2; exit 1; }
 kc() { kubectl --context "${CTX}" "$@"; }
 
@@ -66,12 +77,29 @@ GW="$(docker network inspect kind | jq -r '[.[0].IPAM.Config[] | .Gateway // emp
 [ -n "${GW}" ] || die "the kind docker network has no IPv4 gateway"
 REPO_URL="https://${GW}:${PORT}/fresh-cluster/gitops-${NAME}"   # apron check wants https://<host>/<owner>/<repo>
 TENANTS_URL="https://${GW}:${PORT}/fresh-cluster/gitops-${NAME}-tenants"
-python3 "${APRON}/hack/new_cluster.py" --profile dev --name "${NAME}" --runtime kind \
-  --repo-url "${REPO_URL}" --tenants-repo "${TENANTS_URL}" --scm-owner "${OWNER}" --tower-cluster "${NAME}" \
-  --set "clearance.feedReaders=[{principal: fresh-remote/clearance-system/clearance-argocd-agent, cluster: fresh-remote}]" \
-  >"${REPO}/cluster.yaml"
+OBSERVABILITY="${FRESH_OBSERVABILITY:-false}"
+cluster_yaml() { # cluster_yaml [extra new_cluster.py flags]: this test's cluster.yaml on stdout
+  python3 "${APRON}/hack/new_cluster.py" --profile dev --name "${NAME}" --runtime kind \
+    --repo-url "${REPO_URL}" --tenants-repo "${TENANTS_URL}" --scm-owner "${OWNER}" --tower-cluster "${NAME}" \
+    --set "clearance.feedReaders=[{principal: fresh-remote/clearance-system/clearance-argocd-agent, cluster: fresh-remote}]" "$@"
+}
+if [ "${OBSERVABILITY}" = true ]; then
+  cluster_yaml >"${REPO}/cluster.yaml"
+else
+  # Left out on purpose (header; docs/fresh-cluster.md): the switch is the profile's own component, nothing in templates/ changes.
+  cluster_yaml --set components.observability=false >"${REPO}/cluster.yaml"
+fi
 python3 "${APRON}/hack/render.py" --cluster "${REPO}/cluster.yaml" >"${WORK}/render.log"
 sed -n 1p "${WORK}/render.log"
+if [ "${OBSERVABILITY}" != true ]; then
+  # Say what is not tested, and fail if the switch drops anything else (or stops dropping something): render the full profile aside.
+  FULL="${WORK}/full-render"
+  mkdir -p "${FULL}"
+  cluster_yaml >"${FULL}/cluster.yaml"
+  python3 "${APRON}/hack/render.py" --cluster "${FULL}/cluster.yaml" >"${WORK}/render-full.log"
+  echo "left out of this run (components.observability=false; runner capacity, docs/fresh-cluster.md):"
+  python3 "${HERE}/apps.py" leftout "${FULL}" "${REPO}" || die "the apps the observability switch drops are not apps.py's LEFT_OUT"
+fi
 if [ -n "${DROP}" ]; then
   [ -d "${REPO}/${DROP}" ] || die "FRESH_DROP=${DROP}: no such rendered directory"
   rm -r "${REPO:?}/${DROP}"
@@ -145,8 +173,33 @@ awk '
 publish "Argo CD timeouts and repo-server parallelism for the slow runner (CI capacity)"
 echo "argocd repo-server: git request timeout 120s, exec timeout 300s, parallelism 2; controller and server wait 300s"
 
+# Peak memory and CPU of the runner and of each kind node, every 20s (the workflow's diagnostics step summarises it).
+bash "${HERE}/sample.sh" "${WORK}/samples.tsv" 20 >"${WORK}/sampler.log" 2>&1 &
+SAMPLER=$!
+trap 'kill "${SAMPLER}" 2>/dev/null || true' EXIT
+
 step "2. apron up (cluster, Calico, Argo CD; stops at the hand-planted Secrets)"
 "${APRON}/apron" up --out "${REPO}" --yes
+
+if [ "${OBSERVABILITY}" != true ]; then
+  # What the apps that remain still need from the stack (runs 48973612105, 48973631388, 48973650022 on apron#379, observability
+  # off alone): Prometheus Operator CRDs, which kube-prometheus-stack installs and sloth, autopilot-gateway, tekton-operator and
+  # glidepath-control-plane write ServiceMonitor, PodMonitor and PrometheusRule objects against ("no matches for kind PodMonitor"),
+  # and the observability namespace (backstage-ingestor-rbac's Role). Installing only those, from the chart version the render pins,
+  # costs no pod; every app that remains is judged as before, and nothing here makes an app pass that did not sync.
+  step "2b. Prometheus Operator CRDs and the observability namespace (the apps that remain need them; the stack is left out)"
+  KPS="$(grep -m1 '^ *targetRevision:' "${FULL}/40-observability/kube-prometheus-stack/application.yaml" | sed 's/.*targetRevision: *//; s/"//g')"
+  [ -n "${KPS}" ] || die "no kube-prometheus-stack targetRevision in the full render"
+  CRD_BASE="https://raw.githubusercontent.com/prometheus-community/helm-charts/kube-prometheus-stack-${KPS}/charts/kube-prometheus-stack/charts/crds/crds"
+  for crd in alertmanagerconfigs alertmanagers podmonitors probes prometheusagents prometheuses prometheusrules scrapeconfigs servicemonitors thanosrulers; do
+    curl -fsSL --retry 5 --retry-delay 5 -o "${WORK}/crd-${crd}.yaml" "${CRD_BASE}/crd-${crd}.yaml" || die "could not fetch ${CRD_BASE}/crd-${crd}.yaml"
+    kc apply --server-side --force-conflicts -f "${WORK}/crd-${crd}.yaml" >/dev/null || die "could not apply the ${crd} CRD"
+  done
+  kc wait --for=condition=Established --timeout=120s crd/podmonitors.monitoring.coreos.com crd/servicemonitors.monitoring.coreos.com \
+    crd/prometheusrules.monitoring.coreos.com >/dev/null
+  kc get namespace observability >/dev/null 2>&1 || kc create namespace observability >/dev/null
+  echo "  Prometheus Operator CRDs from kube-prometheus-stack ${KPS} (10, no pods) and namespace observability"
+fi
 
 step "3. hand-planted Secrets (throwaway values, made here)"
 VALUES="$(python3 "${APRON}/hack/render.py" --cluster "${REPO}/cluster.yaml" --print-values)"
@@ -232,6 +285,7 @@ else
 fi
 
 step "5. manual syncs, in docs/after-up.md's order"
+SYNC_T0="$(date +%s)"
 kubectl config set-context "${CTX}" --namespace argocd >/dev/null
 for _ in $(seq 1 60); do kc get namespace argocd-apps >/dev/null 2>&1 && break; sleep 10; done
 if kc get namespace argocd-apps >/dev/null 2>&1; then repo_secrets argocd-apps; else echo "  no argocd-apps namespace after 10 minutes"; fi
@@ -267,6 +321,8 @@ if ! python3 "${HERE}/apps.py" wait --render "${REPO}" --context "${CTX}" --time
       | head -n 8 || true
   done <"${WORK}/failed"
 fi
+
+echo "  sync phase (steps 5 and 6): $(( $(date +%s) - SYNC_T0 ))s, rc=${rc}"
 
 step "6b. the two objects the OPS-4 card names"
 cat_state="$(kc -n argocd get application glidepath-catalog -o jsonpath='{.status.sync.status}/{.status.health.status}' 2>/dev/null || true)"

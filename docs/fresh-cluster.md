@@ -6,7 +6,38 @@ The test passes only when every Argo CD Application is Synced and Healthy. Names
 on a cluster that has never seen the render. Bug 2 of the AWS install was one: `glidepath-control-plane` never synced
 because nothing created `fulcio-system`, and no offline render test could catch it.
 
-**Never run it on a laptop.** It installs the whole dev profile.
+**Never run it on a laptop.** It installs the dev profile, less the observability stack (next section).
+
+## What it leaves out, and why (I-8, M-57)
+
+The test's `cluster.yaml` sets `components.observability=false`, the profile's own switch. These 11 apps are not created
+and not judged: `kube-prometheus-stack`, `argocd-sync-alerts`, `loki`, `tempo`, `thanos`, `thanos-receive-access`, `minio`,
+`minio-secrets`, `otel-collector`, `otel-instrumentation` and `opentelemetry-operator`. The list is `LEFT_OUT` in
+`tests/fresh-cluster/apps.py`. Step 1 renders the full dev profile as well, prints each left-out app, and fails the test
+unless the switch drops exactly that list, so the omission is explicit and cannot grow quietly. Every other app is judged
+as before; `excusable()` and the pass/fail rules did not change. `FRESH_OBSERVABILITY=true` keeps the stack.
+
+Two things the apps that remain need from the stack are still installed, by step 2b of `run.sh`, with no pod: the Prometheus
+Operator CRDs (from the `kube-prometheus-stack` chart version the render pins), because `sloth`, `autopilot-gateway`,
+`tekton-operator` and `glidepath-control-plane` write ServiceMonitor, PodMonitor and PrometheusRule objects, and the
+`observability` namespace, which `backstage-ingestor-rbac`'s Role lives in. Without them (runs 48973612105, 48973631388 and
+48973650022 on apron#379, which had only the switch) those apps never synced.
+
+Why: the dev profile asks for about 11 CPUs and the runner has 4. On runs 48961861286, 48961869457, 48961877055 and
+48879259397 the kind node went NotReady (`NodeNotReady` events), Deployments stalled at Progressing and `kubectl` became
+unreachable. The observability stack is the heaviest part (Prometheus, Loki, Tempo, Thanos, MinIO, the collector), and a sync
+order bug in it would not show on this test.
+
+What covers it instead: the offline render tests, which render the dev profile with the stack on and check the output
+(`bash tests/run.sh`). `tests/cases/01-lab.sh` renders the dev cluster and no token is left; `61-sync-policy.sh` checks the
+rendered sync policy of every Application, including the 11 above, against `tests/fixtures/sync-inventory.yaml`;
+`69-sync-failed-alert.sh` checks the sync-failed alert rule and the kube-prometheus-stack settings it needs; `20-gate-i44.sh`
+checks that the gate's alerts refuse a cluster without the stack; and `64-fresh-cluster.sh` checks the switch drops exactly
+`LEFT_OUT`. None of them syncs the stack on a cluster: that is the gap this leaves.
+
+The run's diagnostics step prints the numbers for the next decision if the node still goes NotReady: the peak memory and CPU
+of the runner and each kind node container (`tests/fresh-cluster/sample.sh`, a sample every 20s), the node conditions, the
+`NodeNotReady` event count, and the sync phase's wall time (`sync phase (steps 5 and 6)` in the log).
 
 ## When it runs
 
@@ -81,4 +112,4 @@ Before this change each early run 404'd, and the failed Jobs stayed in history l
 `argo-rollouts/notification-prune` reads the Rollout CRD from its own Application, which Argo CD applies before the
 CronJob, so it needs no start condition.
 
-The judge has offline unit tests: `tests/fresh-cluster/test_apps.py`, run by `tests/cases/64-fresh-cluster.sh`.
+The judge and the left-out list have offline unit tests: `tests/fresh-cluster/test_apps.py`, run by `tests/cases/64-fresh-cluster.sh`.
