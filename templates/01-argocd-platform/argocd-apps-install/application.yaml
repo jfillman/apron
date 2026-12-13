@@ -728,6 +728,11 @@ spec:
         # for the reason given at GOMEMLIMIT in 01-argocd-platform/install.yaml. This
         # instance ran at a 0.95 GB heap / 1.6 GB RSS on hangar-dev (23 apps).
         controller:
+          # OPS-2: the controller's metrics Service (argocd-apps-application-controller-metrics, port 8082, port name
+          # http-metrics, label app.kubernetes.io/name=argocd-metrics), which 40-observability/argocd-sync-alerts/
+          # servicemonitor-apps.yaml scrapes. No chart ServiceMonitor: Apron's own ServiceMonitors are the convention.
+          metrics:
+            enabled: true
           env:
             - name: GOMEMLIMIT
               value: 1500MiB

@@ -1,0 +1,20 @@
+# The second Argo CD instance (argocd-apps, 01-argocd-platform/argocd-apps-install) is where the Clearance-gated apps live. Its
+# application controller metrics Service (chart value controller.metrics.enabled) is argocd-apps-application-controller-metrics in
+# namespace argocd-apps, with the same app.kubernetes.io/name=argocd-metrics label as the platform instance's, but the port is
+# named http-metrics (the platform install's is `metrics`), so it needs its own endpoint. Series carry namespace="argocd-apps",
+# which tells the two instances apart in the rules. The platform instance's ServiceMonitor (servicemonitor.yaml) is unchanged.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: argocd-apps-application-controller
+  namespace: observability
+  labels: {release: kube-prometheus-stack, hangar.io/component: cluster-config, hangar.io/subcomponent: observability}
+spec:
+  namespaceSelector:
+    matchNames: [argocd-apps]
+  selector:
+    matchLabels: {app.kubernetes.io/name: argocd-metrics}
+  endpoints:
+    - port: http-metrics
+      path: /metrics
+      interval: 30s
