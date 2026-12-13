@@ -45,7 +45,9 @@ for d in "${LAB}/dev" "${K}/dev" "${K}/man"; do
   has "${SA}" 'matchNames: \[argocd-apps\]' "sync alert (${d##*/}): also scrapes the argocd-apps instance's namespace"
   has "${SA}" 'app.kubernetes.io/name: argocd-metrics' "sync alert (${d##*/}): argocd-apps ServiceMonitor selects the controller metrics Service"
   has "${SA}" 'port: http-metrics' "sync alert (${d##*/}): argocd-apps ServiceMonitor uses the chart's port name"
-  has "${d}/01-argocd-platform/argocd-apps-install/application.yaml" '^          metrics:$' "sync alert (${d##*/}): argocd-apps controller metrics Service is enabled"
+  python3 -I -c 'import re,sys; sys.exit(0 if re.search(r"\n        controller:\n(?:          #[^\n]*\n)*          metrics:\n            enabled: true\n", open(sys.argv[1]).read()) else 1)' "${d}/01-argocd-platform/argocd-apps-install/application.yaml" \
+    && ok "sync alert (${d##*/}): argocd-apps controller metrics Service is enabled (controller.metrics.enabled: true)" \
+    || bad "sync alert (${d##*/}): argocd-apps controller.metrics.enabled is not true"
   has "${R}" 'alert: ArgoCDAppsMetricsMissing' "sync alert (${d##*/}): argocd-apps has its own missing-metrics alert"
   has "${R}" 'max by \(namespace, name, project, repo, dest_namespace\)' "sync alert (${d##*/}): instances stay separate series"
 done
