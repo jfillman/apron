@@ -47,15 +47,16 @@ sync waves do not order separate Applications here, and a wave cannot wait for a
 
 ## The alert
 
-`40-observability/argocd-sync-alerts/` renders, on every cluster with `components.observability`, a ServiceMonitor for Argo CD's
-application controller (`argocd-metrics`, port 8082) and a PrometheusRule `argocd-manual-sync`:
+`40-observability/argocd-sync-alerts/` renders, on every cluster with `components.observability`, a ServiceMonitor for each Argo CD instance's
+application controller (platform: `argocd-metrics` in `argocd`, port 8082; app-owner instance, where the Clearance-gated apps live:
+`argocd-apps-application-controller-metrics` in `argocd-apps`, enabled by `controller.metrics` in `argocd-apps-install`) and a PrometheusRule `argocd-manual-sync`:
 
 - `ArgoCDManualAppOutOfSync` (severity `warning`): `argocd_app_info{autosync_enabled="false", sync_status="OutOfSync"}` for more than
   one hour. It names the app, its project, source repo and namespace. `argocd_app_info` has no revision label, so the description
   gives the command that shows the commit the app is behind on (`argocd app diff <app>`; the Application's `status.sync.revision`).
 - `ArgoCDAutomatedAppOutOfSync` (warning): the same for an automated app (`autosync_enabled="true"`) that stays OutOfSync for more than two hours, which means it is stuck: a failed sync is not retried for the same commit, or a manifest was removed from git while `prune` is off. Pruning stays the owner's decision.
 - `ArgoCDSyncFailed` (warning, `rule-sync-failed.yaml`, PrometheusRule `argocd-sync-failed`): an Application whose last sync operation ended `Failed` or `Error` more than one hour ago and was not replaced by a newer one. Its labels carry `name`, `exported_namespace`, `phase`, `revision` (the revision the sync tried) and `target_revision` (the Application's `targetRevision`). It reads kube-state-metrics' custom resource state for Applications (`argocd_application_operation_finished_timestamp_seconds`, configured in the `kube-prometheus-stack` Application's values). See "A held change" below.
-- `ArgoCDAppMetricsMissing`: no `argocd_app_info` for 15 minutes, because the first rule is silent without the metric.
+- `ArgoCDAppMetricsMissing` and `ArgoCDAppsMetricsMissing`: no `argocd_app_info` from the platform instance (`namespace="argocd"`) or from `argocd-apps` for 15 minutes, because the rules above are silent without the metric. The out-of-sync alerts group by the scrape namespace, so two instances never merge an Application of the same name.
 
 Routing is what every Hangar PrometheusRule uses: the label `release: kube-prometheus-stack` (the stack's rule selector) in
 `observability`, severity `warning`. The rule reaches the stack's Alertmanager; Apron renders no Alertmanager receiver or route
