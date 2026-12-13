@@ -5,7 +5,7 @@
 # default off: the agent of an ordinary gate render has no opt-in and no environment, a cluster without the gate has no agent rule
 if grep -q 'optIn:\|environment:' "${TMP}/gate-agent/56-clearance-gate/agent/application.yaml"; then bad "gate.agent without optIn: optIn or environment rendered"; else ok "gate.agent without optIn: no optIn and no environment (the render is today's)"; fi
 if grep -q 'regexMatch "\^\$"' "${TMP}/gate-agent/02-argocd-apps/tenant-onboarding/chart/applicationset.tmpl.yaml"; then bad "tenantPlugin unset: the plugin regex matches no app"; else ok "tenantPlugin unset: the plugin regex is as before"; fi
-if grep -q 'argocd-repo-server\|clearance-argocd-agent' "${LAB}/dev/55-clearance/clearance/application.yaml"; then bad "gate off: the core's NetworkPolicy names the repo-server or the agent"; else ok "gate off: the core's NetworkPolicy is as before"; fi
+if grep -q 'argocd-repo-server\|clearance-argocd-agent\|injected: wait' "${LAB}/dev/55-clearance/clearance/application.yaml"; then bad "gate off: the core's NetworkPolicy names the repo-server, the agent or the wait Job"; else ok "gate off: the core's NetworkPolicy is as before"; fi
 new "${TMP}/gate-lower-off" dev hangar-dev kiac --repo-url https://github.com/acme/gitops-cluster-hangar-dev --scm-owner acme --tower-cluster hangar-prod \
   "${OPT_SET[@]}" --set clearance.gate.lowerZone=false
 render_ok "${TMP}/gate-lower-off" "lower cluster, gate with lowerZone false"
