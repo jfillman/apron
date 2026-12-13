@@ -155,6 +155,26 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: infisical
+  # Render noise, not drift (confirmed with `argocd app diff --core` on a dev cluster,
+  # 2026-12-13): the bundled Bitnami postgresql subchart generates a random
+  # `postgres-password` (the superuser one; postgresql.auth.password above is the app
+  # user's and is pinned) on every render, and the infisical Deployment carries an
+  # `updatedAt` annotation stamped at render time. Without this the app shows
+  # OutOfSync forever and ArgoCDManualAppOutOfSync fires with nothing to fix.
+  # RespectIgnoreDifferences keeps a manual sync from writing a new superuser password
+  # into the Secret that the already-initialised database would not match.
+  ignoreDifferences:
+    - kind: Secret
+      name: postgresql
+      jsonPointers:
+        - /data/postgres-password
+    - group: apps
+      kind: Deployment
+      name: infisical-infisical-standalone-infisical
+      jsonPointers:
+        - /metadata/annotations/updatedAt
+        - /spec/template/metadata/annotations/updatedAt
   syncPolicy:
     syncOptions:
       - CreateNamespace=true
+      - RespectIgnoreDifferences=true
