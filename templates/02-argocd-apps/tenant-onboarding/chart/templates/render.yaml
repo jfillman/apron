@@ -25,14 +25,14 @@ one of them. A line marked __GATED_SET_ONLY__ or __TENANT_SET_ONLY__ in the temp
 {{ $t
   | replace "__SET_NAME__" "tenant-onboarding"
   | replace "__SET_SELECTOR_OPERATOR__" "NotIn"
-  | replace "__SET_STATIC_PLUGIN__" "true"
+  | replace "__SET_PARENT_SOURCE__" "false"
   | replace "__TENANT_SET_ONLY__" ""
   | replace "__GATED_SET_ONLY__" "# " }}
 ---
 {{ $t
   | replace "__SET_NAME__" "tenant-onboarding-gated"
   | replace "__SET_SELECTOR_OPERATOR__" "In"
-  | replace "__SET_STATIC_PLUGIN__" "false"
+  | replace "__SET_PARENT_SOURCE__" "true"
   | replace "__TENANT_SET_ONLY__" "# "
   | replace "__GATED_SET_ONLY__" "" }}
 #@end

@@ -10,14 +10,26 @@ has "${GSA}" '^            operator: __SET_SELECTOR_OPERATOR__$' "gatedSet: the 
 has "${GSA}" '^  __GATED_SET_ONLY__  - jsonPointers: \[/spec/source, /spec/sources\]$' "gatedSet: the source ignore rule is marked gated-set-only"
 has "${GSA}" '^  __GATED_SET_ONLY__  annotations: \[clearance.hangar.io/switched\]$' "gatedSet: preservedFields keeps the agent's switched marker (gated set only)"
 has "${GSA}" '^      __TENANT_SET_ONLY__  - resources-finalizer.argocd.argoproj.io$' "gatedSet: the resources finalizer is tenant-onboarding's only"
-has "${GSA}" '^    \{\{- if and __SET_STATIC_PLUGIN__ \(regexMatch' "gatedSet: the static plugin source is switched per set"
-[ "$(grep -c '^        __GATED_SET_ONLY__- repoURL: "{{.gitopsRepoUrl}}"$' "${GSA}")" = 2 ] && [ "$(grep -c '^        __TENANT_SET_ONLY__- repoURL: "{{.gitopsRepoUrl}}"$' "${GSA}")" = 2 ] \
+has "${GSA}" '^    \{\{- if __SET_PARENT_SOURCE__ \}\}$' "gatedSet: the gated set's templatePatch is its own branch (no static plugin source; sources and parent-source from one value)"
+[ "$(grep -c '"__SET_PARENT_SOURCE__" "true"' "${GSR}")" = 1 ] && [ "$(grep -c '"__SET_PARENT_SOURCE__" "false"' "${GSR}")" = 1 ] \
+  && ok "gatedSet: render.yaml sets __SET_PARENT_SOURCE__ true in one set and false in the other" || bad "gatedSet: __SET_PARENT_SOURCE__ is not set once per set in render.yaml"
+grep -A3 '"__SET_PARENT_SOURCE__" "true"' "${GSR}" | grep -q '"__GATED_SET_ONLY__" ""' \
+  && ok "gatedSet: __SET_PARENT_SOURCE__ is true in tenant-onboarding-gated" || bad "gatedSet: __SET_PARENT_SOURCE__ true is not the gated set's"
+# CF-19 (clearance v0.69.1 docs/gate.md, "A switched Application follows its parent"): the annotation is written from the
+# same value as the sources, and it is neither ignored nor preserved (Argo CD must keep it current).
+has "${GSA}" '^        clearance.hangar.io/parent-source: \{\{ toJson \$sources \| quote \}\}$' "gatedSet: the gated set writes clearance.hangar.io/parent-source from its sources"
+has "${GSA}" '^      sources: \{\{ toJson \$sources \}\}$' "gatedSet: the gated set writes spec.sources from the same value"
+if grep -E 'preservedFields|ignoreApplicationDifferences|jsonPointers|annotations: \[' "${GSA}" | grep -q 'parent-source\|/metadata'; then
+  bad "gatedSet: parent-source (or /metadata) is preserved or ignored: the agent would never see a parent change"
+else ok "gatedSet: parent-source is neither preserved nor ignored"; fi
+[ "$(grep -c '^        __GATED_SET_ONLY__- repoURL: "{{.gitopsRepoUrl}}"$' "${GSA}")" = 1 ] && [ "$(grep -c '^        __TENANT_SET_ONLY__- repoURL: "{{.gitopsRepoUrl}}"$' "${GSA}")" = 1 ] \
+  && grep -q '\$sources := list (dict "repoURL" (toString .gitopsRepoUrl) "targetRevision" "main" "ref" "appsrc" "path" "." "directory" (dict "exclude" "\*")) \$chart' "${GSA}" \
   && ok "gatedSet: the gated set lists the \$appsrc source first (the agent's carrier), tenant-onboarding after the chart (template and templatePatch)" \
   || bad "gatedSet: the \$appsrc source is not ordered per set in both the template and the templatePatch"
-[ "$(grep -c '^        __GATED_SET_ONLY__  path: \.$' "${GSA}")" = 2 ] && [ "$(grep -c '^        __TENANT_SET_ONLY__  path:' "${GSA}")" = 0 ] \
+[ "$(grep -c '^        __GATED_SET_ONLY__  path: \.$' "${GSA}")" = 1 ] && [ "$(grep -c '^        __TENANT_SET_ONLY__  path:' "${GSA}")" = 0 ] \
   && ok "gatedSet: the gated set's \$appsrc carrier has path . (I-82: the agent copies it into its plugin source), tenant-onboarding's has none" \
-  || bad "gatedSet: the gated \$appsrc source lacks path . in the template or the templatePatch, or tenant-onboarding's gained one"
-python3 - "${GSA}" <<'PY' && ok "gatedSet: every \$appsrc source with a path keeps directory.exclude \"*\" (it renders nothing)" || bad "gatedSet: an \$appsrc source with a path would render the repository root"
+  || bad "gatedSet: the gated \$appsrc source lacks path . in the template, or tenant-onboarding's gained one"
+python3 - "${GSA}" <<'PY2' && ok "gatedSet: every \$appsrc source with a path keeps directory.exclude \"*\" (it renders nothing)" || bad "gatedSet: an \$appsrc source with a path would render the repository root"
 import re, sys
 lines = open(sys.argv[1]).read().splitlines()
 n = 0
@@ -26,8 +38,8 @@ for i, l in enumerate(lines):
         blk = lines[i - 3:i + 3]
         assert any("ref: appsrc" in b for b in blk) and any("exclude: \"*\"" in b for b in blk), blk
         n += 1
-assert n == 2, n
-PY
+assert n == 1, n
+PY2
 has "${GSR}" '"__SET_NAME__" "tenant-onboarding-gated"' "gatedSet: render.yaml emits tenant-onboarding-gated"
 has "${GSR}" '"__SET_SELECTOR_OPERATOR__" "NotIn"' "gatedSet: tenant-onboarding excludes the gated environments"
 if grep -q 'applicationsSync' "${GSA}"; then bad "gatedSet without gatedSetHandover: applicationsSync rendered"; else ok "gatedSet without gatedSetHandover: no applicationsSync (both sets delete what they stop generating, as before)"; fi
