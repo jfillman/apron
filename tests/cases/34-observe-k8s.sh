@@ -10,7 +10,7 @@ has "${OA}" 'tag: "v[0-9.]+@sha256:[0-9a-f]{64}"' "collector on: the image is pi
 has "${OA}" 'clusterIP: "10.96.200.50"' "collector on: the pinned ClusterIP"
 has "${OA}" 'kubeletNodes: \["node-a"\]' "collector on: the kubelet nodes"
 has "${OA}" 'namespace: argocd-apps$' "collector on: the Argo CD namespace"
-has "${OA}" 'system:serviceaccount:argocd-apps:argocd-application-controller' "collector on: that instance's controller"
+has "${OA}" 'argocd-apps/argocd-application-controller' "collector on: that instance's controller"
 expect "${TMP}/led-prod" "collector off" '!57-clearance-observe/application.yaml'
 new "${TMP}/obs-bad" prod hangar-prod kind --repo-url https://github.com/acme/gitops-cluster-hangar-prod --scm-owner acme --fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev --set clearance.observe.enabled=true --set 'clearance.observe.protectedNamespaces=[app-a-prod]'
 # Capture first: under pipefail, the render's own exit 1 would fail a `render | grep` even when grep matches.
@@ -22,8 +22,12 @@ grep -q 'clearance.observe.serviceIP is required' <<<"${OBS_ERR}" && ok "collect
 has "${OA}" '^          name: observe-hangar$' "OS-10: the rule-set name is set"
 has "${OA}" '^          crossplaneCompositeKinds: \[RolloutWatch\]$' "OS-10: the RolloutWatch composite kind is set"
 has "${OA}" '^          extraGovernedNamespaces: \[kube-system\]$' "OS-10: the governed extra namespace is set"
-if grep -qE 'applicationControllerServiceAccount|# after:' "${OA}"; then bad "OS-10, chart before 0.69.0: the new-chart values rendered"; else ok "OS-10, chart before 0.69.0: no new-chart values"; fi
-has "${OA}" '^          argoControllerSubject: "system:serviceaccount:argocd-apps:argocd-application-controller"$' "OS-10, chart before 0.69.0: argoControllerSubject stays"
+new "${TMP}/obs-pre" prod hangar-prod kind --repo-url https://github.com/acme/gitops-cluster-hangar-prod --scm-owner acme --fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev "${OBS_SET[@]}" \
+  --set versions.clearance.observeK8sChart=0.68.2
+render_ok "${TMP}/obs-pre" "collector on, observe-k8s chart 0.68.2"
+OPRE="${TMP}/obs-pre/57-clearance-observe/application.yaml"
+if grep -qE 'applicationControllerServiceAccount|# after:' "${OPRE}"; then bad "OS-10, chart before 0.69.0: the new-chart values rendered"; else ok "OS-10, chart before 0.69.0: no new-chart values"; fi
+has "${OPRE}" '^          argoControllerSubject: "system:serviceaccount:argocd-apps:argocd-application-controller"$' "OS-10, chart before 0.69.0: argoControllerSubject stays"
 new "${TMP}/obs-os10" prod hangar-prod kind --repo-url https://github.com/acme/gitops-cluster-hangar-prod --scm-owner acme --fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev "${OBS_SET[@]}" \
   --set versions.clearance.observeK8sChart=0.69.0
 render_ok "${TMP}/obs-os10" "collector on, observe-k8s chart 0.69.0"
