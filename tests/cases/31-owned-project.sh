@@ -5,6 +5,7 @@
 OC="${TMP}/gate-opt/55-clearance/clearance/application.yaml"
 [ "$(grep -c 'app.kubernetes.io/name: argocd-repo-server' "${OC}")" = 1 ] && ok "gate with the core here: the core admits the repo-server" || bad "gate with the core here: the repo-server rule is missing or doubled"
 [ "$(grep -c 'app.kubernetes.io/name: clearance-argocd-agent' "${OC}")" = 2 ] && ok "gate with the core here: the core and clearance-api admit the agent" || bad "gate with the core here: the agent rules are not exactly two (core, api)"
+[ "$(grep -c 'clearance.hangar.io/injected: wait' "${OC}")" = 1 ] && ok "gate with the core here: the core admits the injected wait Job, any namespace" || bad "gate with the core here: the wait Job rule is missing or doubled"
 has "${TMP}/gate-opt/56-clearance-gate/admission.yaml" 'validationActions: \[Warn, Audit\]' "gate.lowerZone: Warn and Audit by default"
 # clearance.gate.agent.ownedProject (W-40): the agent's own Namespaces and AppProjects, as an Application ahead of the agent
 OWN_SET=(--set 'clearance.gate.agent.ownedProject={create: true}')

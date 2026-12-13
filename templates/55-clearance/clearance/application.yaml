@@ -399,6 +399,11 @@ spec:
               # registers every render with the core. Where the gate is on another cluster the call comes through the Gateway.
               - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: argocd-apps}}
                 podSelector: {matchLabels: {app.kubernetes.io/name: argocd-repo-server}}
+              # The PreSync wait Job the plugin injects into a gated app's own namespace (clearance-awaiting-approval, label
+              # clearance.hangar.io/injected=wait, the label clearance-protected-writes pins). It reads its change's state from
+              # the core until approved or expired; without this rule every read times out and the hold never reaches its expiry.
+              - namespaceSelector: {}
+                podSelector: {matchLabels: {clearance.hangar.io/injected: wait}}
 #@end
 #@if clearance.gate.enabled and clearance.gate.agent
               # The gate's agent (56-clearance-gate/agent): outcomes, exceptions and, with the opt-in, its protected-pair reports.
