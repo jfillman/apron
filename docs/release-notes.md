@@ -3,6 +3,18 @@
 Apron has no tags; each entry is a change to what a render does when `cluster.yaml` says nothing. A key set in `cluster.yaml`
 always wins over a default, and every default below has the value that restores the old behaviour.
 
+## Glidepath pinned to its first release, v0.1.0
+
+`versions.glidepath` was `main`: every Glidepath Application (the control plane, the catalog and the Rekor values) followed
+Glidepath's main branch, so a sync picked up whatever had merged there. It is now `v0.1.0`, Glidepath's first release tag, so
+a render installs a fixed revision and a newer Glidepath arrives only with a bump here. The tag fixes Glidepath's code, charts
+and values; its images are referenced by tag, not digest (Glidepath's CHANGELOG, v0.1.0). `versions.glidepathRunTasks` is
+unchanged and matches v0.1.0's values (the render check passes against the tag).
+
+| Default now | Restore the old behaviour with |
+| --- | --- |
+| `versions.glidepath: v0.1.0` | `versions: {glidepath: main}` in `cluster.yaml` |
+
 ## Clearance over https by default (SEC-3c, A-26)
 
 The defaults live in one place, `clearance_https_defaults` in `hack/apronlib.py`, which `apron render` and `apron check` both
