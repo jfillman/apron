@@ -20,7 +20,8 @@ grep -q 'clearance.observe.serviceIP is required' <<<"${OBS_ERR}" && ok "collect
 # two Hangar-only noise rules, so only values equal to those defaults render; from 0.69.0 Apron supplies the rules (as text, at the
 # place the old defaults had them) and names the controller as argocd.applicationControllerServiceAccount.
 has "${OA}" '^          name: observe-hangar$' "OS-10: the rule-set name is set"
-has "${OA}" '^          crossplaneCompositeKinds: \[RolloutWatch\]$' "OS-10: the RolloutWatch composite kind is set"
+has "${OA}" '^          crossplaneCompositeKinds: \[RolloutWatch, SLO, PostgreSQL\]$' "the Crossplane composite kinds: RolloutWatch, SLO, PostgreSQL"
+has "${OA}" '^          crossplaneComposedKinds: \[ServiceAccount, PrometheusServiceLevel, ConfigMap, Cluster, NetworkPolicy\]$' "the kinds those composites compose"
 has "${OA}" '^          extraGovernedNamespaces: \[kube-system\]$' "OS-10: the governed extra namespace is set"
 new "${TMP}/obs-pre" prod hangar-prod kind --repo-url https://github.com/acme/gitops-cluster-hangar-prod --scm-owner acme --fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev "${OBS_SET[@]}" \
   --set versions.clearance.observeK8sChart=0.68.2
