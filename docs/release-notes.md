@@ -3,6 +3,25 @@
 Apron has no tags; each entry is a change to what a render does when `cluster.yaml` says nothing. A key set in `cluster.yaml`
 always wins over a default, and every default below has the value that restores the old behaviour.
 
+## The gated set sets `clearance.hangar.io/parent-source` (Clearance CF-19)
+
+With `clearance.gate.agent.gatedSet: true`, `tenant-onboarding-gated` now writes the annotation
+`clearance.hangar.io/parent-source` on every Application it generates: the sources the template gives that environment, as
+JSON (Clearance v0.69.1 `docs/gate.md`, "A switched Application follows its parent"). The agent follows it for an
+Application it has switched, so a new default chart revision or a new `chart` in identity.yaml now reaches a switched
+Application; before, the Application kept the sources it had when it was switched. The set's `spec.sources` and the
+annotation are written from one value in its templatePatch; tenant-onboarding is unchanged, and a cluster without
+`gatedSet` renders byte for byte as before.
+
+On the first render with this change, every switched Application whose stored sources differ from what the template gives
+it now (for example a chart revision bumped since the switch) is followed: the agent writes the new sources into its plugin
+source, and the plugin registers the new render, which needs a clearance like any change. An Application whose parent has
+not changed since its switch sees no write.
+
+| Default now | Restore the old behaviour with |
+| --- | --- |
+| the gated set writes `clearance.hangar.io/parent-source` | no `cluster.yaml` key: it comes with `clearance.gate.agent.gatedSet` (needs the agent at Clearance v0.69.1 or later to have an effect; an older agent ignores the annotation) |
+
 ## Glidepath pinned to its first release, v0.1.0
 
 `versions.glidepath` was `main`: every Glidepath Application (the control plane, the catalog and the Rekor values) followed

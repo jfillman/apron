@@ -22,6 +22,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"sync"
@@ -65,6 +66,10 @@ const (
 	finalizer = "resources-finalizer.argocd.argoproj.io"
 	protect   = "clearance.hangar.io/protect"
 	switched  = "clearance.hangar.io/switched"
+	// parentSource is the annotation the gated set writes on each Application: its intended sources, for the agent to follow
+	// once it has switched the Application (clearance v0.69.1 docs/gate.md, "A switched Application follows its parent: the
+	// parent-source annotation (CF-19)").
+	parentSource = "clearance.hangar.io/parent-source"
 )
 
 // tenantsRepo stands in for the repo-server: the git generator asks it for the files matching a glob.
@@ -598,12 +603,17 @@ func seed(w *world) {
 }
 
 // agentSwitch does what the agent does when it switches an Application: one patch of the sources and its marker annotation.
+// The plugin source's `sources` parameter holds the Application's spec.sources as the API server returned them (clearance
+// v0.69.1 internal/providers/argocd/agent: kubeapi.go reads spec.sources as raw JSON, optin.go desiredSource stores
+// json.Marshal of them), and `switched` the marker's other half.
 func (w *world) agentSwitch(name string) {
 	a := w.app(name)
+	stored := w.liveSources(name)
 	patch := map[string]any{
 		"metadata": map[string]any{"annotations": map[string]string{switched: "sources"}},
 		"spec": map[string]any{"sources": []any{map[string]any{"repoURL": carrier(a.Spec.Sources), "path": carrierPath(a.Spec.Sources),
-			"targetRevision": "main", "plugin": map[string]any{"name": "clearance"}}}},
+			"targetRevision": "main", "plugin": map[string]any{"name": "clearance", "parameters": []any{
+				map[string]any{"name": "sources", "string": string(stored)}, map[string]any{"name": "switched", "string": "sources"}}}}}},
 	}
 	b, _ := json.Marshal(patch)
 	if err := w.c.Patch(w.ctx, a, client.RawPatch(types.MergePatchType, b)); err != nil {
@@ -623,6 +633,97 @@ func (w *world) onPlugin(name string) func() (bool, string) {
 		}
 		return true, ""
 	}
+}
+
+// liveSources is the Application's spec.sources exactly as the API server returns them (not through Argo CD's Go types): what
+// the agent reads and, at its switch, stores in the plugin's `sources` parameter.
+func (w *world) liveSources(name string) json.RawMessage {
+	w.t.Helper()
+	u := &unstructured.Unstructured{}
+	u.SetAPIVersion("argoproj.io/v1alpha1")
+	u.SetKind("Application")
+	if err := w.c.Get(w.ctx, types.NamespacedName{Namespace: ns, Name: name}, u); err != nil {
+		w.t.Fatal(err)
+	}
+	srcs, ok, err := unstructured.NestedSlice(u.Object, "spec", "sources")
+	if err != nil || !ok {
+		w.t.Fatalf("%s: no spec.sources (%v)", name, err)
+	}
+	b, err := json.Marshal(srcs)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return b
+}
+
+// storedSources is the `sources` parameter of the Application's plugin source (set by agentSwitch, as by the agent).
+func (w *world) storedSources(name string) string {
+	a := w.app(name)
+	if a == nil || len(a.Spec.Sources) != 1 || a.Spec.Sources[0].Plugin == nil {
+		w.t.Fatalf("%s is not on the plugin source", name)
+	}
+	for _, p := range a.Spec.Sources[0].Plugin.Parameters {
+		if p.Name == "sources" && p.String_ != nil {
+			return *p.String_
+		}
+	}
+	w.t.Fatalf("%s: the plugin source has no sources parameter", name)
+	return ""
+}
+
+// sameJSON is the agent's comparison of the annotation with the `sources` parameter (clearance v0.69.1
+// internal/providers/argocd/agent/parentsource.go, followParent and sameJSONNumbers): both decoded with numbers kept as
+// written, then compared deeply. Key order and whitespace do not count; a field present in one and absent in the other does.
+func sameJSON(a, b []byte) bool {
+	decode := func(raw []byte) (any, bool) {
+		d := json.NewDecoder(bytes.NewReader(raw))
+		d.UseNumber()
+		var v any
+		return v, d.Decode(&v) == nil
+	}
+	x, ok1 := decode(a)
+	y, ok2 := decode(b)
+	return ok1 && ok2 && reflect.DeepEqual(x, y)
+}
+
+// parentSourceIs: the Application's parent-source annotation is a value the agent accepts (a JSON array of one or more
+// objects, at most 64 KiB, with a git source to carry the plugin and no plugin source: clearance v0.69.1 parentsource.go
+// ParseParentSource) and equals want as the agent compares them.
+func (w *world) parentSourceIs(name string, want func() []byte) func() (bool, string) {
+	return func() (bool, string) {
+		a := w.app(name)
+		if a == nil {
+			return false, name + " is gone"
+		}
+		v, ok := a.Annotations[parentSource]
+		if !ok {
+			return false, name + " has no " + parentSource + " annotation"
+		}
+		var srcs []map[string]any
+		if len(v) > 64<<10 || json.Unmarshal([]byte(v), &srcs) != nil || len(srcs) == 0 {
+			return false, fmt.Sprintf("%s: the annotation is not a JSON array of one or more objects (or is over 64 KiB): %s", name, v)
+		}
+		var typed argov1alpha1.ApplicationSources
+		if err := json.Unmarshal([]byte(v), &typed); err != nil {
+			return false, fmt.Sprintf("%s: the annotation is not Argo CD sources: %v", name, err)
+		}
+		for _, s := range typed {
+			if s.Plugin != nil {
+				return false, name + ": the annotation names a plugin source"
+			}
+		}
+		if carrier(typed) == "" {
+			return false, name + ": the annotation has no git source to carry the plugin"
+		}
+		got := want()
+		return sameJSON([]byte(v), got), fmt.Sprintf("%s: annotation\n  %s\nwant\n  %s", name, v, got)
+	}
+}
+
+// parentSourceMatchesSpec: the annotation equals the Application's own spec.sources as stored, so an agent that switched it now
+// would store a `sources` parameter equal to the annotation and, on its next pass, write nothing.
+func (w *world) parentSourceMatchesSpec(name string) func() (bool, string) {
+	return w.parentSourceIs(name, func() []byte { return w.liveSources(name) })
 }
 
 // handoverInto is the W-43 handover of shop-dev, tenant-onboarding to tenant-onboarding-gated: the window, the flip, the
@@ -671,6 +772,9 @@ func handoverInto(t *testing.T, w *world) {
 			a.Spec.Sources[1].RepoURL == chartRepo && carrier(a.Spec.Sources) == gitopsRepo("shop") && carrierPath(a.Spec.Sources) == "."
 		return ok, fmt.Sprintf("want [appsrc ref %s path ., chart %s], got %+v", gitopsRepo("shop"), chartRepo, a.Spec.Sources)
 	})
+	// The handed-over Application's sources are tenant-onboarding's, moved and given path . by the patch above: the gated set's
+	// annotation describes exactly those, so the agent's switch of it would be followed by no rewrite.
+	w.eventually("shop-dev: parent-source equals its adopted sources", w.parentSourceMatchesSpec("shop-dev"))
 	w.eventually("shop-dev is opted in and lost the resources finalizer", func() (bool, string) {
 		a := w.app("shop-dev")
 		return a.Annotations[protect] == "true" && !has(a.Finalizers, finalizer), fmt.Sprintf("annotations %v finalizers %v", a.Annotations, a.Finalizers)
@@ -807,12 +911,86 @@ func TestGatedSet(t *testing.T) {
 		}
 	})
 
+	// CF-19 (clearance v0.69.1): the annotation is what the agent follows once it has switched an Application. It must equal the
+	// `sources` parameter the agent stored at the switch (the Application's spec.sources as the API server returned them) while
+	// the parent has not changed, or the agent's first pass after the annotation appears would rewrite every switched
+	// Application. Each case of the template: the default chart, the configMapGenerator source, a git chart from identity.yaml,
+	// a registry chart, configMapGenerator: false, and a partial chart override (only targetRevision, written as a YAML number).
+	t.Run("a gated Application's parent-source annotation equals its own stored sources; tenant-onboarding's carry none", func(t *testing.T) {
+		w.t = t
+		extra := map[string]string{
+			"stage": "clearanceGate: true\nchart:\n  repoURL: https://example.test/other-charts.git\n  path: charts/other\n  targetRevision: v2.0.0\n",
+			"qa":    "clearanceGate: true\nchart:\n  repoURL: oci://example.test/charts\n  chart: airframe-application\n  targetRevision: 1.2.3\n",
+			"uat":   "clearanceGate: true\nconfigMapGenerator: false\nruntime: java\n",
+			"perf":  "clearanceGate: true\nchart:\n  targetRevision: 1.5\n",
+		}
+		for env, body := range extra {
+			w.repo.set("tenants/shop/"+env+"/identity.yaml", identity("shop", env, body))
+		}
+		w.refresh()
+		names := []string{"shop-prod", "pay-prod", "shop-stage", "shop-qa", "shop-uat", "shop-perf"}
+		for _, n := range names {
+			w.eventuallyRefreshing(n+" owned by the gated set", live(w, n, gatedSet, ""))
+			w.eventually(n+": parent-source equals its stored spec.sources", w.parentSourceMatchesSpec(n))
+		}
+		// The shape, written out once: the same sources in the same order, empty fields absent, every value a string.
+		w.eventually("shop-prod: parent-source is the template's sources", w.parentSourceIs("shop-prod", func() []byte {
+			return []byte(`[{"repoURL":"https://example.test/gitops-shop","targetRevision":"main","ref":"appsrc","path":".","directory":{"exclude":"*"}},` +
+				`{"repoURL":"` + chartRepo + `","targetRevision":"v1.0.0","path":"charts/airframe-application","helm":{"ignoreMissingValueFiles":true,` +
+				`"valueFiles":["$appsrc/hangar-dev/base.yaml","$appsrc/hangar-dev/prod/values.yaml","$appsrc/hangar-dev/prod/release.yaml"],` +
+				`"valuesObject":{"appName":"shop","cluster":"hangar-dev","envName":"prod","namespace":{"labels":{"hangar.io/managed-secrets":"true"}},` +
+				`"observability":{"namespace":"","instrumentation":"","runtime":""},"serviceNamespacePattern":"{type}-{app}-{env}"}}}]`)
+		}))
+		if a := w.app("shop-qa"); len(a.Spec.Sources) != 2 || a.Spec.Sources[1].Chart != "airframe-application" || a.Spec.Sources[1].Path != "" {
+			t.Fatalf("shop-qa: want the registry chart with no path, got %+v", a.Spec.Sources)
+		}
+		if a := w.app("shop-perf"); a.Spec.Sources[1].TargetRevision != "1.5" || a.Spec.Sources[1].Path != "charts/airframe-application" {
+			t.Fatalf("shop-perf: want targetRevision 1.5 on the default chart path, got %+v", a.Spec.Sources[1])
+		}
+		for _, n := range []string{"shop-dev", "pay-dev"} {
+			if v, ok := w.app(n).Annotations[parentSource]; ok {
+				t.Fatalf("%s (tenant-onboarding) carries %s: %s", n, parentSource, v)
+			}
+		}
+		for env := range extra {
+			w.repo.remove("tenants/shop/" + env + "/identity.yaml")
+		}
+		w.refresh()
+		for env := range extra {
+			n := "shop-" + env
+			w.eventuallyRefreshing(n+" deleted again", func() (bool, string) { return w.app(n) == nil, n + " still exists" })
+		}
+	})
+
 	t.Run("the gated set keeps the agent's switch (ignore rule and preservedFields)", func(t *testing.T) {
 		w.t = t
 		w.agentSwitch("shop-prod")
 		w.reconciled(gatedSet) // a whole gated-set reconcile after the switch, then a few more
 		w.refresh()
 		w.steady("shop-prod stays switched across reconciles", 5*time.Second, w.onPlugin("shop-prod"))
+		// The rollout property: with the parent unchanged, the annotation equals what the agent stored, so it writes nothing.
+		w.steady("shop-prod: parent-source equals the stored sources parameter (no follow)", 2*time.Second,
+			w.parentSourceIs("shop-prod", func() []byte { return []byte(w.storedSources("shop-prod")) }))
+	})
+
+	t.Run("a parent change reaches a switched Application's parent-source annotation, not its sources", func(t *testing.T) {
+		w.t = t
+		stored := w.storedSources("shop-prod")
+		w.repo.set("tenants/shop/prod/identity.yaml", identity("shop", "prod", "clearanceGate: true\nchart:\n  targetRevision: v2.0.0\n"))
+		w.refresh()
+		w.eventuallyRefreshing("shop-prod: the annotation names the new chart revision", func() (bool, string) {
+			v := w.app("shop-prod").Annotations[parentSource]
+			return strings.Contains(v, `"targetRevision":"v2.0.0"`) && !sameJSON([]byte(v), []byte(stored)), "annotation: " + v
+		})
+		w.steady("shop-prod stays on the agent's plugin source, its stored sources unchanged", 3*time.Second, func() (bool, string) {
+			if ok, why := w.onPlugin("shop-prod")(); !ok {
+				return false, why
+			}
+			return w.storedSources("shop-prod") == stored, "the stored sources parameter changed"
+		})
+		w.repo.set("tenants/shop/prod/identity.yaml", identity("shop", "prod", "clearanceGate: true\n"))
+		w.refresh()
+		w.eventuallyRefreshing("shop-prod: the annotation is back to the stored sources", w.parentSourceIs("shop-prod", func() []byte { return []byte(stored) }))
 	})
 
 	t.Run("tenant-onboarding has neither: a switch there is reverted", func(t *testing.T) {
@@ -1131,6 +1309,10 @@ func TestMigrationWindow(t *testing.T) {
 			t.Fatalf("shop-qa: the pause dropped the configMapGenerator source: %+v", q.Spec.Sources)
 		}
 		w.eventually("pay-dev syncing (prune, selfHeal)", w.syncing("pay-dev"))
+		w.eventually("shop-prod (paused, gated): parent-source equals its stored sources", w.parentSourceMatchesSpec("shop-prod"))
+		if v, ok := w.app("pay-prod").Annotations[parentSource]; ok {
+			t.Fatalf("pay-prod (held in tenant-onboarding) carries %s: %s", parentSource, v)
+		}
 	})
 
 	t.Run("pausing and resuming an existing Application", func(t *testing.T) {
