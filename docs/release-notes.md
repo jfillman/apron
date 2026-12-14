@@ -3,6 +3,18 @@
 Apron has no tags; each entry is a change to what a render does when `cluster.yaml` says nothing. A key set in `cluster.yaml`
 always wins over a default, and every default below has the value that restores the old behaviour.
 
+## The observer's Crossplane rule covers SLO and PostgreSQL
+
+`57-clearance-observe` (clearance.observe.enabled) now names all three of Airframe's composites in an app's namespace as
+`rules.crossplaneCompositeKinds` (RolloutWatch, SLO, PostgreSQL), and what their compositions create as
+`rules.crossplaneComposedKinds` (ServiceAccount, PrometheusServiceLevel, ConfigMap, Cluster, NetworkPolicy). Before, only
+RolloutWatch and the chart's composed default (ServiceAccount) were named, so Crossplane's writes to an SLO, a PostgreSQL
+and the objects composed from them were recorded as out-of-band changes. The rule set's version is now 2026.12.14.
+
+| Default now | Restore the old behaviour with |
+| --- | --- |
+| composites RolloutWatch, SLO, PostgreSQL; composed ServiceAccount, PrometheusServiceLevel, ConfigMap, Cluster, NetworkPolicy | no `cluster.yaml` key: edit the template |
+
 ## The gated set sets `clearance.hangar.io/parent-source` (Clearance CF-19)
 
 With `clearance.gate.agent.gatedSet: true`, `tenant-onboarding-gated` now writes the annotation

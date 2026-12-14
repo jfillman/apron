@@ -41,9 +41,14 @@ spec:
           # Hangar's rule set, set here rather than left to chart defaults (clearance OS-10 moved Hangar's names out of the
           # chart): the name and version every assessment carries, and Crossplane's composer of the platform's RolloutWatch.
           name: observe-hangar
-          version: "2026.11.7"
+          version: "2026.12.14"
           crossplaneSubject: system:serviceaccount:crossplane-system:crossplane
-          crossplaneCompositeKinds: [RolloutWatch]
+          # Airframe's composites in an app's namespace, and what their compositions create there (the chart matches a composed
+          # object by its owner reference to one of these composites): RolloutWatch composes a ServiceAccount, SLO a
+          # PrometheusServiceLevel and a ConfigMap (sloth), PostgreSQL a Cluster and a NetworkPolicy (CloudNativePG). The chart's
+          # composed default is [ServiceAccount] alone, so a Crossplane write to the others read as out-of-band.
+          crossplaneCompositeKinds: [RolloutWatch, SLO, PostgreSQL]
+          crossplaneComposedKinds: [ServiceAccount, PrometheusServiceLevel, ConfigMap, Cluster, NetworkPolicy]
           # The chart's default, set so the calico rule below names the same list (render.py CLEARANCE_OBSERVE_GOVERNED_NAMESPACES).
           extraGovernedNamespaces: [kube-system]
 #@if not _observeOwnDefaults
