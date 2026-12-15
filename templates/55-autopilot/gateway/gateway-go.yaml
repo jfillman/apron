@@ -1,6 +1,5 @@
 # The gateway, in Go (autopilot A-9; docs/admin/go-gateway-release.md in the autopilot repo). Rendered INSTEAD of gateway.yaml when
-# cluster.yaml says `autopilot.gateway.implementation: go` (templates/MANIFEST); the default is the Python gateway and this file is not
-# rendered. Same Deployment name, labels, ServiceAccount, Services and ports, so every caller (run pods, Tower, the Gateway route, the
+# `autopilot.gateway.implementation` is `go`, the default (templates/MANIFEST); `python` renders gateway.yaml instead. Same Deployment name, labels, ServiceAccount, Services and ports, so every caller (run pods, Tower, the Gateway route, the
 # Clearance core's policies, the NetworkPolicies in networkpolicy.yaml) is unchanged. Same database (autopilot-pg): the Go gateway uses
 # the Python gateway's tables and writer lock, so a switch back is a render, not a migration.
 #
