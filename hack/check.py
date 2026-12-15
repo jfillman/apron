@@ -428,9 +428,9 @@ def violations(v, fleet=None):
                 "Clearance reads people-dex's keys over https through Bundle hangar-cluster-ca-with-public-roots, which needs trust-manager's default package")
     # cert-manager's DNS-01 propagation self-check resolvers (docs/cert-manager.md)
     out.extend(certmanager_dns01_problems(v))
-    # SEC-4: function-dex v0.1.13 serves and calls Dex's admin gRPC over mutual TLS from hangar-cluster-ca, with no plaintext fallback.
+    # SEC-4: function-dex v0.1.13 and later serve and call Dex's admin gRPC over mutual TLS from hangar-cluster-ca, with no plaintext fallback.
     if on("components.dex") and not on("components.clusterCA"):
-        add("components.dex needs components.clusterCA: function-dex v0.1.13 takes Dex's admin gRPC (5557) over mutual TLS from the cluster CA "
+        add("components.dex needs components.clusterCA: function-dex v0.1.13 and later take Dex's admin gRPC (5557) over mutual TLS from the cluster CA "
             "(ClusterIssuer hangar-cluster-ca) and has no plaintext fallback, so attach fails with DexAttachFailed; set components.clusterCA: true "
             "(with components.certManager and components.trustManager), or components.dex: false to run without Dex")
     if on("components.clusterCA") and not (on("components.certManager") and on("components.trustManager")):

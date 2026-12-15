@@ -611,6 +611,11 @@ spec:
     # composition writes clearanceGate: true into the tenant's identity.yaml. Nothing else changed.
     # 2026-11-29: v0.3.177 -> v0.3.179. airframe#153 (I-90): the postgresql composition sets CNPG max_connections by size
     # (small 100, medium 200, large 400); v0.3.178 changed only the cluster-registry chart. Nothing else changed.
+    # 2026-12-15: v0.3.180 -> v0.3.181. airframe#167 (SEC-12): the Dex XRD gains spec.rotation (integer, minimum 0,
+    # default 0; a CEL rule allows a non-zero value in mode attach only) and status.observedRotation, read and written by
+    # function-dex v0.1.14 (functions.yaml). The rest of this tag's XRD and Composition changes are text only
+    # (airframe#160 and #161): XRD descriptions, a SecretStore catalog-exclusion annotation and comments inside
+    # Composition templates; every included file parses to the same objects otherwise.
     targetRevision: @@AIRFRAME_CATALOG_VERSION@@
     path: .
     directory:
