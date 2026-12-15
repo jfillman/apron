@@ -17,7 +17,8 @@ What to do before the next render of a cluster with `components.autopilot`:
   autopilot's `docs/admin/go-gateway-release.md` (README, "The Autopilot gateway", has the settings).
 - **It is new:** add the settings `apron check` names.
 
-`apron check` refuses a render that would switch to Go without the cluster's own settings, so no cluster changes gateway unnoticed.
+`apron check` refuses a render that would switch to Go while one of the cluster's own settings is missing. A cluster that runs Python and
+already has all of them prepared would switch on its next render, so set `implementation: python` there before you render.
 
 | Default now | Restore the old behaviour with |
 | --- | --- |
