@@ -6,7 +6,7 @@ module apron.test/appset
 go 1.26.3
 
 require (
-	github.com/argoproj/argo-cd/v3 v3.5.0
+	github.com/argoproj/argo-cd/v3 v3.5.4
 	github.com/go-logr/logr v1.4.3
 	github.com/sirupsen/logrus v1.9.4
 	k8s.io/api v0.36.1
