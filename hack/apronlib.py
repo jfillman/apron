@@ -746,7 +746,7 @@ def clearance_https_defaults(v):
         if get(v, key) is None:  # an explicit "" is the cluster's own choice (the restore value), so it stays
             set_dotted(v, key, value)
 
-    # SEC-4: function-dex v0.1.13 needs the cluster CA for Dex's mutual-TLS admin API, so components.dex with cert-manager defaults it on too
+    # SEC-4: function-dex v0.1.13 and later need the cluster CA for Dex's mutual-TLS admin API, so components.dex with cert-manager defaults it on too
     # (an explicit components.clusterCA: false is refused by check.py, not overridden).
     if not (on("components.certManager") and (on("components.clearance") or on("components.dex"))):
         return

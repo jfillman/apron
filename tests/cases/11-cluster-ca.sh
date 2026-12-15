@@ -7,7 +7,7 @@ echo "== 1-ca. trust-manager and the cluster CA (A-19)"
 # the CA is ECDSA P-256 with its key never rotated, and the Bundle writes ConfigMap hangar-cluster-ca (key ca.crt) to every namespace.
 # SEC-3c: dev has Clearance and cert-manager, so both default on there; prod (no Clearance) keeps them off.
 expect "${LAB}/dev" "dev/kiac default" '10-crds-operators/trust-manager/application.yaml' '10-crds-operators/cluster-ca/ca.yaml'
-# SEC-4: prod (no Clearance, but Dex) defaults the CA on too: function-dex v0.1.13 needs it
+# SEC-4: prod (no Clearance, but Dex) defaults the CA on too: function-dex v0.1.13 and later need it
 expect "${LAB}/prod" "prod/kind default (Dex needs the CA)" '10-crds-operators/trust-manager/application.yaml' '10-crds-operators/cluster-ca/ca.yaml'
 CAD="${TMP}/cluster-ca"
 new "${CAD}/on" dev hangar-dev kiac --repo-url https://github.com/acme/gitops-cluster-hangar-dev --scm-owner acme --tower-cluster hangar-prod \
@@ -69,7 +69,7 @@ expect "${CAD}/on" "dev trustManager + clusterCA" '10-crds-operators/function-de
 # SEC-3c/SEC-4: dev defaults the cluster CA on (Clearance or Dex, with cert-manager), so the dex client certificate renders by default there and on prod.
 expect "${LAB}/dev" "dev/kiac default (cluster CA on by default)" '10-crds-operators/function-dex-client/certificate.yaml' '10-crds-operators/crossplane/function-dex-runtime.yaml'
 expect "${LAB}/prod" "prod/kind default (Dex needs the CA)" '10-crds-operators/function-dex-client/certificate.yaml' '10-crds-operators/crossplane/function-dex-runtime.yaml'
-# SEC-4: function-dex v0.1.13 has no plaintext fallback, so Dex without the cluster CA is refused (components.dex: false is the way out)
+# SEC-4: function-dex v0.1.13 and later have no plaintext fallback, so Dex without the cluster CA is refused (components.dex: false is the way out)
 new "${CAD}/noca" dev hangar-dev kiac --repo-url https://github.com/acme/gitops-cluster-hangar-dev --scm-owner acme --tower-cluster hangar-prod \
   --set components.clusterCA=false
 out="$(python3 hack/render.py --cluster "${CAD}/noca/cluster.yaml" 2>&1)" && bad "components.dex without components.clusterCA rendered" \

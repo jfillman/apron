@@ -126,7 +126,14 @@ spec:
   # with no plaintext fallback: the function reads its client certificate from /etc/function-dex/tls (function-dex-client-cert
   # and function-dex-runtime, components.dex with components.clusterCA) and attach fails with DexAttachFailed without it.
   # Published by CI (function-dex-ci); multi-arch (amd64 + arm64, skopeo-verified).
-  package: @@REGISTRY_HOST@@/@@REGISTRY_OWNER@@/function-dex:v0.1.13
+  # 2026-12-15: v0.1.13 -> v0.1.14 (airframe#167, SEC-12): attach mode rotates the client secret when the Dex XR's
+  # spec.rotation differs from status.observedRotation (GetClient, DeleteClient, CreateClient with every field carried
+  # over and a new secret), writes it to the credentials Secret and records status.observedRotation; a failure is
+  # DexRotationFailed and is retried. An XR that never sets spec.rotation (default 0) is never rotated. Needs the Dex XRD
+  # from versions.airframe.catalog v0.3.181 for spec.rotation and status.observedRotation. Same admin API connection
+  # and client certificate as v0.1.13: no new args, RBAC or runtime config. Published by CI (function-dex-ci);
+  # multi-arch (amd64 + arm64, skopeo-verified).
+  package: @@REGISTRY_HOST@@/@@REGISTRY_OWNER@@/function-dex:v0.1.14
 #@end
 #@if components.dex and components.clusterCA
   # SEC-4: the function's client certificate, mounted by function-dex-runtime.yaml (the Dex admin API takes mutual TLS).
