@@ -288,7 +288,7 @@ def tokens(v):
 
 
 def autopilot_go_selected(g):
-    """True when cluster.yaml says autopilot.gateway.implementation: go (default and anything else: the Python gateway)."""
+    """True when the Go gateway renders: autopilot.gateway.implementation is go, the default with components.autopilot (apronlib)."""
     return (g("autopilot.gateway.implementation", None) or "python") == "go"
 
 
@@ -304,7 +304,7 @@ def autopilot_provider_version(g):
 
 def autopilot_go_tokens(g):
     """The Go gateway's settings (autopilot.gateway.go.*; docs/clusters-file.md). Always computed, rendered only by the
-    templates MANIFEST selects when autopilot.gateway.implementation is go (55-autopilot/gateway/*-go.yaml)."""
+    templates MANIFEST selects when autopilot.gateway.implementation is go, the default (55-autopilot/gateway/*-go.yaml)."""
     go = "autopilot.gateway.go"
     lst = lambda k: ",".join(str(x) for x in (g(f"{go}.{k}", None) or []))  # noqa: E731
     host, owner = g("registry.host", ""), g("registry.owner", "")

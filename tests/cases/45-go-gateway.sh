@@ -2,7 +2,7 @@
 # group: render
 # secs: 28
 # needs: eks
-echo "== 3b. the Go gateway (autopilot.gateway.implementation): off by default, the same Services when on"
+echo "== 3b. the Autopilot gateway (autopilot.gateway.implementation): go by default, the same Services with python"
 GO_SETTINGS='  gateway:
     implementation: go
     # SEC-11: https is the default; these tests cover the http restore (47 covers the https default and refusals).
@@ -11,27 +11,46 @@ GO_SETTINGS='  gateway:
     go:
       tag: gateway-go-v0.7.0
       digest: sha256:42a47dbb0ddd3d8b874910064abe57413dfaa5813db6d841f217e419c5d04c53
+      migrateJob: false
       brokerUrl: https://broker.example.dev
       githubOwners: [acme]
       airframeUpperClusters: [eks-prod]
       agentXRs: {namespaces: [app-gate-api-cicd], names: {gate-reader: app-gate-api-cicd}}
       egress: {apiServerCIDRs: [203.0.113.10/32]}
       plainHttp: {glidepath: true, logs: true, jwks: true, clearanceApi: true}'
-# unset and `python` render the same bytes (the default is the Python gateway and read API, as before)
-mkdir -p "${K}/gopy" "${K}/go" "${K}/pyx"
-cp "${K}/dev/cluster.yaml" "${K}/pyx/cluster.yaml"
-printf 'autopilot:\n  people: [alice, bob]\n  customImages: ["ghcr.io/acme/*@sha256:*"]\n' >>"${K}/pyx/cluster.yaml"
-cp "${K}/pyx/cluster.yaml" "${K}/gopy/cluster.yaml"
-printf '  gateway: {implementation: python}\n' >>"${K}/gopy/cluster.yaml"
-cp "${K}/pyx/cluster.yaml" "${K}/go/cluster.yaml"
+# people/: eks-dev with an open `autopilot:` block and no implementation; each cluster below is it plus a `gateway:` block
+mkdir -p "${K}/people" "${K}/gounset" "${K}/go" "${K}/pyx"
+python3 - "${K}/dev/cluster.yaml" >"${K}/people/cluster.yaml" <<'PY0'
+import sys
+sys.path.insert(0, "hack")
+from apronlib import dumps_yaml, load_yaml
+c = load_yaml(sys.argv[1])
+c.pop("autopilot")
+print(dumps_yaml(c))
+PY0
+printf 'autopilot:\n  people: [alice, bob]\n  customImages: ["ghcr.io/acme/*@sha256:*"]\n' >>"${K}/people/cluster.yaml"
+cp "${K}/people/cluster.yaml" "${K}/pyx/cluster.yaml"
+printf '  gateway: {implementation: python}\n' >>"${K}/pyx/cluster.yaml"
+cp "${K}/people/cluster.yaml" "${K}/go/cluster.yaml"
+cp "${K}/people/cluster.yaml" "${K}/gounset/cluster.yaml"
+# the default: no implementation, no image and no migrateJob said, only what a cluster must say
+grep -v '^    implementation: go$\|^      tag: \|^      digest: \|^      migrateJob: ' <<<"${GO_SETTINGS}" >>"${K}/gounset/cluster.yaml"
 printf '%s\n' "${GO_SETTINGS}" >>"${K}/go/cluster.yaml"
-render_ok "${K}/pyx" "eks-dev (people), Go switch unset"
-render_ok "${K}/gopy" "eks-dev (people), implementation: python"
+render_ok "${K}/pyx" "eks-dev (people), implementation: python"
+render_ok "${K}/gounset" "eks-dev (people), implementation unset"
 render_ok "${K}/go" "eks-dev (people), implementation: go"
-if diff -r -x cluster.yaml "${K}/pyx" "${K}/gopy" >/dev/null; then ok "implementation: python renders byte-identically to the switch unset"; else bad "implementation: python differs from unset"; fi
-expect "${K}/pyx" "switch unset" 55-autopilot/gateway/gateway.yaml 55-autopilot/gateway/autopilot-api.yaml '!55-autopilot/gateway/gateway-go.yaml' \
+expect "${K}/gounset" "implementation unset" 55-autopilot/gateway/gateway-go.yaml 55-autopilot/gateway/autopilot-api-go.yaml 55-autopilot/gateway/gateway-go-extras.yaml \
+  55-autopilot/gateway/gateway-go-egress.yaml 55-autopilot/gateway/gateway-go-migrate.yaml '!55-autopilot/gateway/gateway.yaml' '!55-autopilot/gateway/autopilot-api.yaml'
+if diff -rq -x cluster.yaml -x .apron-rendered -x gateway-go-migrate.yaml "${K}/gounset" "${K}/go"; then ok "implementation unset renders the go render, plus the migrate Job"; else bad "implementation unset differs from go by more than the migrate Job"; fi
+PIN="$(python3 -c 'import sys; sys.path.insert(0, "hack"); from apronlib import load_yaml; p = load_yaml("versions.yaml")["versions"]["autopilot"]["gatewayGo"]; print(p["tag"] + "@" + p["digest"])')"
+for f in gateway-go.yaml autopilot-api-go.yaml gateway-go-migrate.yaml; do
+  if grep -qF "/autopilot-gateway-go:${PIN}" "${K}/gounset/55-autopilot/gateway/${f}"; then ok "implementation unset: ${f} runs the image versions.yaml pins"; else bad "implementation unset: ${f} does not run ${PIN}"; fi
+done
+refuse "the default gateway without a cluster's own settings" "${K}/people" '  gateway: {go: {githubOwners: [acme]}}'
+refuse "a Go tag without its digest (Apron's pin does not complete it)" "${K}/go" 'autopilot: {gateway: {go: {tag: gateway-go-v0.7.0, digest: ""}}}'
+expect "${K}/pyx" "implementation: python" 55-autopilot/gateway/gateway.yaml 55-autopilot/gateway/autopilot-api.yaml '!55-autopilot/gateway/gateway-go.yaml' \
   '!55-autopilot/gateway/autopilot-api-go.yaml' '!55-autopilot/gateway/gateway-go-extras.yaml' '!55-autopilot/gateway/gateway-go-egress.yaml' '!55-autopilot/gateway/gateway-go-migrate.yaml'
-if grep -rq 'autopilot-gateway-go\|gateway-go-v' "${K}/pyx" --exclude=cluster.yaml; then bad "Go image named with the switch unset"; else ok "the Go image is named nowhere with the switch unset"; fi
+if grep -rq 'autopilot-gateway-go\|gateway-go-v' "${K}/pyx" --exclude=cluster.yaml; then bad "python: Go image named"; else ok "python: the Go image is named nowhere"; fi
 G="${K}/go/55-autopilot/gateway"
 expect "${K}/go" "implementation: go" 55-autopilot/gateway/gateway-go.yaml 55-autopilot/gateway/autopilot-api-go.yaml 55-autopilot/gateway/gateway-go-extras.yaml \
   55-autopilot/gateway/gateway-go-egress.yaml '!55-autopilot/gateway/gateway.yaml' '!55-autopilot/gateway/autopilot-api.yaml' '!55-autopilot/gateway/gateway-go-migrate.yaml'
@@ -253,19 +272,17 @@ fi
 if grep -rqE 'hostAliases|\.local\b|192\.168\.|10\.0\.0\.[0-9]+' "${G}/gateway-go.yaml" "${G}/autopilot-api-go.yaml" "${G}/gateway-go-extras.yaml"; then bad "go on eks: a lab-only value was rendered"; else ok "go on eks: no hostAliases, .local host or LAN address"; fi
 # the lab renders hostAliases only where the Python gateway does (a lab runtime with tower.hostAliasIP)
 mkdir -p "${K}/gomig"
-cp "${K}/go/cluster.yaml" "${K}/gomig/cluster.yaml"
-printf '%s\n' '  # migrate as a PreSync hook' >>"${K}/gomig/cluster.yaml"
-sed -i.bak 's/^      plainHttp: /      migrateJob: true\n      plainHttp: /' "${K}/gomig/cluster.yaml" && rm -f "${K}/gomig/cluster.yaml.bak"
+sed 's/^      migrateJob: false$/      migrateJob: true/' "${K}/go/cluster.yaml" >"${K}/gomig/cluster.yaml"
 render_ok "${K}/gomig" "go with migrateJob"
 expect "${K}/gomig" "go with migrateJob" 55-autopilot/gateway/gateway-go-migrate.yaml
 if grep -q 'argocd\.argoproj\.io/hook' "${K}/gomig/55-autopilot/gateway/gateway-go-migrate.yaml"; then bad "go: the migrate file has an Argo CD hook annotation (hooks are dropped from partial syncs, argo-cd#28701)"; else ok "go: the migrate Job and policy are ordinary resources, not hooks"; fi
 has "${K}/gomig/55-autopilot/gateway/gateway-go-migrate.yaml" 'args: \[migrate\]' "go: the migrate Job runs migrate"
 # the core registers the Go image's tag as the gateway's provider version
 has "${K}/go/55-clearance/clearance/application.yaml" '"version": "gateway-go-v0\.7\.0"' "go: the Clearance core registers the Go image's tag as the provider version"
-has "${K}/pyx/55-clearance/clearance/application.yaml" '"version": "gateway-v' "default: the provider version is still the Python gateway's"
+has "${K}/pyx/55-clearance/clearance/application.yaml" '"version": "gateway-v' "python: the provider version is the Python gateway's"
 # A-9 S9 step 1 ("prepare"): migrateJob with the Python gateway still serving renders the Job and its NetworkPolicy and nothing else
 mkdir -p "${K}/pymig"
-cp "${K}/pyx/cluster.yaml" "${K}/pymig/cluster.yaml"
+cp "${K}/people/cluster.yaml" "${K}/pymig/cluster.yaml"
 printf '%s\n' '  gateway:' '    implementation: python' '    go:' '      tag: gateway-go-v0.7.0' \
   '      digest: sha256:42a47dbb0ddd3d8b874910064abe57413dfaa5813db6d841f217e419c5d04c53' '      migrateJob: true' >>"${K}/pymig/cluster.yaml"
 render_ok "${K}/pymig" "implementation: python + migrateJob (step 1)"
@@ -273,8 +290,8 @@ expect "${K}/pymig" "step 1" 55-autopilot/gateway/gateway.yaml 55-autopilot/gate
   '!55-autopilot/gateway/gateway-go.yaml' '!55-autopilot/gateway/autopilot-api-go.yaml' '!55-autopilot/gateway/gateway-go-extras.yaml' '!55-autopilot/gateway/gateway-go-egress.yaml'
 d="$(diff -rq -x cluster.yaml -x .apron-rendered "${K}/pyx" "${K}/pymig" || true)"
 if [ "$(wc -l <<<"${d}" | tr -d ' ')" = 1 ] && [[ "${d}" == "Only in ${K}/pymig/55-autopilot/gateway: gateway-go-migrate.yaml" ]]; then
-  ok "step 1: the only difference from the switch unset is the migrate file (the Python gateway, read API and everything else are byte-identical)"
-else bad "step 1: differences from the switch unset, want only gateway-go-migrate.yaml: ${d}"; fi
+  ok "step 1: the only difference from plain python is the migrate file (the Python gateway, read API and everything else are byte-identical)"
+else bad "step 1: differences from plain python, want only gateway-go-migrate.yaml: ${d}"; fi
 M="${K}/pymig/55-autopilot/gateway/gateway-go-migrate.yaml"
 has "${M}" 'image: [^ ]*/autopilot-gateway-go:gateway-go-v0\.7\.0@sha256:42a47dbb0ddd3d8b874910064abe57413dfaa5813db6d841f217e419c5d04c53$' "step 1: the migrate Job pins the Go image by tag and digest"
 has "${M}" 'args: \[migrate\]' "step 1: the Job runs migrate"
@@ -300,5 +317,5 @@ fi
 if grep -c 'kind: Deployment\|kind: Service$' "${M}" | grep -qv '^0$'; then bad "step 1: the migrate file renders a Deployment or Service"; else ok "step 1: the migrate file renders no Deployment or Service"; fi
 if grep -rl 'autopilot-gateway-go\|gateway-go-v' "${K}/pymig" --exclude=cluster.yaml | grep -qv 'gateway-go-migrate.yaml$'; then bad "step 1: the Go image is named outside the migrate file"; else ok "step 1: the Go image is named only in the migrate file"; fi
 has "${K}/pymig/55-clearance/clearance/application.yaml" '"version": "gateway-v' "step 1: the core still registers the Python gateway's version"
-refuse "migrateJob (python) without go.digest" "${K}/pyx" '  gateway: {go: {tag: gateway-go-v0.7.0, migrateJob: true}}'
-refuse "migrateJob (python) without go.tag" "${K}/pyx" '  gateway: {go: {digest: sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc, migrateJob: true}}'
+refuse "migrateJob (python) without go.digest" "${K}/people" '  gateway: {implementation: python, go: {tag: gateway-go-v0.7.0, migrateJob: true}}'
+refuse "migrateJob (python) without go.tag" "${K}/people" '  gateway: {implementation: python, go: {digest: sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc, migrateJob: true}}'

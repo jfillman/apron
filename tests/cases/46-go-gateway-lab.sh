@@ -12,10 +12,11 @@ if grep -rq 'autopilot-gateway-go\|gateway-go-v\|autopilot-gateway-migrate' "${P
 # A-9 S9 step 2 ("switch") on a lab: the Go gateway serves, the Python Deployments are gone, the lab alias is the one the Python gateway had,
 # the migrate Job runs as the PreSync step before the switch, and no egress policy renders (egress.enabled: false, as the Python gateway has none)
 LG="${TMP}/labgo"; mkdir -p "${LG}/py" "${LG}/go"
-new "${LG}/py" dev lab-go kiac --repo-url https://github.com/acme/g --scm-owner acme --tower-cluster lab-prod \
+GATEWAY_UNSET=1 new "${LG}/py" dev lab-go kiac --repo-url https://github.com/acme/g --scm-owner acme --tower-cluster lab-prod \
   --set tower.hostAliasIP=192.0.2.5 --set components.autopilot=true --set components.serviceCatalog.enabled=true --set components.serviceCatalog.scope=full
 printf '%s\n' 'autopilot:' '  people: [alice]' >>"${LG}/py/cluster.yaml"
 cp "${LG}/py/cluster.yaml" "${LG}/go/cluster.yaml"
+printf '  gateway: {implementation: python}\n' >>"${LG}/py/cluster.yaml"
 printf '%s\n' '  gateway:' '    implementation: go' '    go:' '      tag: gateway-go-v0.7.0' \
   '      digest: sha256:42a47dbb0ddd3d8b874910064abe57413dfaa5813db6d841f217e419c5d04c53' '      migrateJob: true' '      registeredVersion: held' \
   '      brokerUrl: http://broker.platform-system.svc:8080' '      githubOwners: [acme]' '      airframeUpperClusters: [lab-prod]' \

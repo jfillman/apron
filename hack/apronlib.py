@@ -705,6 +705,7 @@ def derive(v):
     if get(v, "tower.domain"):
         default("tower.baseUrl", f"http://backstage.{get(v, 'tower.domain')}")
     clearance_https_defaults(v)
+    autopilot_gateway_defaults(v)
     return v
 
 
@@ -730,6 +731,25 @@ def in_cluster_clearance_https(url):
     if host.endswith((".svc", ".svc.cluster.local")) or re.fullmatch(r"clearance-(core|api)(\.[a-z0-9-]+)?", host):
         return host
     return ""
+
+
+def autopilot_gateway_defaults(v):
+    """The one place the Autopilot gateway's defaults live; derive() calls it, so render, MANIFEST and check see the same values.
+    With components.autopilot: implementation is go unless cluster.yaml says otherwise, and Go's migrate Job is on (serve and api
+    refuse to start until it has made their indexes). The Go image is Apron's own pin (versions.autopilot.gatewayGo) wherever it is
+    rendered, and only when cluster.yaml names neither tag nor digest: half a pin is refused by check, never completed."""
+    if not get(v, "components.autopilot"):
+        return
+    gw = "autopilot.gateway"
+    if get(v, f"{gw}.implementation") in (None, ""):
+        set_dotted(v, f"{gw}.implementation", "go")
+    is_go = get(v, f"{gw}.implementation") == "go"
+    if is_go and get(v, f"{gw}.go.migrateJob") is None:
+        set_dotted(v, f"{gw}.go.migrateJob", True)
+    if (is_go or get(v, f"{gw}.go.migrateJob")) and not get(v, f"{gw}.go.tag") and not get(v, f"{gw}.go.digest"):
+        for k in ("tag", "digest"):
+            if get(v, f"versions.autopilot.gatewayGo.{k}"):
+                set_dotted(v, f"{gw}.go.{k}", get(v, f"versions.autopilot.gatewayGo.{k}"))
 
 
 def clearance_https_defaults(v):

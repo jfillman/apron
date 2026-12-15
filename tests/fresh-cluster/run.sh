@@ -81,7 +81,8 @@ OBSERVABILITY="${FRESH_OBSERVABILITY:-false}"
 cluster_yaml() { # cluster_yaml [extra new_cluster.py flags]: this test's cluster.yaml on stdout
   python3 "${APRON}/hack/new_cluster.py" --profile dev --name "${NAME}" --runtime kind \
     --repo-url "${REPO_URL}" --tenants-repo "${TENANTS_URL}" --scm-owner "${OWNER}" --tower-cluster "${NAME}" \
-    --set "clearance.feedReaders=[{principal: fresh-remote/clearance-system/clearance-argocd-agent, cluster: fresh-remote}]" "$@"
+    --set "clearance.feedReaders=[{principal: fresh-remote/clearance-system/clearance-argocd-agent, cluster: fresh-remote}]" \
+    --set "autopilot.gateway.go={brokerUrl: 'http://cdevents-broker-auth.platform-system.svc:8080', githubOwners: [${OWNER}], airframeUpperClusters: [${NAME}], agentXRs: {namespaces: [autopilot-runs]}, plainHttp: {glidepath: true, broker: true, logs: true, catalog: true}, egress: {enabled: false}}" "$@"
 }
 if [ "${OBSERVABILITY}" = true ]; then
   cluster_yaml >"${REPO}/cluster.yaml"

@@ -3,6 +3,27 @@
 Apron has no tags; each entry is a change to what a render does when `cluster.yaml` says nothing. A key set in `cluster.yaml`
 always wins over a default, and every default below has the value that restores the old behaviour.
 
+## The Autopilot gateway is the Go one
+
+With `components.autopilot`, `autopilot.gateway.implementation` unset now means `go`; it meant `python`. Apron pins the Go image
+(`versions.autopilot.gatewayGo`, gateway-go-v0.7.0) and renders its migrate Job. `python` stays selectable for one more release.
+
+What to do before the next render of a cluster with `components.autopilot`:
+
+- **It already says `implementation: go`:** nothing has to change. Unless `go.migrateJob` is set to `false`, the render gains the
+  migrate Job and its NetworkPolicy; the Job finds its indexes in place and changes nothing. `go.tag` and `go.digest` can be
+  deleted to follow Apron's pin.
+- **It runs the Python gateway:** set `implementation: python` to change nothing now. To move, follow the ordered cutover in
+  autopilot's `docs/admin/go-gateway-release.md` (README, "The Autopilot gateway", has the settings).
+- **It is new:** add the settings `apron check` names.
+
+`apron check` refuses a render that would switch to Go without the cluster's own settings, so no cluster changes gateway unnoticed.
+
+| Default now | Restore the old behaviour with |
+| --- | --- |
+| `autopilot.gateway.implementation: go` | `autopilot.gateway.implementation: python` |
+| `autopilot.gateway.go.migrateJob: true` with `go` | `autopilot.gateway.go.migrateJob: false` |
+
 ## The observer's Crossplane rule covers SLO and PostgreSQL
 
 `57-clearance-observe` (clearance.observe.enabled) now names all three of Airframe's composites in an app's namespace as

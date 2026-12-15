@@ -96,9 +96,9 @@
 50-glidepath/                           components.glidepath
 55-autopilot/                           components.autopilot
 55-autopilot/gateway/routes.yaml      components.autopilot and components.gatewayRoutes
-# The gateway and its read API: the Python ones (default) or the Go ones (cluster.yaml autopilot.gateway.implementation: go, A-9). Same
+# The gateway and its read API: the Go ones (default) or the Python ones (cluster.yaml autopilot.gateway.implementation: python). Same
 # Deployment and Service names, ports and ServiceAccounts; the Go files add RBAC, egress policies and an optional migrate Job.
-# The migrate Job (and the NetworkPolicy that admits it to the database) renders on its own switch, autopilot.gateway.go.migrateJob, with either
+# The migrate Job (and the NetworkPolicy that admits it to the database) renders on its own switch, autopilot.gateway.go.migrateJob (on by default with go), with either
 # implementation: it is the cutover's step 4, which runs while the Python gateway still serves (it changes no traffic).
 55-autopilot/gateway/gateway.yaml          components.autopilot and autopilot.gateway.implementation != 'go'
 55-autopilot/gateway/autopilot-api.yaml    components.autopilot and autopilot.gateway.implementation != 'go'
