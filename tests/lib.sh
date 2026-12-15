@@ -20,6 +20,11 @@ python3 -c 'import yaml' 2>/dev/null && HAVE_YAML=true
 new() { # new DIR PROFILE NAME RUNTIME [more new_cluster.py flags]
   local dir="$1" profile="$2" name="$3" runtime="$4"; shift 4
   mkdir -p "${dir}"
+  # The Go gateway is the default and needs settings only a cluster can give (45-go-gateway.sh has them). A case that is not about the
+  # gateway says python, unless it names an implementation itself or asks for the default with GATEWAY_UNSET=1.
+  if [ "${profile}" = dev ] && [ -z "${GATEWAY_UNSET:-}" ] && ! grep -q 'autopilot\.gateway\.implementation=' <<<"$*"; then
+    set -- "$@" --set autopilot.gateway.implementation=python
+  fi
   python3 hack/new_cluster.py --profile "${profile}" --name "${name}" --runtime "${runtime}" "$@" >"${dir}/cluster.yaml"
 }
 

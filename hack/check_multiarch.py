@@ -36,6 +36,7 @@ DIGEST_KEYS = {
     "versions.clearance.slackImageDigest": "{host}/{owner}/clearance-slack",
     "versions.clearance.grcImageDigest": "{host}/{owner}/clearance-grc",
     "versions.clearance.vantaMockImageDigest": "{host}/{owner}/clearance-vanta-mock",
+    "versions.autopilot.gatewayGo.digest": "{host}/{owner}/autopilot-gateway-go",
     "versions.trustManager.imageDigest": "quay.io/jetstack/trust-manager",
     "versions.trustManager.packageImageDigest": "quay.io/jetstack/trust-pkg-debian-trixie",
 }

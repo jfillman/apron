@@ -4,7 +4,7 @@
 # needs: eks go-gateway
 G="${K}/go/55-autopilot/gateway"
 GD="${K}/dev"
-refuse "go without a tag" "${GD}" 'autopilot: {gateway: {implementation: go}}'
+refuse "go without the cluster's own settings" "${GD}" 'autopilot: {gateway: {implementation: go}}'
 refuse "an unknown implementation" "${GD}" 'autopilot: {gateway: {implementation: rust}}'
 GODIG='sha256:42a47dbb0ddd3d8b874910064abe57413dfaa5813db6d841f217e419c5d04c53'
 GOREST='brokerUrl: https://b.example.dev, githubOwners: [acme], airframeUpperClusters: [eks-prod], agentXRs: {namespaces: [app-a-cicd]}'
@@ -57,7 +57,7 @@ has "${K}/gohttps/55-autopilot/gateway/gateway-go.yaml" 'name: CLEARANCE_API_URL
 has "${K}/gohttps/55-autopilot/gateway/gateway-go.yaml" 'name: CLEARANCE_CA_FILE, value: /etc/clearance-ca/ca\.crt' "go: serve gets CLEARANCE_CA_FILE by default"
 if grep -rq 'name: CLEARANCE_API_ALLOW_HTTP' "${K}/gohttps/55-autopilot/gateway"; then bad "go: CLEARANCE_API_ALLOW_HTTP rendered with an https URL"; else ok "go: no CLEARANCE_API_ALLOW_HTTP with an https URL"; fi
 # the same values, complete, pass: the refusals above are each about the one thing left out
-mkdir -p "${K}/gook" && cp "${GD}/cluster.yaml" "${K}/gook/cluster.yaml" && printf '%s\n' "$(gocfg "tag: gateway-go-v0.7.0, digest: ${GODIG}, ${GOREST}, ${GOEGR}, ${GOHTTP}")" >>"${K}/gook/cluster.yaml"
+mkdir -p "${K}/gook" && python3 tests/merge_yaml.py "${GD}/cluster.yaml" "$(gocfg "tag: gateway-go-v0.7.0, digest: ${GODIG}, ${GOREST}, ${GOEGR}, ${GOHTTP}")" >"${K}/gook/cluster.yaml"
 python3 hack/check.py --cluster "${K}/gook/cluster.yaml" >/dev/null 2>"${TMP}/gook" && ok "go: the complete values pass check" || bad "go: complete values refused: $(cat "${TMP}/gook")"
 # SEC-11 version floor: a Go gateway older than gateway-go-v0.7.0 cannot trust the cluster CA, so it is refused while the Clearance URL is https
 mkdir -p "${K}/gofloor" && python3 tests/merge_yaml.py "${GD}/cluster.yaml" "$(gocfg "tag: gateway-go-v0.6.0, digest: ${GODIG}, ${GOREST}, ${GOEGR}, ${GOHTTPNOCA}")" >"${K}/gofloor/cluster.yaml"

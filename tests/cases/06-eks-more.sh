@@ -6,7 +6,7 @@
 expect "${K}/dev" "eks-dev" '!55-autopilot/sandbox-runtime'
 has "${K}/dev/10-crds-operators/crossplane/function-agentrun-runtime.yaml" "value: '\\{\\}'" "eks-dev: no runtime classes by default"
 has "${LAB}/dev/10-crds-operators/crossplane/function-agentrun-runtime.yaml" "value: '\\{\\}'" "lab: no runtime classes"
-mkdir -p "${K}/gv" && cp "${K}/dev/cluster.yaml" "${K}/gv/cluster.yaml" && printf 'autopilot: {hardenedRuntime: gvisor}\n' >>"${K}/gv/cluster.yaml"
+mkdir -p "${K}/gv" && python3 tests/merge_yaml.py "${K}/dev/cluster.yaml" 'autopilot: {hardenedRuntime: gvisor}' >"${K}/gv/cluster.yaml"
 python3 hack/check.py --cluster "${K}/gv/cluster.yaml" >/dev/null 2>"${TMP}/gv-check" \
   && ok "eks-dev with gvisor: passes check" || bad "eks-dev with gvisor: check: $(cat "${TMP}/gv-check")"
 render_ok "${K}/gv" "eks-dev with gvisor"

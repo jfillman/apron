@@ -324,8 +324,9 @@ def violations(v, fleet=None):
     elif hr and get(v, "runtime.type") in ("kind", "kiac"):
         add(f"autopilot.hardenedRuntime: {get(v, 'runtime.type')} nodes have no gVisor; leave it unset so hardened runs are "
             "Rejected, not scheduled onto nodes without runsc")
-    # The Go gateway (autopilot A-9; docs/clusters-file.md "autopilot.gateway"): off unless implementation is go. Its settings may be
-    # prepared while the Python gateway still runs, so they are checked only when the switch is on.
+    # The Go gateway (autopilot A-9; README "The Autopilot gateway"): the default (apronlib.autopilot_gateway_defaults fills implementation,
+    # the image and migrateJob), python while cluster.yaml says so. Its settings may be prepared while the Python gateway still runs, so
+    # they are checked only when Go is the gateway.
     impl = get(v, "autopilot.gateway.implementation") or "python"
     # The migrate Job (go.migrateJob) is the cutover's step 4 and runs beside the Python gateway: it needs the image, not the switch.
     if get(v, "autopilot.gateway.go.migrateJob") is not None and not isinstance(get(v, "autopilot.gateway.go.migrateJob"), bool):
@@ -339,7 +340,7 @@ def violations(v, fleet=None):
         if not re.fullmatch(r"sha256:[0-9a-f]{64}", str(get(v, f"{mg}.digest") or "")):
             add(f"{mg}.digest must be the image's sha256 digest: migrateJob pins tag and digest")
     if impl not in ("python", "go"):
-        add(f"autopilot.gateway.implementation must be python or go (got {impl!r}); unset means python")
+        add(f"autopilot.gateway.implementation must be python or go (got {impl!r}); unset means go")
     elif impl == "go":
         go = "autopilot.gateway.go"
         if not on("components.autopilot"):
@@ -360,12 +361,17 @@ def violations(v, fleet=None):
                 "autopilot.gateway.clearanceCoreURL and clearanceApiURL")
         if not re.fullmatch(r"sha256:[0-9a-f]{64}", str(get(v, f"{go}.digest") or "")):
             add(f"{go}.digest must be the image's sha256 digest (from the release run's summary): the deployment pins tag and digest")
+        missing = False
         for key, why in (("brokerUrl", "the installation-token broker the repository tools mint a token from (no default: Python's names a lab Service)"),
                          ("githubOwners", "the GitHub owners the pull requests go to"),
                          ("airframeUpperClusters", "the clusters an Airframe flight environment may land on (no default)"),
                          ("agentXRs.namespaces", "the namespaces whose Agent XRs may define agents (the loader reads no other)")):
             if not get(v, f"{go}.{key}"):
+                missing = True
                 add(f"{go}.{key} is required with implementation: go: {why}")
+        if missing:
+            add("autopilot.gateway: go is the default gateway, and only the cluster can say the settings named here (README, \"The Autopilot "
+                "gateway\"). To keep the Python gateway for now, set autopilot.gateway.implementation: python")
         rv = get(v, f"{go}.registeredVersion")
         if rv is not None and not (isinstance(rv, str) and 1 <= len(rv) <= 64):
             add(f"{go}.registeredVersion must be a string of 1 to 64 characters (the provider version the Clearance core registers; unset: go.tag)")
