@@ -35,11 +35,15 @@ mkdir -p "${GA}/fanout" "${GA}/orchestrated"
 { cat "${LAB}/dev/cluster.yaml"; echo 'glidepath: {gateMode: orchestrated}'; } >"${GA}/orchestrated/cluster.yaml"
 render_ok "${GA}/orchestrated" "dev glidepath.gateMode orchestrated"
 [ -f "${GA}/orchestrated/${CPV}" ] || bad "glidepath control plane: the orchestrated render has no ${CPV} to check"
-if python3 -c 'import sys,yaml; d=yaml.safe_load(open(sys.argv[1])); sys.exit(d.get("gates") != {"mode": "orchestrated"})' "${GA}/orchestrated/${CPV}"; then ok "glidepath control plane: gateMode orchestrated reaches gates, and unset gateParallelism is left out"; else bad "glidepath control plane: gateMode orchestrated does not reach gates alone"; fi
+if [ "${HAVE_YAML}" = true ]; then
+  if python3 -c 'import sys,yaml; d=yaml.safe_load(open(sys.argv[1])); sys.exit(d.get("gates") != {"mode": "orchestrated"})' "${GA}/orchestrated/${CPV}"; then ok "glidepath control plane: gateMode orchestrated reaches gates, and unset gateParallelism is left out"; else bad "glidepath control plane: gateMode orchestrated does not reach gates alone"; fi
+fi
 { cat "${LAB}/dev/cluster.yaml"; echo 'glidepath: {gateMode: fanout, gateParallelism: 5}'; } >"${GA}/fanout/cluster.yaml"
 render_ok "${GA}/fanout" "dev glidepath.gateMode fanout with gateParallelism 5"
 [ -f "${GA}/fanout/${CPV}" ] || bad "glidepath control plane: the fanout render has no ${CPV} to check"
-if python3 -c 'import sys,yaml; d=yaml.safe_load(open(sys.argv[1])); sys.exit(d.get("gates") != {"mode": "fanout", "parallelism": 5})' "${GA}/fanout/${CPV}"; then ok "glidepath control plane: gateMode fanout and gateParallelism 5 reach gates"; else bad "glidepath control plane: gateMode fanout and gateParallelism 5 do not reach gates"; fi
+if [ "${HAVE_YAML}" = true ]; then
+  if python3 -c 'import sys,yaml; d=yaml.safe_load(open(sys.argv[1])); sys.exit(d.get("gates") != {"mode": "fanout", "parallelism": 5})' "${GA}/fanout/${CPV}"; then ok "glidepath control plane: gateMode fanout and gateParallelism 5 reach gates"; else bad "glidepath control plane: gateMode fanout and gateParallelism 5 do not reach gates"; fi
+fi
 has "${GA}/warn/${GW}" '^  validationActions: \[Warn, Audit\]$' "glidepath-api: glidepath.sourceIsolation warn warns"
 has "${GA}/warn/${CPV}" '^  sourceIsolationActions: \[Warn, Audit\]$' "glidepath control plane: warn flips Glidepath's own binding too"
 has "${GA}/warn/${GW}" "expression: '\[\"fast\"\]'" "glidepath-api: glidepath.runStorageClasses is the volumeClaimTemplate allowlist"
