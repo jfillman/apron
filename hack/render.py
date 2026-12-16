@@ -1443,6 +1443,30 @@ def gitops_pipeline_provenance(g):
     return v
 
 
+def gate_mode(g):
+    """glidepath.gateMode: fanout or orchestrated (unset or empty = the chart's default, fanout, and the value is left out).
+    orchestrated needs glidepath.gitopsRepoProvenance: default_branch; Glidepath's app chart refuses to render without it, so every
+    app's Application would fail to sync."""
+    v = g("glidepath.gateMode", None)
+    if v in (None, ""):
+        return ""
+    if v not in ("fanout", "orchestrated"):
+        raise ApronError(f"glidepath.gateMode is {v!r}: fanout (default) or orchestrated")
+    if v == "orchestrated" and gitops_pipeline_provenance(g) != "default_branch":
+        raise ApronError("glidepath.gateMode is orchestrated: it needs glidepath.gitopsRepoProvenance: default_branch")
+    return v
+
+
+def gate_parallelism(g):
+    """glidepath.gateParallelism: a whole number from 1 to 99 (unset or empty = the chart's default, 3, and the value is left out)."""
+    v = g("glidepath.gateParallelism", None)
+    if v in (None, ""):
+        return ""
+    if isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= 99:
+        raise ApronError(f"glidepath.gateParallelism is {v!r}: a whole number from 1 to 99, or unset for 3")
+    return str(v)
+
+
 def glidepath_run_tokens(g):
     """glidepath-api's PipelineRun policies (30-policy/kyverno-policies/tower-identity-writes.yaml, pipeline trust T5): the
     per-task accounts of Glidepath's run admission (versions.glidepathRunTasks, checked against the pinned Glidepath by
@@ -1479,6 +1503,9 @@ def glidepath_run_tokens(g):
         "GLIDEPATH_GATE_CONCURRENCY": str(gate_concurrency(g)),
         # Where Pipelines-as-Code reads every gitops repository's .tekton files from (omitted from the values when unset).
         "GLIDEPATH_GITOPS_PROVENANCE": gitops_pipeline_provenance(g),
+        # How every app's gitops repository runs its pull request gates (each omitted from the values when unset).
+        "GLIDEPATH_GATE_MODE": gate_mode(g),
+        "GLIDEPATH_GATE_PARALLELISM": gate_parallelism(g),
         "GLIDEPATH_API_STORAGE_CLASSES": json.dumps(classes),
         "GLIDEPATH_SOURCE_ISOLATION_ACTIONS": "[Deny]" if mode == "deny" else "[Warn, Audit]",
     }

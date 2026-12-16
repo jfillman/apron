@@ -69,6 +69,18 @@ else
   grep -q 'default_branch, source, or unset' "${TMP}/gp-bad-prov/err" && ok "glidepath.gitopsRepoProvenance main is refused" || bad "glidepath.gitopsRepoProvenance main: $(cat "${TMP}/gp-bad-prov/err")"
 fi
 
+# glidepath.gateMode and gateParallelism: a bad value, and orchestrated without default_branch, are refused by the renderer
+gate_bad() {  # <dir> <glidepath map> <message> <label>
+  mkdir -p "${TMP}/$1"
+  { cat "${LAB}/dev/cluster.yaml"; echo "glidepath: $2"; } >"${TMP}/$1/cluster.yaml"
+  if python3 hack/render.py --cluster "${TMP}/$1/cluster.yaml" >/dev/null 2>"${TMP}/$1/err"; then bad "$4 was accepted"; return; fi
+  if grep -q "$3" "${TMP}/$1/err"; then ok "$4 is refused"; else bad "$4: $(cat "${TMP}/$1/err")"; fi
+}
+gate_bad gp-mode-name '{gateMode: both}' 'fanout (default) or orchestrated' "glidepath.gateMode both"
+gate_bad gp-mode-prov '{gateMode: orchestrated, gitopsRepoProvenance: null}' 'needs glidepath.gitopsRepoProvenance: default_branch' "glidepath.gateMode orchestrated without default_branch"
+gate_bad gp-par-0 '{gateParallelism: 0}' 'whole number from 1 to 99' "glidepath.gateParallelism 0"
+gate_bad gp-par-100 '{gateParallelism: 100}' 'whole number from 1 to 99' "glidepath.gateParallelism 100"
+
 # the key's first name, glidepath.gitopsPipelineProvenance, is still read: alone it is used with a warning, next to a different new key it is an error
 mkdir -p "${TMP}/gp-prov-new" "${TMP}/gp-prov-old" "${TMP}/gp-prov-both" "${TMP}/gp-prov-same"
 { cat "${LAB}/dev/cluster.yaml"; echo 'glidepath: {gitopsRepoProvenance: source}'; } >"${TMP}/gp-prov-new/cluster.yaml"
