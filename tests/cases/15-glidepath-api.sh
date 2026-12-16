@@ -16,18 +16,27 @@ if awk '/^itsm:$/{f=1;next} f&&/^  enabled: true$/{ok=1} f&&/^[^ #]/{f=0} END{ex
 if grep -q '^itsm:' "${GA}/noitsm/${CPV}"; then bad "glidepath control plane: no ITSM provider still renders itsm.enabled"; else ok "glidepath control plane: no ITSM provider leaves itsm.enabled out (false)"; fi
 has "${LAB}/dev/${CPV}" '^  concurrencyLimit: 3$' "glidepath control plane: the dev profile queues Pipelines-as-Code runs at 3 per repository"
 mkdir -p "${GA}/nogate"
-{ cat "${LAB}/dev/cluster.yaml"; echo 'glidepath: {gateConcurrency: null, gitopsRepoProvenance: null}'; } >"${GA}/nogate/cluster.yaml"
+{ cat "${LAB}/dev/cluster.yaml"; echo 'glidepath: {gateConcurrency: null, gitopsRepoProvenance: null, gateMode: null}'; } >"${GA}/nogate/cluster.yaml"
 render_ok "${GA}/nogate" "dev glidepath.gateConcurrency and gitopsRepoProvenance unset"
 [ -f "${GA}/nogate/${CPV}" ] || bad "glidepath control plane: the unset render has no ${CPV} to check"
 if grep -q 'pipelinesAsCode:' "${GA}/nogate/${CPV}"; then bad "glidepath control plane: glidepath.gateConcurrency and gitopsRepoProvenance unset still render a pipelinesAsCode block"; else ok "glidepath control plane: unset gateConcurrency and gitopsRepoProvenance leave pipelinesAsCode out"; fi
 has "${LAB}/dev/${CPV}" '^  gitopsRepoProvenance: default_branch$' "glidepath control plane: the dev profile reads gitops repositories' .tekton from the default branch"
 has "${LAB}/dev/${CPV}" '^pipelinesAsCode:$' "glidepath control plane: limit and provenance share one pipelinesAsCode block"
 mkdir -p "${GA}/noprov"
-{ cat "${LAB}/dev/cluster.yaml"; echo 'glidepath: {gitopsRepoProvenance: null}'; } >"${GA}/noprov/cluster.yaml"
+{ cat "${LAB}/dev/cluster.yaml"; echo 'glidepath: {gitopsRepoProvenance: null, gateMode: null}'; } >"${GA}/noprov/cluster.yaml"
 render_ok "${GA}/noprov" "dev glidepath.gitopsRepoProvenance unset"
 [ -f "${GA}/noprov/${CPV}" ] || bad "glidepath control plane: the unset-provenance render has no ${CPV} to check"
 has "${GA}/noprov/${CPV}" '^  concurrencyLimit: 3$' "glidepath control plane: unset gitopsRepoProvenance keeps the concurrency limit"
 if grep -q 'gitopsRepoProvenance' "${GA}/noprov/${CPV}"; then bad "glidepath control plane: glidepath.gitopsRepoProvenance unset still renders gitopsRepoProvenance"; else ok "glidepath control plane: unset glidepath.gitopsRepoProvenance leaves it out"; fi
+# glidepath.gateMode and gateParallelism (GO-6): each mode renders, unset renders neither key
+if grep -q '^gates:' "${GA}/nogate/${CPV}"; then bad "glidepath control plane: unset gateMode and gateParallelism still render a gates block"; else ok "glidepath control plane: unset gateMode and gateParallelism leave gates out"; fi
+has "${LAB}/dev/${CPV}" '^  mode: orchestrated$' "glidepath control plane: the dev profile runs gates orchestrated"
+if grep -q '^  parallelism:' "${LAB}/dev/${CPV}"; then bad "glidepath control plane: the dev profile renders a gates.parallelism it does not set"; else ok "glidepath control plane: unset gateParallelism is left out"; fi
+mkdir -p "${GA}/fanout"
+{ cat "${LAB}/dev/cluster.yaml"; echo 'glidepath: {gateMode: fanout, gateParallelism: 5}'; } >"${GA}/fanout/cluster.yaml"
+render_ok "${GA}/fanout" "dev glidepath.gateMode fanout with gateParallelism 5"
+[ -f "${GA}/fanout/${CPV}" ] || bad "glidepath control plane: the fanout render has no ${CPV} to check"
+if python3 -c 'import sys,yaml; d=yaml.safe_load(open(sys.argv[1])); sys.exit(d.get("gates") != {"mode": "fanout", "parallelism": 5})' "${GA}/fanout/${CPV}"; then ok "glidepath control plane: gateMode fanout and gateParallelism 5 reach gates"; else bad "glidepath control plane: gateMode fanout and gateParallelism 5 do not reach gates"; fi
 has "${GA}/warn/${GW}" '^  validationActions: \[Warn, Audit\]$' "glidepath-api: glidepath.sourceIsolation warn warns"
 has "${GA}/warn/${CPV}" '^  sourceIsolationActions: \[Warn, Audit\]$' "glidepath control plane: warn flips Glidepath's own binding too"
 has "${GA}/warn/${GW}" "expression: '\[\"fast\"\]'" "glidepath-api: glidepath.runStorageClasses is the volumeClaimTemplate allowlist"

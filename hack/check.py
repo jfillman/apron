@@ -871,6 +871,14 @@ def violations(v, fleet=None):
     gp = get(v, "glidepath.gitopsRepoProvenance", None)
     if gp not in (None, "") and gp not in ("default_branch", "source"):
         add(f"glidepath.gitopsRepoProvenance is {gp!r}: default_branch, source, or unset")
+    gm = get(v, "glidepath.gateMode", None)
+    if gm not in (None, "", "fanout", "orchestrated"):
+        add(f"glidepath.gateMode is {gm!r}: fanout (default) or orchestrated")
+    elif gm == "orchestrated" and gp != "default_branch":
+        add("glidepath.gateMode is orchestrated: it needs glidepath.gitopsRepoProvenance: default_branch")
+    gpar = get(v, "glidepath.gateParallelism", None)
+    if gpar not in (None, "") and (isinstance(gpar, bool) or not isinstance(gpar, int) or not 1 <= gpar <= 99):
+        add(f"glidepath.gateParallelism is {gpar!r}: a whole number from 1 to 99, or unset for 3")
     if get(v, "traefik.serviceType") not in ("NodePort", "LoadBalancer", "ClusterIP"):
         add("traefik.serviceType must be NodePort, LoadBalancer or ClusterIP")
     if get(v, "runtime.type") == "kind" and get(v, "traefik.serviceType") != "NodePort":

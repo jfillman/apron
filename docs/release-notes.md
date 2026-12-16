@@ -3,6 +3,23 @@
 Apron has no tags; each entry is a change to what a render does when `cluster.yaml` says nothing. A key set in `cluster.yaml`
 always wins over a default, and every default below has the value that restores the old behaviour.
 
+## The dev profile runs pull request gates orchestrated
+
+With the dev profile, `glidepath.gateMode` unset now means `orchestrated`: a gitops pull request starts one `gates-` run, which
+starts only the gates the change needs. The other profiles keep `fanout`, one PipelineRun per gate.
+
+What to do before the next render of a cluster with the dev profile:
+
+- **It sets `glidepath.gitopsRepoProvenance` to `source` or to nothing:** the render is refused. Remove that setting, or set
+  `gateMode: fanout`.
+- **Otherwise:** the render changes the control plane's values only. Each gitops repository changes when its next resync pull request
+  merges. Run Glidepath's `hack/apply-guardrail-ruleset.sh --mode orchestrated` for that repository right after the merge; until
+  then its pull requests cannot satisfy the required checks. Do one repository at a time.
+
+| Default now (dev profile) | Restore the old behaviour with |
+| --- | --- |
+| `glidepath.gateMode: orchestrated` | `glidepath.gateMode: fanout` |
+
 ## The Autopilot gateway is the Go one
 
 With `components.autopilot`, `autopilot.gateway.implementation` unset now means `go`; it meant `python`. Apron pins the Go image

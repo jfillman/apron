@@ -199,6 +199,21 @@ pipelinesAsCode:
   gitopsRepoProvenance: @@GLIDEPATH_GITOPS_PROVENANCE@@
 #@end
 
+#@if glidepath.gateMode or glidepath.gateParallelism
+# How every app's gitops repository runs its pull request gates (glidepath docs/admin/release-guardrails.md, "Orchestrated mode").
+# Charts that do not know these values ignore them.
+gates:
+#@end
+#@if glidepath.gateMode
+  # glidepath.gateMode: fanout starts one PipelineRun per gate; orchestrated starts one `gates-` run per pull request, which starts the
+  # gates as child runs. A repository changes when its next resync pull request merges, not when this value syncs.
+  mode: @@GLIDEPATH_GATE_MODE@@
+#@end
+#@if glidepath.gateParallelism
+  # glidepath.gateParallelism: how many gate child runs of one pull request run at once in orchestrated mode.
+  parallelism: @@GLIDEPATH_GATE_PARALLELISM@@
+#@end
+
 # cicdRunAdmission.sourceIsolationActions: the action of Glidepath's cicd-run-source-isolation policy (a Pipelines-as-Code run of a
 # Pipeline that runs repository code must give those tasks to source-runner). glidepath.sourceIsolation (deny by default, warn
 # only while upgrading) also sets the action of glidepath-api's matching policy (30-policy/kyverno-policies/
