@@ -10,6 +10,21 @@ SL="${TMP}/slack-on"
 python3 hack/check.py --cluster "${SL}/cluster.yaml" >/dev/null && ok "slack on passes check" || bad "slack on fails check"
 CC=55-clearance/clearance-config
 expect "${SL}" "slack on" ${CC}/slack-secret.yaml ${CC}/slack-route.yaml ${CC}/slack-tls.yaml 55-identity/people-dex/clearance-slack-secret.yaml
+# The group directory's setting names follow the chart: backstage.* before 0.72.0 (this cluster pins 0.47.1), directory.backstage.* from it on.
+has "${SL}/${CA}" '^        backstage:$' "group directory, chart 0.47.1: backstage.*"
+if grep -q '^        directory:$' "${SL}/${CA}"; then bad "group directory, chart 0.47.1: directory.* rendered"; else ok "group directory, chart 0.47.1: no directory.*"; fi
+new "${TMP}/dir-new" dev hangar-dev kiac --repo-url https://github.com/acme/gitops-cluster-hangar-dev --scm-owner acme --tower-cluster hangar-prod \
+  --set 'clearance.people=[alice]' --set versions.clearance.chart=0.72.0
+render_ok "${TMP}/dir-new" "group directory, chart 0.72.0"
+if python3 - "${TMP}/dir-new/${CA}" <<'PY'
+import sys, yaml
+vals = [s["helm"]["valuesObject"] for d in yaml.safe_load_all(open(sys.argv[1])) if d
+        for s in d["spec"].get("sources", [d["spec"].get("source")]) if (s.get("helm") or {}).get("valuesObject")]
+ok = any((v.get("directory") or {}).get("backstage", {}).get("tokenAudience") == "backstage-catalog" and v["directory"]["backstage"]["url"]
+         and "backstage" not in v for v in vals)
+sys.exit(0 if ok else 1)
+PY
+then ok "group directory, chart 0.72.0: directory.backstage.*, no old names"; else bad "group directory, chart 0.72.0: wrong values"; fi
 has "${SL}/${CA}" '^        slack:$' "slack on: the chart's slack values"
 has "${SL}/${CA}" 'existingSecret: clearance-slack$' "slack on: the Secret is the one the ExternalSecret makes"
 has "${SL}/${CA}" 'idpClientId: clearance-slack$' "slack on: the IdP client id"
@@ -17,7 +32,7 @@ has "${SL}/${CA}" 'idpClientSecret: true' "slack on: the IdP client is confident
 has "${SL}/${CA}" 'transport: socket$' "slack on: Socket Mode by default"
 has "${SL}/${CA}" 'publicUrl: "https://slack\.clearance\.example\.com"' "slack on: the public URL"
 has "${SL}/${CA}" 'slackClientId: "1234\.5678"' "slack on: the Slack client id"
-has "${SL}/${CA}" 'digest: "sha256:814b0eea' "slack on: the image is pinned by digest"
+has "${SL}/${CA}" 'digest: "sha256:f735c3db' "slack on: the image is pinned by digest"
 has "${SL}/${CA}" '"groups": \{"group:default/payments": "C0123456789"\}' "slack on: routes"
 has "${SL}/${CA}" 'webUrl: ""' "slack on: no web UI, no web URL"
 has "${SL}/${CA}" '\{"ip": "192\.0\.2\.10", "hostnames": \["dex\.hangar-dev\.local"\]\}' "slack on: the IdP host alias"
