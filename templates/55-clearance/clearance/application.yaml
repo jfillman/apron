@@ -146,6 +146,15 @@ spec:
 #@if tower.cluster
         # The gate's group directory and app owners: Tower's catalog, with a token for audience backstage-catalog
         # (55-autopilot catalog-token-policy.yaml admits clearance-core and clearance-api).
+#@end
+#@if tower.cluster and not clearanceOldDirectoryValues
+        directory:
+          backstage:
+            url: "@@TOWER_BASE_URL@@"
+            tokenAudience: backstage-catalog
+#@end
+#@if tower.cluster and clearanceOldDirectoryValues
+        # (a chart before 0.72.0: its names for the same settings)
         backstage:
           url: "@@TOWER_BASE_URL@@"
           tokenAudience: backstage-catalog
