@@ -50,8 +50,8 @@ versions:
     # The Go gateway (the default implementation): tag and multi-arch index digest of autopilot's gateway-go-v* release. A cluster can pin its
     # own with autopilot.gateway.go.tag and .digest (both or neither).
     gatewayGo:
-      tag: gateway-go-v0.7.0
-      digest: sha256:42a47dbb0ddd3d8b874910064abe57413dfaa5813db6d841f217e419c5d04c53
+      tag: gateway-go-v0.8.0 # = v0.7.0 + airframe.apply accepts a file it wrote itself, app-provisioner and parachute ask to be started again after a merge, triage-agent starts only on failed stage pipelines (autopilot#139 to #142)
+      digest: sha256:e9cdbb40915a4388190b5b13ee5e56f52d533b0e9f55163594a7db28471c23b5
   glidepath: v0.1.0 # 50-glidepath: control plane, catalog, Rekor values. A cluster can track main with versions: {glidepath: main} in its cluster.yaml
   # The per-task accounts of Glidepath's run admission (glidepath-control-plane values cicdRunAdmission.sourceTasks, pusherTasks,
   # cloudDeployerTasks), which glidepath-api's PipelineRun policy (30-policy/kyverno-policies/tower-identity-writes.yaml) must
