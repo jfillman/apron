@@ -706,6 +706,9 @@ def derive(v):
         default("tower.baseUrl", f"http://backstage.{get(v, 'tower.domain')}")
     clearance_https_defaults(v)
     autopilot_gateway_defaults(v)
+    # 55-clearance names the group directory's settings directory.backstage.* from chart 0.72.0 on; an older chart knows only backstage.*.
+    m = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", str(get(v, "versions.clearance.chart") or ""))
+    v["clearanceOldDirectoryValues"] = bool(m) and tuple(int(x) for x in m.groups()) < (0, 72, 0)
     return v
 
 
