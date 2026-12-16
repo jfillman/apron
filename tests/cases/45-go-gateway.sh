@@ -41,8 +41,11 @@ render_ok "${K}/gounset" "eks-dev (people), implementation unset"
 render_ok "${K}/go" "eks-dev (people), implementation: go"
 expect "${K}/gounset" "implementation unset" 55-autopilot/gateway/gateway-go.yaml 55-autopilot/gateway/autopilot-api-go.yaml 55-autopilot/gateway/gateway-go-extras.yaml \
   55-autopilot/gateway/gateway-go-egress.yaml 55-autopilot/gateway/gateway-go-migrate.yaml '!55-autopilot/gateway/gateway.yaml' '!55-autopilot/gateway/autopilot-api.yaml'
-if diff -rq -x cluster.yaml -x .apron-rendered -x gateway-go-migrate.yaml "${K}/gounset" "${K}/go"; then ok "implementation unset renders the go render, plus the migrate Job"; else bad "implementation unset differs from go by more than the migrate Job"; fi
 PIN="$(python3 -c 'import sys; sys.path.insert(0, "hack"); from apronlib import load_yaml; p = load_yaml("versions.yaml")["versions"]["autopilot"]["gatewayGo"]; print(p["tag"] + "@" + p["digest"])')"
+# The same settings with the image versions.yaml pins, so this comparison holds whatever version that is.
+mkdir -p "${K}/gopin" && sed -e "s|^      tag: .*|      tag: ${PIN%@*}|" -e "s|^      digest: .*|      digest: ${PIN#*@}|" "${K}/go/cluster.yaml" >"${K}/gopin/cluster.yaml"
+render_ok "${K}/gopin" "eks-dev (people), implementation: go with Apron's own pin"
+if diff -rq -x cluster.yaml -x .apron-rendered -x gateway-go-migrate.yaml "${K}/gounset" "${K}/gopin"; then ok "implementation unset renders the go render, plus the migrate Job"; else bad "implementation unset differs from go by more than the migrate Job"; fi
 for f in gateway-go.yaml autopilot-api-go.yaml gateway-go-migrate.yaml; do
   if grep -qF "/autopilot-gateway-go:${PIN}" "${K}/gounset/55-autopilot/gateway/${f}"; then ok "implementation unset: ${f} runs the image versions.yaml pins"; else bad "implementation unset: ${f} does not run ${PIN}"; fi
 done

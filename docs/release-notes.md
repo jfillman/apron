@@ -6,7 +6,7 @@ always wins over a default, and every default below has the value that restores 
 ## The Autopilot gateway is the Go one
 
 With `components.autopilot`, `autopilot.gateway.implementation` unset now means `go`; it meant `python`. Apron pins the Go image
-(`versions.autopilot.gatewayGo`, gateway-go-v0.7.0) and renders its migrate Job. `python` stays selectable for one more release.
+(`versions.autopilot.gatewayGo`) and renders its migrate Job. `python` stays selectable for one more release.
 
 What to do before the next render of a cluster with `components.autopilot`:
 
