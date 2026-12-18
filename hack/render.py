@@ -21,7 +21,7 @@ import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tower_reads import catalog_rules  # noqa: E402
-from apronlib import (client_setting_problem, FOREIGN_CLUSTERS_MIN_CHART, LAB_ONLY_KEYS, ROOT, ApronError, product_domain_problems, clearance_slack_problems, clearance_slack_url, clearance_vanta_mock_problems, evaluate, gate_agent_ceiling,  # noqa: E402
+from apronlib import (client_setting_problem, FOREIGN_CLUSTERS_MIN_CHART, LAB_ONLY_KEYS, ROOT, ApronError, product_domain_problems, product_domain_step, clearance_slack_problems, clearance_slack_url, clearance_vanta_mock_problems, evaluate, gate_agent_ceiling,  # noqa: E402
                       gate_migration_window, gate_rule, get, jwks_url, lab_networking, parse_vkey, resolve, tenant_sync_paused, trusted_ca_problems)
 
 TOKEN = re.compile(r"@@([A-Z0-9_]+)@@")
@@ -582,7 +582,8 @@ def flow_map(d):
     return "{" + ", ".join(f"{k}: {v}" for k, v in d.items()) + "}"
 
 def clearance_product_domain_tokens(g):
-    """The product domain (clearance N-7): the core's and the agent's productDomain, the agent's domainMigration.step and
+    """The product domain (clearance N-7): the core's, the agent's and the audit collector's productDomain, the agent's domainMigration.step
+    (clearance.domainMigration.step; the published core and observe-k8s charts have no domainMigration value) and
     the plugin sidecars' CLEARANCE_PRODUCT_DOMAIN and CLEARANCE_DOMAIN_STEP. Only read under `#@if clearance.productDomain`;
     unset, nothing renders. The product domain's admission policies (`clearance product-domain policy`) are the cutover's,
     not rendered yet (clearance docs/product-domain.md, "The cutover")."""
@@ -591,7 +592,7 @@ def clearance_product_domain_tokens(g):
         raise ApronError(problems[0])
     return {
         "CLEARANCE_PRODUCT_DOMAIN": str(g("clearance.productDomain", "") or ""),
-        "CLEARANCE_DOMAIN_STEP": str(g("clearance.gate.domainStep", None) or 1),
+        "CLEARANCE_DOMAIN_STEP": str(product_domain_step(g)[1] or 1),
     }
 
 
@@ -1537,11 +1538,9 @@ def _client_setting(g, key, default):
 
 
 def clearance_admission_tokens(g):
-    """The Clearance gate on an upper cluster (clearance G-ARGO-2, templates/56-clearance-gate): Warn until
-    clearance.gate.enforce, which flips validationActions and parameterNotFoundAction together (an enforcing binding
-    with no active grant refuses every matched write in a protected namespace)."""
-    enforce = bool(g("clearance.gate.enforce", False))
-    sa = lambda key, d: "system:serviceaccount:" + (g(f"clearance.gate.{key}", None) or d)  # noqa: E731
+    """The Clearance gate on an upper cluster (clearance G-ARGO-2, templates/56-clearance-gate): the wait Job's pins and the
+    accounts the agent chart's own admission policy names. The policy is the chart's (admission.enabled): Warn until
+    clearance.gate.enforce, which the agent Application passes as gate.enforce."""
     # clearance.gate.waitCAConfigMap (I-43, A-17): the ConfigMap (key ca.crt) the wait Job may mount as its CA, the
     # trust-manager Bundle's target in each destination namespace. Unset: the policy renders byte for byte as before and
     # refuses any second volume. Only read under `#@if clearance.gate.waitCAConfigMap`; it is a CEL string literal there, so
@@ -1605,33 +1604,15 @@ def clearance_admission_tokens(g):
         # clearance.gate.caConfigMap (A-19): the ConfigMap (key ca.crt) the plugin sidecar (argocd-apps) and the agent
         # (clearance-system) trust as extra roots for an https core and API. Only read under `#@if clearance.gate.caConfigMap`.
         "CLEARANCE_GATE_CA_CONFIGMAP": gate_ca or "",
-        # The CEL test of the wait Job's CLEARANCE_URL. With clearance.gate.previousURL set (one release only) it is a list of the
-        # current and the previous URL, so a wait Job or cached manifest made before a clearance.gate.url change keeps working
-        # where the policy enforces. Unset: the single-URL test, byte for byte as before.
-        "CLEARANCE_GATE_URL_MATCH": (
-            "variables.waitctr.env[0].value in ['%s', '%s']" % (gate_url, prev_url) if prev_url
-            else "variables.waitctr.env[0].value == '%s'" % gate_url),
-        "CLEARANCE_GATE_ACTIONS": "[Deny, Audit]" if enforce else "[Warn, Audit]",
-        "CLEARANCE_GATE_PARAM_NOT_FOUND": "Deny" if enforce else "Allow",
-        # <namespace>:<name> of the service accounts the policies name: Argo CD's apps controller on this cluster, and
-        # the grant-sync agent (the only writer of a ClearanceGrant).
-        "CLEARANCE_GATE_ARGOCD_USER": sa("argocdServiceAccount", "argocd-apps:argocd-application-controller"),
+        # Argo CD's apps controller on this cluster as the agent chart's argocd.applicationControllerServiceAccount
+        # (<namespace>/<name>): the one identity its admission policy lets write a protected namespace.
+        "CLEARANCE_GATE_ARGOCD_SA": (g("clearance.gate.argocdServiceAccount", None) or "argocd-apps:argocd-application-controller").replace(":", "/", 1),
         # The pinned wait image the policy exempts as G-ARGO-4's injected PreSync Job: the same digest reference the
         # plugin injects (versions.clearance.waitImage, required with clearance.gate.enabled); empty = no exemption.
         "CLEARANCE_GATE_WAIT_IMAGE": g("versions.clearance.waitImage", "") or "",
         # The agent chart's waitJob.previousImage (I-59): versions.clearance.previousWaitImage, the same previous digest the
         # exemption and Flight admission admit. Only read under `#@if _agentWaitPreviousImage`.
         "CLEARANCE_GATE_PREVIOUS_WAIT_IMAGE": g("versions.clearance.previousWaitImage", "") or "",
-        # The CEL test of the Job's container image. With versions.clearance.previousWaitImage set (one release only) it is a
-        # list of the new and the previous digest, so a wait Job or cached manifest naming the old digest keeps working once
-        # this policy is deployed. It does not order the roll-out: the policy must update before the sidecar generates the
-        # new image (nothing orders them; the policy syncs in seconds, the repo-server takes minutes). Unset: the
-        # single-image test, as before.
-        "CLEARANCE_GATE_WAIT_IMAGE_MATCH": (
-            "variables.waitctr.image in ['%s', '%s']" % (g("versions.clearance.waitImage", ""), g("versions.clearance.previousWaitImage"))
-            if g("versions.clearance.waitImage", "") and g("versions.clearance.previousWaitImage", "")
-            else "variables.waitctr.image == '%s'" % (g("versions.clearance.waitImage", "") or "")),
-        "CLEARANCE_GATE_AGENT_USER": sa("agentServiceAccount", "clearance-system:clearance-argocd-agent"),
     }
 
 
@@ -1841,7 +1822,7 @@ def rollout_order_flags(g):
 
 def rollout_order_tokens(g):
     """The hook's checks as one JSON document (the Job's CHECKS) and the Deployments its ClusterRole may read. Only read under
-    `#@if _rolloutOrder`. The policy and Deployment names are the ones apron renders (56-clearance-gate/admission.yaml,
+    `#@if _rolloutOrder`. The policy and Deployment names are the ones the agent chart renders (admission.enabled, 56-clearance-gate/agent/application.yaml,
     30-policy/kyverno-policies/flight-images.yaml) and the agent chart's (its Deployment, and clearance-grant-expiry with
     grantExpiry.enabled)."""
     flags = rollout_order_flags(g)

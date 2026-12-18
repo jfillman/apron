@@ -11,12 +11,10 @@ done
 new "${TMP}/ro-lower" dev hangar-dev kiac --repo-url https://github.com/acme/gitops-cluster-hangar-dev --scm-owner acme --tower-cluster hangar-prod "${GATE_SET[@]}"
 render_ok "${TMP}/ro-lower" "gate on a lower zone without lowerZone"
 if grep -qE 'clearance-rollout-order|^    retry:' "${TMP}/ro-lower/${ROF}"; then bad "rollout order on a lower zone without the policies: rendered"; else ok "rollout order on a lower zone without the policies: nothing to order, no hook"; fi
-# On without the agent (only the gate policy to wait for), and on with the agent, grant-expiry and Flight admission.
+# On with the agent (apron check refuses the gate without it, W-40), grant-expiry and Flight admission.
 has "${TMP}/gate/${ROF}" '^        extraObjects:$' "rollout order, gate without the agent: the hook renders"
 has "${TMP}/gate/${ROF}" '\\"policies\\":\[\{\\"name\\":\\"clearance-protected-writes\\"' "rollout order, gate without the agent: the gate policy is checked"
 if grep -E 'name: CHECKS|resourceNames:' "${TMP}/gate/${ROF}" | grep -q 'flight-only-images'; then bad "rollout order without Flight admission: checks flight-only-images"; else ok "rollout order without Flight admission: flight-only-images is not checked"; fi
-has "${TMP}/gate/${ROF}" '\\"agent\\":null' "rollout order, gate without the agent: no agent to wait for"
-has "${TMP}/gate/${ROF}" '^                resourceNames: \["argocd-apps-repo-server"\]$' "rollout order, gate without the agent: reads only the repo-server Deployment"
 i44 ro-full --set clearance.gate.agent.grantExpiry.enabled=true \
   --set registries.flight.host=ghcr.io --set registries.flight.namespace=acme-flight --set promotion.promoter.repo=acme-flight/flight-promoter --set admission.flight.enabled=true
 render_ok "${TMP}/ro-full" "rollout order with the agent, grant-expiry and Flight admission"

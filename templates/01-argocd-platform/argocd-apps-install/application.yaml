@@ -231,7 +231,7 @@ spec:
                 - {name: CLEARANCE_STATUS_URL, value: "@@CLEARANCE_GATE_STATUS_URL@@"}
 #@end
 #@if clearance.gate.enabled and clearance.productDomain
-                # clearance.productDomain and clearance.gate.domainStep (clearance N-7, docs/product-domain.md): which prefixes the plugin
+                # clearance.productDomain and clearance.domainMigration.step (clearance N-7, docs/product-domain.md): which prefixes the plugin
                 # stamps (step 1 the legacy one, 2 both, 3 the domain's). Unset: the legacy prefix only.
                 - {name: CLEARANCE_PRODUCT_DOMAIN, value: "@@CLEARANCE_PRODUCT_DOMAIN@@"}
                 - {name: CLEARANCE_DOMAIN_STEP, value: "@@CLEARANCE_DOMAIN_STEP@@"}

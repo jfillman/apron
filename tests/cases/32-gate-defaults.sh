@@ -30,7 +30,6 @@ new "${TMP}/gate-opt-sa" dev hangar-dev kiac --repo-url https://github.com/acme/
   --set 'clearance.extraProviders=[{name: argocd-agent-dev, version: "0.51.0", principals: ["clearance-system/the-agent"], protection: ["clearance-system/the-agent=hangar-dev"]}]'
 render_ok "${TMP}/gate-opt-sa" "gate opt-in: a renamed agent account named by its entry"
 has "${TMP}/gate-opt-sa/56-clearance-gate/agent/application.yaml" '^          name: "the-agent"$' "gate opt-in: the renamed account is the agent chart's serviceAccount.name"
-has "${TMP}/gate-opt-sa/56-clearance-gate/admission.yaml" "== 'system:serviceaccount:clearance-system:the-agent'" "gate opt-in: the policy names the same account as the only grant writer"
 if grep -q 'serviceAccount:' "${TMP}/gate-opt/56-clearance-gate/agent/application.yaml"; then bad "agentServiceAccount unset: the agent chart's serviceAccount is set"; else ok "agentServiceAccount unset: the agent chart's own account name (the render is today's)"; fi
 new "${TMP}/gate-opt-sa-bad" dev hangar-dev kiac --repo-url https://github.com/acme/gitops-cluster-hangar-dev --scm-owner acme --tower-cluster hangar-prod "${OPT_SET[@]}" \
   --set clearance.gate.agentServiceAccount=other-ns:the-agent

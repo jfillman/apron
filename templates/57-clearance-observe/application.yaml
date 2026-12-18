@@ -25,6 +25,11 @@ spec:
           tag: "@@CLEARANCE_OBSERVE_IMAGE_TAG@@"
         cluster: "@@CLUSTER_NAME@@"
         coreURL: "@@CLEARANCE_OBSERVE_CORE_URL@@"
+#@if clearance.productDomain
+        # The product domain (clearance.productDomain; clearance N-7, docs/product-domain.md): the same value as the core's and the agent's.
+        # The chart has no migration-step value; it follows the domain.
+        productDomain: "@@CLEARANCE_PRODUCT_DOMAIN@@"
+#@end
         protectedNamespaces: @@CLEARANCE_OBSERVE_PROTECTED_NAMESPACES@@
 #@if not clearance.gate.enabled
         # No Argo CD gate on this cluster (no agent, no ClearanceGrant CRD): the collector lists no grants (clearance 0.41.1).

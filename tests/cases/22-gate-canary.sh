@@ -8,7 +8,7 @@ CANARY=ghcr.io/acme/clearance-cmp@sha256:222222222222222222222222222222222222222
 CMPAPP="${TMP}/gate/01-argocd-platform/argocd-apps-install/application.yaml"
 if grep -q 'clearance-canary\|clearance-cmp-canary\|cmp-tmp-canary' "${CMPAPP}" "${AS}"; then bad "canary unset: a canary sidecar, volume or plugin name rendered"; else ok "canary unset: no canary sidecar, volume or plugin name (the render is today's)"; fi
 new "${TMP}/gate-canary" prod hangar-prod kind --repo-url https://github.com/acme/gitops-cluster-hangar-prod --scm-owner acme \
-  --fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev "${GATE_SET[@]}" --set clearance.gate.url=http://clearance.hangar-dev.local \
+  --fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev "${GATE_SET[@]}" "${AGENT_SET[@]}" --set clearance.gate.url=http://clearance.hangar-dev.local \
   --set "clearance.gate.canary.image=${CANARY}" --set 'clearance.gate.canary.apps=[gate-api]'
 render_ok "${TMP}/gate-canary" "gate on with a canary plugin"
 CA="${TMP}/gate-canary/01-argocd-platform/argocd-apps-install/application.yaml"
@@ -41,11 +41,11 @@ sys.exit(0 if a == b and any("readOnlyRootFilesystem: true" in l for l in a) and
 PY
 for BAD in "clearance.gate.canary.image=ghcr.io/acme/clearance-cmp:latest" "clearance.gate.canary.apps=[]" "clearance.gate.canary.apps=[Bad_App]" "clearance.gate.canary.apps=gate-api"; do
   new "${TMP}/gate-canary-bad" prod hangar-prod kind --repo-url https://github.com/acme/gitops-cluster-hangar-prod --scm-owner acme \
-    --fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev "${GATE_SET[@]}" --set clearance.gate.url=http://clearance.hangar-dev.local \
+    --fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev "${GATE_SET[@]}" "${AGENT_SET[@]}" --set clearance.gate.url=http://clearance.hangar-dev.local \
     --set "clearance.gate.canary.image=${CANARY}" --set 'clearance.gate.canary.apps=[gate-api]' --set "${BAD}"
   if python3 hack/render.py --cluster "${TMP}/gate-canary-bad/cluster.yaml" >/dev/null 2>&1; then bad "canary ${BAD}: accepted"; else ok "canary ${BAD}: refused"; fi
 done
 new "${TMP}/gate-canary-out" prod hangar-prod kind --repo-url https://github.com/acme/gitops-cluster-hangar-prod --scm-owner acme \
-  --fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev "${GATE_SET[@]}" --set clearance.gate.url=http://clearance.hangar-dev.local \
+  --fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev "${GATE_SET[@]}" "${AGENT_SET[@]}" --set clearance.gate.url=http://clearance.hangar-dev.local \
   --set "clearance.gate.canary.image=${CANARY}" --set 'clearance.gate.canary.apps=[other-app]' --set 'clearance.gate.apps=[gate-api]'
 if python3 hack/render.py --cluster "${TMP}/gate-canary-out/cluster.yaml" >/dev/null 2>&1; then bad "canary app outside clearance.gate.apps: accepted"; else ok "canary app outside clearance.gate.apps: refused (the gate does not cover it)"; fi

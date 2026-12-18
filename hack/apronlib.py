@@ -1531,19 +1531,27 @@ def _gate_rule_ceiling_problems(v, rule):
 PRODUCT_DOMAIN_RE = re.compile(r"[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)+")
 
 
+def product_domain_step(g):
+    """The product-domain migration step's key and value: clearance.domainMigration.step, else the older clearance.gate.domainStep."""
+    for key in ("clearance.domainMigration.step", "clearance.gate.domainStep"):
+        if g(key, None) is not None:
+            return key, g(key, None)
+    return "clearance.domainMigration.step", None
+
+
 def product_domain_problems(g):
-    """clearance.productDomain and clearance.gate.domainStep (clearance N-7, docs/product-domain.md): what is wrong with them.
-    Unset (the default): nothing renders, byte for byte as without them."""
+    """clearance.productDomain and clearance.domainMigration.step (clearance N-7, docs/product-domain.md; the older
+    clearance.gate.domainStep is read too): what is wrong with them. Unset (the default): nothing renders, byte for byte as without them."""
     out = []
     d = g("clearance.productDomain", None)
     if d is not None and (not isinstance(d, str) or (d and (not PRODUCT_DOMAIN_RE.fullmatch(d) or len(d) > 200
                                                              or any(len(x) > 63 for x in d.split("."))))):
         out.append(f"clearance.productDomain is {d!r}: a lower-case DNS name of two or more labels, each at most 63 characters, "
                    "at most 200 in all (clearance docs/product-domain.md)")
-    step = g("clearance.gate.domainStep", None)
+    key, step = product_domain_step(g)
     if step is not None:
         if type(step) is not int or step not in (1, 2, 3):
-            out.append(f"clearance.gate.domainStep is {step!r}: 1, 2 or 3 (clearance docs/product-domain.md)")
+            out.append(f"{key} is {step!r}: 1, 2 or 3 (clearance docs/product-domain.md)")
         elif not d:
-            out.append("clearance.gate.domainStep needs clearance.productDomain: with no domain there is no migration")
+            out.append(f"{key} needs clearance.productDomain: with no domain there is no migration")
     return out

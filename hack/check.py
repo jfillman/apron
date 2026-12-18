@@ -483,6 +483,10 @@ def violations(v, fleet=None):
                 "/readyz on the gate host")
         if _clearance_chart(v) < (0, 67, 0):
             add("clearance.statusRoute needs versions.clearance.chart 0.67.0 or later: older charts have no clearance-core-status Service")
+    # The gate's admission policies are the agent chart's own (admission.enabled), so a gate with no agent has no policy at all.
+    if on("clearance.gate.enabled") and (get(v, "zone") == "upper" or on("clearance.gate.lowerZone")) and not get(v, "clearance.gate.agent"):
+        add("clearance.gate.enabled needs the Clearance agent (clearance.gate.agent: apiURL, projects, protectedNamespaces): the gate's admission policies are the agent "
+            "chart's own, so without the agent nothing admits or refuses a write in a protected namespace")
     # The grant-expiry webhook, agent HA, the status heartbeat and the staleness alerts (I-44; agent chart 0.55.0). Unset: nothing renders.
     if on("clearance.gate.enabled") and get(v, "clearance.gate.agent"):
         out.extend(gate_agent_i44_problems(v))

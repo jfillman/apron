@@ -24,7 +24,8 @@ PY
 else
   [ "$(grep -c 'clearance.hangar.io/injected: wait' "${OC}")" = 1 ] && ok "gate with the core here: the core admits the injected wait Job (text check, no PyYAML)" || bad "gate with the core here: the wait Job rule is missing or doubled"
 fi
-has "${TMP}/gate-opt/56-clearance-gate/admission.yaml" 'validationActions: \[Warn, Audit\]' "gate.lowerZone: Warn and Audit by default"
+has "${TMP}/gate-opt/56-clearance-gate/agent/application.yaml" '^        admission:$' "gate.lowerZone: the agent chart's admission policy is on"
+if grep -q '^        gate:$' "${TMP}/gate-opt/56-clearance-gate/agent/application.yaml"; then bad "gate.lowerZone: gate.enforce rendered (the policy is not Warn)"; else ok "gate.lowerZone: no gate.enforce, so the chart's policy warns"; fi
 # clearance.gate.agent.ownedProject (W-40): the agent's own Namespaces and AppProjects, as an Application ahead of the agent
 OWN_SET=(--set 'clearance.gate.agent.ownedProject={create: true}')
 new "${TMP}/gate-own" dev hangar-dev kiac --repo-url https://github.com/acme/gitops-cluster-hangar-dev --scm-owner acme --tower-cluster hangar-prod "${OPT_SET[@]}" "${OWN_SET[@]}"
@@ -48,7 +49,7 @@ if grep -q 'sync-wave' "${OWNA}"; then bad "ownedProject: the agent Application 
 if $HAVE_YAML; then python3 -c 'import sys,yaml; d=yaml.safe_load(open(sys.argv[1])); s=d["spec"]["sources"]; assert len(s)==2 and s[0]["path"]=="56-clearance-gate/agent" and s[1]["chart"]=="clearance-argocd-agent" and s[1]["helm"]["releaseName"]=="clearance-argocd-agent" and "source" not in d["spec"], d["spec"]' "${OWNA}" && ok "ownedProject: the agent Application parses with the git source then the chart" || bad "ownedProject: the agent Application's sources are wrong"; fi
 has "${TMP}/gate-opt/56-clearance-gate/agent/application.yaml" '^  source:$' "ownedProject unset: the agent Application keeps its single source"
 if $HAVE_YAML; then python3 -c 'import sys,yaml; d=list(yaml.safe_load_all(open(sys.argv[1]))); assert [x["kind"] for x in d]==["Namespace","AppProject"] and d[1]["spec"]["destinations"]==[{"server":"https://kubernetes.default.svc","namespace":"rehearsal"}], d' "${OWNF}" && ok "ownedProject: owned.yaml parses as Namespace then AppProject" || bad "ownedProject: owned.yaml does not parse as Namespace, AppProject"; fi
-for F in 56-clearance-gate/application.yaml 56-clearance-gate/admission.yaml 56-clearance-gate/clearancegrant-crd.yaml; do
+for F in 56-clearance-gate/application.yaml 56-clearance-gate/clearancegrant-crd.yaml; do
   cmp -s "${TMP}/gate-own/${F}" "${TMP}/gate-opt/${F}" && ok "ownedProject: ${F} is byte for byte as without it" || bad "ownedProject: ${F} differs from the render without it"
 done
 new "${TMP}/gate-own-multi" dev hangar-dev kiac --repo-url https://github.com/acme/gitops-cluster-hangar-dev --scm-owner acme --tower-cluster hangar-prod "${OPT_SET[@]}" \
