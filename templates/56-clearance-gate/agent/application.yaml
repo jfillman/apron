@@ -48,6 +48,9 @@ spec:
         argocd:
           namespace: argocd-apps
           projects: @@CLEARANCE_AGENT_PROJECTS@@
+          # The Argo CD apps instance's controller, <namespace>/<name> (clearance.gate.argocdServiceAccount): the one identity the
+          # chart's admission policy lets write a protected namespace. Required with admission.enabled.
+          applicationControllerServiceAccount: "@@CLEARANCE_GATE_ARGOCD_SA@@"
         protectedNamespaces: @@CLEARANCE_AGENT_PROTECTED_NAMESPACES@@
         hostAliases: @@CLEARANCE_AGENT_HOST_ALIASES@@
         # The Kubernetes metadata keys the agent reads and writes (clearance OS-12, 0.64.0+): Hangar's names. The plugin sidecars
@@ -57,18 +60,19 @@ spec:
           env: hangar.io/env
         annotations:
           releaseId: hangar.io/release-id
+        # The admission policy and its bindings, rendered by the chart (OS-2; decision A-51 a) in place of a copy of Apron's own. Warn
+        # while gate.enforce is off (clearance.gate.enforce below), Deny when on. The wait Job's pins come from waitJob below.
+        admission:
+          enabled: true
 #@if clearance.gate.agentServiceAccount
         # The account the admission policy and the core's provider entry name (clearance.gate.agentServiceAccount): the chart's default otherwise.
         serviceAccount:
           name: "@@CLEARANCE_AGENT_SERVICE_ACCOUNT@@"
 #@end
 #@if clearance.productDomain
-        # The product domain and the migration step (clearance.productDomain, clearance.gate.domainStep; clearance N-7,
-        # docs/product-domain.md): the chart installs the domain's ClearanceGrant CRD beside the legacy one, and the agent
-        # writes both groups through step 2 and retires the legacy one, guarded, at step 3. Unset: the legacy names.
+        # The product domain (clearance.productDomain; clearance N-7, docs/product-domain.md): the chart installs the domain's
+        # ClearanceGrant CRD and the agent writes it. Required by Clearance 0.75.0 (apron check).
         productDomain: "@@CLEARANCE_PRODUCT_DOMAIN@@"
-        domainMigration:
-          step: @@CLEARANCE_DOMAIN_STEP@@
 #@end
 #@if clearance.gate.agent.environment
         # The environment of a protected namespace that has no clearance.hangar.io/environment label (chart default: prod).

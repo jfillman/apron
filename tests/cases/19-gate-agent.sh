@@ -10,8 +10,6 @@ new "${TMP}/gate-agent" prod hangar-prod kind --repo-url https://github.com/acme
 render_ok "${TMP}/gate-agent" "gate on with the agent, one app"
 has "${TMP}/gate-agent/02-argocd-apps/tenant-onboarding/chart/applicationset.tmpl.yaml" 'regexMatch "\^\(gate-api\)\$" .appName' "gate.apps: only that app gets the plugin"
 has "${TMP}/gate-agent/30-policy/kyverno-policies/flight-images.yaml" 'ghcr.io/acme/clearance-wait@sha256:bbbb' "gate on: Flight admission allows exactly the wait image"
-has "${TMP}/gate-agent/56-clearance-gate/admission.yaml" "variables.waitctr.image == 'ghcr.io/acme/clearance-wait@sha256:bbbb' &&" "gate on, no previousWaitImage: the exemption is the single-image test as before"
-if grep -q "waitctr.image in" "${TMP}/gate-agent/56-clearance-gate/admission.yaml"; then bad "no previousWaitImage: the exemption renders a list"; else ok "no previousWaitImage: no list in the exemption"; fi
 PREV=ghcr.io/acme/clearance-wait@sha256:1111111111111111111111111111111111111111111111111111111111111111
 new "${TMP}/gate-prev" prod hangar-prod kind --repo-url https://github.com/acme/gitops-cluster-hangar-prod --scm-owner acme \
   --fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev "${GATE_SET[@]}" --set clearance.gate.url=http://clearance.hangar-dev.local \
@@ -21,7 +19,6 @@ new "${TMP}/gate-prev" prod hangar-prod kind --repo-url https://github.com/acme/
   --set registries.flight.host=ghcr.io --set registries.flight.namespace=acme-flight --set promotion.promoter.repo=acme-flight/flight-promoter --set admission.flight.enabled=true \
   --set "versions.clearance.previousWaitImage=${PREV}"
 render_ok "${TMP}/gate-prev" "gate on with versions.clearance.previousWaitImage"
-has "${TMP}/gate-prev/56-clearance-gate/admission.yaml" "variables.waitctr.image in \\['ghcr.io/acme/clearance-wait@sha256:bbbb', '${PREV}'\\] &&" "previousWaitImage: the gate exemption admits the new and the previous wait image"
 has "${TMP}/gate-prev/30-policy/kyverno-policies/flight-images.yaml" "clearance-wait@sha256:bbbb\", \"${PREV}\"" "previousWaitImage: Flight admission's allow-list has both digests"
 has "${TMP}/gate-prev/56-clearance-gate/agent/application.yaml" 'image: "ghcr.io/acme/clearance-wait@sha256:bbbb"' "previousWaitImage: the agent's waitJob.image stays the new digest"
 new "${TMP}/gate-prev-same" prod hangar-prod kind --repo-url https://github.com/acme/gitops-cluster-hangar-prod --scm-owner acme \
@@ -55,7 +52,6 @@ out="$(python3 hack/check.py --cluster "${TMP}/gate-pwj-old/cluster.yaml" 2>&1)"
 if python3 hack/render.py --cluster "${TMP}/gate-pwj-old/cluster.yaml" >/dev/null 2>&1; then bad "previousWaitImage on an agent chart before 0.56.0 rendered"; else ok "previousWaitImage on an agent chart before 0.56.0 does not render"; fi
 python3 hack/render.py --no-check --cluster "${TMP}/gate-pwj-old/cluster.yaml" >/dev/null 2>&1 || bad "previousWaitImage, old agent chart, --no-check: render failed"
 if grep -q 'previousImage' "${TMP}/gate-pwj-old/56-clearance-gate/agent/application.yaml"; then bad "agent chart 0.55.0: waitJob.previousImage rendered"; else ok "agent chart 0.55.0 (--no-check): no waitJob.previousImage, the chart has none"; fi
-has "${TMP}/gate-pwj-old/56-clearance-gate/admission.yaml" "variables.waitctr.image in \\['ghcr.io/acme/clearance-wait@sha256:bbbb', '${PREV}'\\] &&" "agent chart 0.55.0 (--no-check): the exemption still admits both wait images"
 # The gate's clients' CA (A-19, plan steps 4 and 5b): off, no CA in the sidecars or the agent; on, each names the ConfigMap.
 AGA="${TMP}/gate-agent/56-clearance-gate/agent/application.yaml"
 RSA="${TMP}/gate-agent/01-argocd-platform/argocd-apps-install/application.yaml"
@@ -78,8 +74,7 @@ AGC="${TMP}/gate-ca/56-clearance-gate/agent/application.yaml"
 # a value other than try, require or off is refused by render and check.
 if grep -q 'CLEARANCE_CMP_FS_SANDBOX' "${RSA}" "${RSC}"; then bad "fsSandbox unset: the env rendered"; else ok "fsSandbox unset: no CLEARANCE_CMP_FS_SANDBOX"; fi
 new "${TMP}/gate-fs" prod hangar-prod kind --repo-url https://github.com/acme/gitops-cluster-hangar-prod --scm-owner acme \
-  --fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev "${GATE_SET[@]}" --set clearance.gate.url=https://clearance.hangar-dev.local \
-  --set clearance.gate.hostAlias=192.0.2.1=clearance.hangar-dev.local --set 'clearance.gate.apps=[gate-api]' \
+  --fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev "${GATE_SET[@]}" "${AGENT_SET[@]}" \
   --set clearance.gate.fsSandbox=require \
   --set clearance.gate.canary.image=ghcr.io/acme/clearance-cmp@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd --set 'clearance.gate.canary.apps=[gate-api]'
 render_ok "${TMP}/gate-fs" "gate on with fsSandbox require"
@@ -113,7 +108,7 @@ new "${TMP}/gate-ca-old" prod hangar-prod kind --repo-url https://github.com/acm
 out="$(python3 hack/render.py --cluster "${TMP}/gate-ca-old/cluster.yaml" 2>&1)" && bad "gate CA on an agent chart before 0.54.0 rendered" \
   || { grep -q 'argocdAgentChart 0.54.0 or later' <<<"${out}" && ok "gate CA on an agent chart before 0.54.0 is refused" || bad "gate CA, old agent chart: ${out}"; }
 new "${TMP}/gate-ca-bad" prod hangar-prod kind --repo-url https://github.com/acme/gitops-cluster-hangar-prod --scm-owner acme \
-  --fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev "${GATE_SET[@]}" --set 'clearance.gate.caConfigMap=Not_A_Name'
+  --fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev "${GATE_SET[@]}" "${AGENT_SET[@]}" --set 'clearance.gate.caConfigMap=Not_A_Name'
 out="$(python3 hack/render.py --cluster "${TMP}/gate-ca-bad/cluster.yaml" 2>&1)" && bad "a caConfigMap that is not a ConfigMap name rendered" \
   || { grep -q 'clearance.gate.caConfigMap is' <<<"${out}" && ok "a caConfigMap that is not a ConfigMap name is refused" || bad "bad caConfigMap: ${out}"; }
 # The grant-expiry webhook, agent HA, the status heartbeat and the alerts (I-44; agent chart 0.55.0): unset, none renders (gate-agent

@@ -5,7 +5,7 @@
 # waitJob.statusURL (step 1, with the policy pin; 09-clearance-gate tests the policy). On the core's cluster, clearance.statusRoute
 # routes /readyz on the gate host to clearance-core-status, so a remote wait reads a chain-suspect core's reason.
 SURL=http://clearance.hangar-dev.local
-SA=(--fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev "${GATE_SET[@]}" --set clearance.gate.url=http://clearance.hangar-dev.local
+SA=(--fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev "${GATE_SET[@]}" "${AGENT_SET[@]}" --set clearance.gate.url=http://clearance.hangar-dev.local
   --set clearance.gate.hostAlias=192.0.2.1=clearance.hangar-dev.local --set 'clearance.gate.apps=[gate-api]' --set clearance.gate.agent.apiURL=http://clearance-api.hangar-dev.local
   --set 'clearance.gate.agent.projects=[gate-api]' --set 'clearance.gate.agent.protectedNamespaces=[app-gate-api-prod]'
   --set versions.clearance.argocdAgentImage=ghcr.io/acme/clearance-argocd-agent@sha256:cccc --set versions.clearance.chart=0.67.0)

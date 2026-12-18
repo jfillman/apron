@@ -483,6 +483,10 @@ def violations(v, fleet=None):
                 "/readyz on the gate host")
         if _clearance_chart(v) < (0, 67, 0):
             add("clearance.statusRoute needs versions.clearance.chart 0.67.0 or later: older charts have no clearance-core-status Service")
+    # The gate's admission policies are the agent chart's own (admission.enabled), so a gate with no agent has no policy at all.
+    if on("clearance.gate.enabled") and (get(v, "zone") == "upper" or on("clearance.gate.lowerZone")) and not get(v, "clearance.gate.agent"):
+        add("clearance.gate.enabled needs the Clearance agent (clearance.gate.agent: apiURL, projects, protectedNamespaces): the gate's admission policies are the agent "
+            "chart's own, so without the agent nothing admits or refuses a write in a protected namespace")
     # The grant-expiry webhook, agent HA, the status heartbeat and the staleness alerts (I-44; agent chart 0.55.0). Unset: nothing renders.
     if on("clearance.gate.enabled") and get(v, "clearance.gate.agent"):
         out.extend(gate_agent_i44_problems(v))
@@ -506,9 +510,13 @@ def violations(v, fleet=None):
     # The Clearance core's and API's https (clearance.tls; A-19, clearance chart tls.*)
     if get(v, "clearance.gate.fsSandbox") is not None and get(v, "clearance.gate.fsSandbox") not in ("try", "require", "off"):
         add(f"clearance.gate.fsSandbox is {get(v, 'clearance.gate.fsSandbox')!r}: try, require or off (the plugin's CLEARANCE_CMP_FS_SANDBOX); unset for the plugin's default")
-    # clearance.productDomain and clearance.gate.domainStep (clearance N-7): unset, nothing renders.
+    # clearance.productDomain (clearance N-7): its shape; unset, nothing renders (and the check below refuses that where Clearance runs).
     for p in product_domain_problems(lambda k, d=None: get(v, k, d)):
         add(p)
+    # Clearance 0.75.0 renders nothing without a product domain (core, agent and audit collector): refuse it unset wherever Clearance runs.
+    if (on("components.clearance") or on("clearance.gate.enabled") or on("clearance.observe.enabled")) and not get(v, "clearance.productDomain"):
+        add("clearance.productDomain is not set: name the product domain this cluster's Clearance uses (a lower-case DNS name); an existing "
+            "install keeps clearance.hangar.io. Clearance 0.75.0 refuses to render without one")
     # clearance.gate.rolloutOrder (I-77): the rollout-order hook in argocd-apps-install, on by default with the gate; false turns it off.
     if on("clearance.gate.enabled") and get(v, "clearance.gate.rolloutOrder") is not None and not isinstance(get(v, "clearance.gate.rolloutOrder"), bool):
         add("clearance.gate.rolloutOrder is true or false (README.md, \"Rollout order for Clearance releases\")")
