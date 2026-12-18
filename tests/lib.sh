@@ -25,7 +25,7 @@ new() { # new DIR PROFILE NAME RUNTIME [more new_cluster.py flags]
   if [ "${profile}" = dev ] && [ -z "${GATEWAY_UNSET:-}" ] && ! grep -q 'autopilot\.gateway\.implementation=' <<<"$*"; then
     set -- "$@" --set autopilot.gateway.implementation=python
   fi
-  python3 hack/new_cluster.py --profile "${profile}" --name "${name}" --runtime "${runtime}" "$@" >"${dir}/cluster.yaml"
+  python3 hack/new_cluster.py --profile "${profile}" --name "${name}" --runtime "${runtime}" --set clearance.productDomain=clearance.hangar.io "$@" >"${dir}/cluster.yaml"
 }
 
 render_ok() { # render_ok DIR LABEL

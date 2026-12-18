@@ -62,7 +62,6 @@ tower:
   # issuerType: eks             # where tower.issuer serves its keys: eks | oidc | kubeadm | published | explicit (docs/cluster-identity.md);
   # jwksUrl: ""                 # an issuer that is not an EKS issuer and not the derived lab one needs one of the two
 clearance:
-  productDomain: clearance.hangar.io   # the product domain every Clearance chart and the plugin take (required; Clearance 0.75.0)
   ledger:                       # clearance C-3 evidence ledger: needs clearance.ledger.witnesses (the witness's cosignature key + url)
     enabled: false              # the core keeps a Tessera log of the chain's hashes on a volume, countersigned by the witnesses
   web:                          # clearance standalone web UI (clearance web): needs gateway.scheme: https and clearance.people

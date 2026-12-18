@@ -96,7 +96,7 @@ err="$(python3 hack/check.py --cluster "${TMP}/localdns.yaml" 2>&1 >/dev/null)"
 grep -q "domain 'eks-local.local' is a .local name" <<<"${err}" && ok "eks: a .local domain is refused" || bad "eks: .local domain accepted (${err})"
 # an existing cluster that IS a lab opts in explicitly, and then gets the lab defaults
 python3 hack/new_cluster.py --profile dev --name lab-existing --runtime existing --repo-url https://github.com/acme/g --scm-owner acme \
-  --tower-cluster hangar-prod --set runtime.labNetworking=true --set tower.hostAliasIP=192.0.2.5 \
+  --tower-cluster hangar-prod --set runtime.labNetworking=true --set tower.hostAliasIP=192.0.2.5 --set clearance.productDomain=clearance.hangar.io \
   --set autopilot.gateway.implementation=python >"${TMP}/existing-lab.yaml"
 python3 hack/check.py --cluster "${TMP}/existing-lab.yaml" >/dev/null 2>&1 && ok "existing + runtime.labNetworking: true: lab knobs accepted" || bad "existing lab opt-in refused"
 for rt in kiac kind; do

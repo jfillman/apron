@@ -7,9 +7,15 @@ new "${TMP}/led-abs" prod hangar-prod kind --repo-url https://github.com/acme/gi
   --fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev --set versions.clearance.witnessImage=
 mkdir -p "${TMP}/led-offprod" "${TMP}/led-offdev"
 cp "${LAB}/prod/cluster.yaml" "${TMP}/led-offprod/cluster.yaml"
-printf 'clearance:\n  ledger: {enabled: false}\n  witness: {enabled: false}\n' >>"${TMP}/led-offprod/cluster.yaml"
+sed -i.bak '/^clearance:$/a\
+  ledger: {enabled: false}\
+  witness: {enabled: false}
+' "${TMP}/led-offprod/cluster.yaml" && rm -f "${TMP}/led-offprod/cluster.yaml".bak
 cp "${LAB}/dev/cluster.yaml" "${TMP}/led-offdev/cluster.yaml"
-printf 'clearance:\n  ledger: {enabled: false}\n  witness: {enabled: false}\n' >>"${TMP}/led-offdev/cluster.yaml"
+sed -i.bak '/^clearance:$/a\
+  ledger: {enabled: false}\
+  witness: {enabled: false}
+' "${TMP}/led-offdev/cluster.yaml" && rm -f "${TMP}/led-offdev/cluster.yaml".bak
 render_ok "${TMP}/led-offprod" "ledger and witness explicitly off (prod)"
 render_ok "${TMP}/led-offdev" "ledger and witness explicitly off (dev)"
 expect "${TMP}/led-offprod" "witness off" '!56-clearance-witness'

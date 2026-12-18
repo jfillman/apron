@@ -60,5 +60,3 @@ admission:
       - ghcr.io/cloudnative-pg/
       - ghcr.io/open-telemetry/opentelemetry-operator/autoinstrumentation-
       - docker.io/bitnamilegacy/
-clearance:
-  productDomain: clearance.hangar.io   # the product domain every Clearance chart and the plugin take (required; Clearance 0.75.0)

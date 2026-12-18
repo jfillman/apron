@@ -515,8 +515,8 @@ def violations(v, fleet=None):
         add(p)
     # Clearance 0.75.0 renders nothing without a product domain (core, agent and audit collector): refuse it unset wherever Clearance runs.
     if (on("components.clearance") or on("clearance.gate.enabled") or on("clearance.observe.enabled")) and not get(v, "clearance.productDomain"):
-        add("clearance.productDomain is not set: Clearance 0.75.0 refuses to render without a product domain. Set it (a lower-case DNS name; "
-            "clearance.hangar.io on a cluster that has run Clearance until now)")
+        add("clearance.productDomain is not set: name the product domain this cluster's Clearance uses (a lower-case DNS name); an existing "
+            "install keeps clearance.hangar.io. Clearance 0.75.0 refuses to render without one")
     # clearance.gate.rolloutOrder (I-77): the rollout-order hook in argocd-apps-install, on by default with the gate; false turns it off.
     if on("clearance.gate.enabled") and get(v, "clearance.gate.rolloutOrder") is not None and not isinstance(get(v, "clearance.gate.rolloutOrder"), bool):
         add("clearance.gate.rolloutOrder is true or false (README.md, \"Rollout order for Clearance releases\")")
