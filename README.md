@@ -592,17 +592,15 @@ What still is not ordered: the policies against the agent (not needed), and a ch
 the policies (the repo-server's wait image is unchanged, so the hook passes). Keep `versions.clearance.previousWaitImage` for the
 release after a wait-image change: it covers wait Jobs and cached manifests that already name the old image.
 
-## Clearance's product domain (`clearance.productDomain`, unset)
+## Clearance's product domain (`clearance.productDomain`)
 
-Clearance still runs on its legacy names: the ClearanceGrant API group and gate prefix `clearance.hangar.io`, and the
-attestation predicate type under `clearance.hangarplatform.dev` (clearance N-7, `docs/product-domain.md`). Unset (the
-default), nothing renders, byte for byte as before. Set to a lower-case DNS name (`render` and `check` refuse anything
+Clearance's product domain names the ClearanceGrant API group, the gate prefix and the attestation predicate type
+(clearance N-7, `docs/product-domain.md`). Set to a lower-case DNS name (`render` and `check` refuse anything
 else), it becomes the clearance chart's, the agent chart's and the audit collector's (`clearance-observe-k8s`) `productDomain`,
-and with the gate on, the plugin sidecars' `CLEARANCE_PRODUCT_DOMAIN`. `clearance.domainMigration.step` (1, 2 or 3; default 1;
-the older `clearance.gate.domainStep` is read when it is unset) is the migration step: the agent chart's `domainMigration.step`
-and the sidecars' `CLEARANCE_DOMAIN_STEP`. The core and collector charts (0.74.0) have no step value, so they get the domain
-alone. The gate's admission policies are the agent chart's own (`admission.enabled`), which names them from the domain at step 3;
-step 3's `Prune=false` on the legacy CRD is not rendered yet: it is the cutover's, once the owner picks the domain.
+and the plugin sidecars' `CLEARANCE_PRODUCT_DOMAIN`. No migration step is passed anywhere. Clearance 0.75.0 renders nothing
+without a domain, so `apron check` refuses `clearance.productDomain` unset wherever Clearance runs (`components.clearance`,
+`clearance.gate.enabled` or `clearance.observe.enabled`); the profiles carry `clearance.hangar.io`, the domain existing
+clusters run. The gate's admission policies are the agent chart's own (`admission.enabled`).
 
 ## Where Clearance runs (`clearance.namespace`) and its nightly dump (`clearance.backup`)
 
@@ -909,7 +907,6 @@ still refused, and a wait Job without the CA is still exempt.
 | `waitCAInject` | default off. `true` (needs `waitCAConfigMap`; `render` refuses without it) sets the plugin sidecars' `CLEARANCE_WAIT_CA_CONFIGMAP` and the agent's `waitJob.caConfigMap` to `waitCAConfigMap`: every wait Job the plugin injects mounts the CA, and the agent's pin then expects exactly that shape (an old-shape wait Job is reported out-of-band, in Warn too). Needs `clearance-cmp` and the agent chart from clearance 0.54.0+ | plan step 5b: the policy already admits the volume (5a), and no wait Job is left on any cluster the change reaches |
 | `caConfigMap` | unset by default. A ConfigMap name (the cluster CA's `hangar-cluster-ca`): the plugin sidecars get `CLEARANCE_CA_FILE=/etc/clearance-ca/ca.crt` with that ConfigMap mounted from `argocd-apps`, and the agent gets `tls.caConfigMap` (its ConfigMap in `clearance-system`). Extra roots for an https `clearance.gate.url` or `agent.apiURL`; with http URLs they are unused. The target registry publisher (`clearance.targets.enabled`) mounts the same ConfigMap's `ca.crt` read-only at `/etc/clearance-ca` in its namespace and sets `SSL_CERT_FILE` to it, so its urllib verifies an https `clearance.gate.url` against that CA (the file replaces the image's roots for that Job); `check` refuses an https in-cluster `clearance.gate.url` with the publisher on and no `caConfigMap`. The Bundle's ConfigMap must exist in the clearance namespace. A missing ConfigMap keeps the pod from starting. Needs the agent chart 0.54.0+ with `gate.agent` | plan step 4: the Bundle's ConfigMap is in both namespaces, before any URL moves to https |
 | `fsSandbox` | unset by default: no env renders (byte for byte as without it) and the plugin's default, `try`, applies. `try`, `require` or `off` (anything else is refused by `render` and `check`) sets the plugin sidecars' `CLEARANCE_CMP_FS_SANDBOX` (clearance `docs/install-argocd-plugin.md`). `require` makes the plugin refuse to render without its Landlock filesystem sandbox; it stops at start when the kernel has none. Needs `clearance-cmp` from clearance 0.55.0+. Lives directly under `clearance.gate`, like the other plugin settings (`caConfigMap`, `waitCAInject`) | the cluster's repo-server kernel has Landlock (`clearance-cmp doctor` reports "fs-sandbox on"); A-24 sets `require` on hangar-prod only |
-| `domainStep` | the older key for `clearance.domainMigration.step` (below), still read when that is unset. Unset by default (1 when `clearance.productDomain` is set; refused without it). With `clearance.productDomain` (below), the product-domain migration's step, 1, 2 or 3: the agent chart's `domainMigration.step` and the plugin sidecars' `CLEARANCE_DOMAIN_STEP` (clearance N-7, `docs/product-domain.md`). Step 1 writes both API groups' grants and stamps the legacy prefix; 2 stamps both; 3 stamps the domain's and lets the agent remove the legacy CRD, guarded | the owner has chosen the product domain, at the cutover, one step per release |
 | `previousURL` | unset by default (the policy renders byte for byte as without it). One release only, like `versions.clearance.previousWaitImage`: the wait-Job exemption also admits this `CLEARANCE_URL`, so a wait Job or cached manifest made before a `clearance.gate.url` change keeps working on an **enforcing** cluster. An http(s) URL that differs from `gate.url` (`render` refuses anything else). It widens only the policy: the agent's exception scan still pins the one `gate.url` | the release that changes `clearance.gate.url` on a cluster with `enforce: true`; remove it once no wait Job of the old URL is left |
 
 Clearance's own tests carry the policies' matrix; Apron's `tests/cases/75-clearance-admission.sh` checks what it hands the chart.

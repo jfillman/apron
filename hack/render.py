@@ -21,7 +21,7 @@ import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tower_reads import catalog_rules  # noqa: E402
-from apronlib import (client_setting_problem, FOREIGN_CLUSTERS_MIN_CHART, LAB_ONLY_KEYS, ROOT, ApronError, product_domain_problems, product_domain_step, clearance_slack_problems, clearance_slack_url, clearance_vanta_mock_problems, evaluate, gate_agent_ceiling,  # noqa: E402
+from apronlib import (client_setting_problem, FOREIGN_CLUSTERS_MIN_CHART, LAB_ONLY_KEYS, ROOT, ApronError, product_domain_problems, clearance_slack_problems, clearance_slack_url, clearance_vanta_mock_problems, evaluate, gate_agent_ceiling,  # noqa: E402
                       gate_migration_window, gate_rule, get, jwks_url, lab_networking, parse_vkey, resolve, tenant_sync_paused, trusted_ca_problems)
 
 TOKEN = re.compile(r"@@([A-Z0-9_]+)@@")
@@ -582,17 +582,14 @@ def flow_map(d):
     return "{" + ", ".join(f"{k}: {v}" for k, v in d.items()) + "}"
 
 def clearance_product_domain_tokens(g):
-    """The product domain (clearance N-7): the core's, the agent's and the audit collector's productDomain, the agent's domainMigration.step
-    (clearance.domainMigration.step; the published core and observe-k8s charts have no domainMigration value) and
-    the plugin sidecars' CLEARANCE_PRODUCT_DOMAIN and CLEARANCE_DOMAIN_STEP. Only read under `#@if clearance.productDomain`;
-    unset, nothing renders. The product domain's admission policies (`clearance product-domain policy`) are the cutover's,
-    not rendered yet (clearance docs/product-domain.md, "The cutover")."""
+    """The product domain (clearance N-7): the core's, the agent's and the audit collector's productDomain and the plugin sidecars'
+    CLEARANCE_PRODUCT_DOMAIN, all from clearance.productDomain. Only read under `#@if clearance.productDomain`. No migration step is
+    passed (Clearance 0.75.0 release note)."""
     problems = product_domain_problems(g)
     if problems:
         raise ApronError(problems[0])
     return {
         "CLEARANCE_PRODUCT_DOMAIN": str(g("clearance.productDomain", "") or ""),
-        "CLEARANCE_DOMAIN_STEP": str(product_domain_step(g)[1] or 1),
     }
 
 
