@@ -25,7 +25,7 @@ new() { # new DIR PROFILE NAME RUNTIME [more new_cluster.py flags]
   if [ "${profile}" = dev ] && [ -z "${GATEWAY_UNSET:-}" ] && ! grep -q 'autopilot\.gateway\.implementation=' <<<"$*"; then
     set -- "$@" --set autopilot.gateway.implementation=python
   fi
-  python3 hack/new_cluster.py --profile "${profile}" --name "${name}" --runtime "${runtime}" "$@" >"${dir}/cluster.yaml"
+  python3 hack/new_cluster.py --profile "${profile}" --name "${name}" --runtime "${runtime}" --set clearance.productDomain=clearance.hangar.io "$@" >"${dir}/cluster.yaml"
 }
 
 render_ok() { # render_ok DIR LABEL
@@ -85,6 +85,9 @@ has() { # has FILE REGEX LABEL
 
 # Shared by several cases (each was set in the section that first used it).
 LAB="${TMP}/lab"
+# nodom FILE: the cluster file without the two-line clearance: map new() writes (its productDomain), for a case that writes
+# its own clearance map: a second clearance: key is a duplicate the checks refuse.
+nodom() { sed '/^clearance:$/{N;d;}' "$1"; }
 K="${TMP}/eks"
 ISS=https://oidc.eks.us-east-1.amazonaws.com/id
 INF=https://infisical.aws.example.dev/api

@@ -25,7 +25,7 @@ has "${W}/55-clearance/clearance-config/web-secret.yaml" 'key: clearance-web-oid
 if grep -rqE 'trustedPeers|upstreamAudience' "${LAB}/dev" "${LAB}/prod"; then bad "web off: trustedPeers or upstreamAudience rendered"; else ok "web off: no trustedPeers, no upstreamAudience"; fi
 if grep -rn 'clearance-web' "${LAB}/dev" "${LAB}/prod" >/dev/null; then bad "web off: clearance-web rendered"; else ok "web off: nothing of the web UI renders"; fi
 mkdir -p "${TMP}/web-offdev"
-cp "${LAB}/dev/cluster.yaml" "${TMP}/web-offdev/cluster.yaml"
-printf 'clearance:\n  web: {enabled: false}\n' >>"${TMP}/web-offdev/cluster.yaml"
+nodom "${LAB}/dev/cluster.yaml" >"${TMP}/web-offdev/cluster.yaml"
+printf 'clearance:\n  productDomain: clearance.hangar.io\n  web: {enabled: false}\n' >>"${TMP}/web-offdev/cluster.yaml"
 render_ok "${TMP}/web-offdev" "web explicitly off"
 if diff -r --exclude=cluster.yaml --exclude=.apron-rendered "${LAB}/dev" "${TMP}/web-offdev" >/dev/null; then ok "web key off == absent, byte for byte"; else bad "web off differs from absent"; fi

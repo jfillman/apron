@@ -63,7 +63,7 @@ new "${TMP}/ct-aws-nocm" dev hangar-dev kiac --repo-url https://github.com/acme/
 out="$(python3 hack/check.py --cluster "${TMP}/ct-aws-nocm/cluster.yaml" 2>&1)" && bad "AWS collector https apiURL without caConfigMap passed check" \
   || { grep -qF "set clearance.observeAWS.caConfigMap" <<<"${out}" && ok "AWS collector: an https in-cluster apiURL without caConfigMap is refused by check" || bad "AWS collector, https without CA: ${out}"; }
 # The agent: coreURL apart from clearance.gate.url (the wait Job's url and the policy's pin stay on it)
-AG=(--fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev "${GATE_SET[@]}" --set clearance.gate.url=http://clearance.hangar-dev.local
+AG=(--fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev "${GATE_SET[@]}" "${AGENT_SET[@]}" --set clearance.gate.url=http://clearance.hangar-dev.local
   --set clearance.gate.hostAlias=192.0.2.1=clearance.hangar-dev.local --set 'clearance.gate.apps=[gate-api]' --set clearance.gate.agent.apiURL=http://clearance-api.hangar-dev.local
   --set 'clearance.gate.agent.projects=[gate-api]' --set 'clearance.gate.agent.protectedNamespaces=[app-gate-api-prod]'
   --set versions.clearance.argocdAgentImage=ghcr.io/acme/clearance-argocd-agent@sha256:cccc)
@@ -79,7 +79,6 @@ AGI="${TMP}/ct-ag-on/56-clearance-gate/agent/application.yaml"
 has "${AGI}" '^        coreURL: "https://clearance-core[.]hangar-dev[.]local:8443"$' "agent on: coreURL is https 8443"
 has "${AGI}" '^          url: "http://clearance.hangar-dev.local"$' "agent on: the wait Job's url stays clearance.gate.url"
 has "${AGI}" '^          caConfigMap: "hangar-cluster-ca"$' "agent on: tls.caConfigMap (clearance.gate.caConfigMap)"
-if grep -q 'clearance-core.hangar-dev.local:8443' "${TMP}/ct-ag-on/56-clearance-gate/admission.yaml"; then bad "agent on: the admission policy's pinned URL moved"; else ok "agent on: the admission policy's pinned URL did not move"; fi
 # A malformed value is named by check (not a traceback) where the client is on; where it is off, the render does not look at it (CodeRabbit on #357).
 new "${TMP}/ct-bad-url" prod hangar-prod kind --repo-url https://github.com/acme/gitops-cluster-hangar-prod --scm-owner acme --fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev "${OBS_SET[@]}" \
   --set 'clearance.observe.coreURL=https://[' --set clearance.observe.caConfigMap=hangar-cluster-ca

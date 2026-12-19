@@ -12,7 +12,7 @@ for NOPAUSE in "${TMP}/gate-opt" "${TMP}/gate" "${GS}" "${LAB}/dev" "${LAB}/prod
   else ok "no syncPaused or window (${NOPAUSE##*/}): the tenant-onboarding chart is as before"; fi
 done
 new "${TMP}/pause-empty" prod hangar-prod kind --repo-url https://github.com/acme/gitops-cluster-hangar-prod --scm-owner acme \
-  --fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev "${GATE_SET[@]}" --set clearance.gate.url=http://clearance.hangar-dev.local \
+  --fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev "${GATE_SET[@]}" --set clearance.gate.agent.apiURL=http://clearance-api.hangar-dev.local --set 'clearance.gate.agent.projects=[gate-api]' --set 'clearance.gate.agent.protectedNamespaces=[app-gate-api-prod]' --set versions.clearance.argocdAgentImage=ghcr.io/acme/clearance-argocd-agent@sha256:cccc --set clearance.gate.url=http://clearance.hangar-dev.local \
   --set 'tenantOnboarding.syncPaused={}' --set 'clearance.gate.migration={window: false}'
 render_ok "${TMP}/pause-empty" "an empty syncPaused and a closed window"
 diff -r "${TMP}/gate/02-argocd-apps" "${TMP}/pause-empty/02-argocd-apps" >/dev/null && ok "an empty syncPaused and a closed window: the render is byte for byte the one without them" \
@@ -28,7 +28,7 @@ out="$(python3 hack/check.py --cluster "${TMP}/pause-nogate/cluster.yaml" 2>&1)"
 grep -qF "warning: tenantOnboarding.syncPaused: automated sync is off for shop/dev, shop/qa" <<<"${out}" \
   && ok "syncPaused: apron check warns while it is set" || bad "syncPaused: no warning from apron check: ${out}"
 new "${TMP}/pause-gate" prod hangar-prod kind --repo-url https://github.com/acme/gitops-cluster-hangar-prod --scm-owner acme \
-  --fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev "${GATE_SET[@]}" --set clearance.gate.url=http://clearance.hangar-dev.local \
+  --fleet-hub hangar-dev --fleet-repo-url https://github.com/acme/gitops-cluster-hangar-dev "${GATE_SET[@]}" --set clearance.gate.agent.apiURL=http://clearance-api.hangar-dev.local --set 'clearance.gate.agent.projects=[gate-api]' --set 'clearance.gate.agent.protectedNamespaces=[app-gate-api-prod]' --set versions.clearance.argocdAgentImage=ghcr.io/acme/clearance-argocd-agent@sha256:cccc --set clearance.gate.url=http://clearance.hangar-dev.local \
   --set 'tenantOnboarding.syncPaused={gate-api: [prod]}'
 render_ok "${TMP}/pause-gate" "syncPaused with the static plugin"
 [ "$(grep -c '^ *automated: null$' "${TMP}/pause-gate/02-argocd-apps/tenant-onboarding/chart/applicationset.tmpl.yaml")" = 4 ] \

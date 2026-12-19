@@ -3,6 +3,11 @@
 Apron has no tags; each entry is a change to what a render does when `cluster.yaml` says nothing. A key set in `cluster.yaml`
 always wins over a default, and every default below has the value that restores the old behaviour.
 
+## Clearance 0.75.0: `clearance.productDomain` is required
+
+`clearance.gate.domainStep` is no longer read: no migration step is passed to any chart or to the plugin. `apron check` refuses
+an unset `clearance.productDomain` wherever Clearance runs; an existing install sets `clearance.hangar.io`.
+
 ## The Autopilot gateway is the Go one
 
 With `components.autopilot`, `autopilot.gateway.implementation` unset now means `go`; it meant `python`. Apron pins the Go image

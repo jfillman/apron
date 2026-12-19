@@ -134,6 +134,8 @@ if grep -q 'trustedPeers: \["clearance-web"\]' "${SE}/55-identity/people-dex/dex
 if grep -rniE 'clearance-slack|clearance_slack|slack\.' "${LAB}/dev" "${LAB}/prod" --exclude=cluster.yaml >/dev/null; then bad "slack off: something of the Slack service rendered"; else ok "slack off: nothing of the Slack service renders"; fi
 mkdir -p "${TMP}/slack-offdev"
 cp "${LAB}/dev/cluster.yaml" "${TMP}/slack-offdev/cluster.yaml"
-printf 'clearance:\n  slack: {enabled: false}\n' >>"${TMP}/slack-offdev/cluster.yaml"
+sed -i.bak '/^clearance:$/a\
+  slack: {enabled: false}
+' "${TMP}/slack-offdev/cluster.yaml" && rm -f "${TMP}/slack-offdev/cluster.yaml".bak
 render_ok "${TMP}/slack-offdev" "slack explicitly off"
 if diff -r --exclude=cluster.yaml --exclude=.apron-rendered "${LAB}/dev" "${TMP}/slack-offdev" >/dev/null; then ok "slack key off == absent, byte for byte"; else bad "slack off differs from absent"; fi

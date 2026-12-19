@@ -5,7 +5,7 @@
 # the agent's annotation opt-in and environment, and the core's NetworkPolicies for the repo-server and the agent. All off by default.
 new "${TMP}/gate-opt" dev hangar-dev kiac --repo-url https://github.com/acme/gitops-cluster-hangar-dev --scm-owner acme --tower-cluster hangar-prod "${OPT_SET[@]}"
 render_ok "${TMP}/gate-opt" "lower cluster, gate with the opt-in"
-expect "${TMP}/gate-opt" "gate.lowerZone" 56-clearance-gate/admission.yaml 56-clearance-gate/clearancegrant-crd.yaml 56-clearance-gate/agent/application.yaml
+expect "${TMP}/gate-opt" "gate.lowerZone" 56-clearance-gate/clearancegrant-crd.yaml 56-clearance-gate/agent/application.yaml '!56-clearance-gate/admission.yaml'
 OA="${TMP}/gate-opt/56-clearance-gate/agent/application.yaml"
 has "${OA}" '^        optIn:$' "gate.agent.optIn: the agent's chart gets optIn"
 has "${OA}" '^          enabled: true$' "gate.agent.optIn: enabled"

@@ -22,7 +22,6 @@ jobs:
       matrix:
         include:
           - {name: gated set (Argo CD ApplicationSet controller), args: --group gatedset, envtest: true}
-          - {name: Clearance gate admission, args: --group admission, envtest: true}
           - {name: policy and CEL, args: --group policy, envtest: true}
           - {name: render 1/4, args: --group render --shard 1/4, envtest: false}
           - {name: render 2/4, args: --group render --shard 2/4, envtest: false}
