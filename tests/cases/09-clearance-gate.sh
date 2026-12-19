@@ -6,7 +6,6 @@
 expect "${LAB}/prod" "prod/kind" '!56-clearance-gate/admission.yaml'
 G="${TMP}/gate"
 # The lab clusters carry clearance.productDomain; the clusters below set their own clearance map, product domain included.
-nodom() { sed '/^clearance:$/{N;d;}' "$1"; }
 # apron check refuses the gate without its agent (W-40: the admission policies are the agent chart's), so every cluster here has one;
 # grantExpiry.acceptResidualRisk is the recorded override the enforcing clusters need without the webhook.
 AG='{apiURL: "http://clearance-api.hangar-dev.local", projects: [gate-api], protectedNamespaces: [app-gate-api-prod], grantExpiry: {acceptResidualRisk: true}}'

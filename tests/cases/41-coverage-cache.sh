@@ -10,7 +10,7 @@ python3 hack/check.py --cluster "${TMP}/cov-on/cluster.yaml" >/dev/null && ok "c
 has "${TMP}/cov-on/${CA}" '^          coverageCacheSeconds: 30$' "coverage cache on: the chart's api.coverageCacheSeconds is 30"
 if grep -rq 'coverageCacheSeconds' "${LAB}/dev" "${LAB}/prod"; then bad "coverage cache default: coverageCacheSeconds rendered"; else ok "coverage cache default: not rendered (chart default, off)"; fi
 mkdir -p "${TMP}/cov-offdev"
-cp "${LAB}/dev/cluster.yaml" "${TMP}/cov-offdev/cluster.yaml"
-printf 'clearance:\n  api: {coverageCacheSeconds: 0}\n' >>"${TMP}/cov-offdev/cluster.yaml"
+nodom "${LAB}/dev/cluster.yaml" >"${TMP}/cov-offdev/cluster.yaml"
+printf 'clearance:\n  productDomain: clearance.hangar.io\n  api: {coverageCacheSeconds: 0}\n' >>"${TMP}/cov-offdev/cluster.yaml"
 render_ok "${TMP}/cov-offdev" "coverage cache explicitly 0"
 if diff -r --exclude=cluster.yaml --exclude=.apron-rendered "${LAB}/dev" "${TMP}/cov-offdev" >/dev/null; then ok "coverage cache 0 == absent, byte for byte"; else bad "coverage cache 0 differs from absent"; fi

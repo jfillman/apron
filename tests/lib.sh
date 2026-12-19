@@ -85,6 +85,9 @@ has() { # has FILE REGEX LABEL
 
 # Shared by several cases (each was set in the section that first used it).
 LAB="${TMP}/lab"
+# nodom FILE: the cluster file without the two-line clearance: map new() writes (its productDomain), for a case that writes
+# its own clearance map: a second clearance: key is a duplicate the checks refuse.
+nodom() { sed '/^clearance:$/{N;d;}' "$1"; }
 K="${TMP}/eks"
 ISS=https://oidc.eks.us-east-1.amazonaws.com/id
 INF=https://infisical.aws.example.dev/api

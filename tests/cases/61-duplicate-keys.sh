@@ -21,12 +21,12 @@ cp "${K}/dev/cluster.yaml" "${DK}/top/cluster.yaml"
 printf 'autopilot:\n  hardenedRuntime: gvisor\nautopilot:\n  people: [alice]\n' >>"${DK}/top/cluster.yaml"
 dup_refused "a second top-level autopilot: block" "${DK}/top" autopilot
 # 2. nested: the same key twice inside one block
-cp "${K}/dev/cluster.yaml" "${DK}/nested/cluster.yaml"
-printf 'clearance:\n  api:\n    coverageCacheSeconds: 30\n    coverageCacheSeconds: 60\n' >>"${DK}/nested/cluster.yaml"
+nodom "${K}/dev/cluster.yaml" >"${DK}/nested/cluster.yaml"
+printf 'clearance:\n  productDomain: clearance.hangar.io\n  api:\n    coverageCacheSeconds: 30\n    coverageCacheSeconds: 60\n' >>"${DK}/nested/cluster.yaml"
 dup_refused "a key twice inside a nested block" "${DK}/nested" coverageCacheSeconds
 # 3. a flow mapping on one line
-cp "${K}/dev/cluster.yaml" "${DK}/flow/cluster.yaml"
-printf 'clearance: {api: {coverageCacheSeconds: 30, coverageCacheSeconds: 60}}\n' >>"${DK}/flow/cluster.yaml"
+nodom "${K}/dev/cluster.yaml" >"${DK}/flow/cluster.yaml"
+printf 'clearance: {productDomain: clearance.hangar.io, api: {coverageCacheSeconds: 30, coverageCacheSeconds: 60}}\n' >>"${DK}/flow/cluster.yaml"
 if python3 hack/check.py --cluster "${DK}/flow/cluster.yaml" >/dev/null 2>"${DK}/flow/err"; then bad "dup keys: check accepted a key twice in a flow mapping"
 elif grep -q "duplicate key 'coverageCacheSeconds'" "${DK}/flow/err"; then ok "dup keys: check refuses a key twice in a flow mapping"
 else bad "dup keys: a flow-mapping duplicate was refused for another reason: $(head -1 "${DK}/flow/err")"; fi
