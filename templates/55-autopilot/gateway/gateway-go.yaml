@@ -130,7 +130,7 @@ spec:
 #@end
             # Who may act for a person (Tower's backend, and any more autopilot.gateway.go.delegates names). A delegate is named by
             # where it runs; `*` and wildcard namespaces are refused by the gateway.
-            - {name: AUTOPILOT_DELEGATES, value: "@@AUTOPILOT_GO_DELEGATES@@"}
+            - {name: AUTOPILOT_DELEGATES, value: "@@AUTOPILOT_GO_SERVE_DELEGATES@@"}
 #@if autopilot.customImages
             - {name: RUNTIME_IMAGES_EXTRA, value: "@@AUTOPILOT_CUSTOM_IMAGES@@"}
 #@end

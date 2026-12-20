@@ -174,7 +174,11 @@ the render with `file:line`.
 | `@@AUTOPILOT_GO_UPPER_CLUSTERS@@` | `autopilot.gateway.go.airframeUpperClusters`, comma-separated: `AIRFRAME_UPPER_CLUSTERS` |
 | `@@AUTOPILOT_GO_XR_NAMESPACES@@` | `autopilot.gateway.go.agentXRs.namespaces`, comma-separated: `AGENT_XRS_NAMESPACES`, the namespaces whose Agent XRs may define agents |
 | `@@AUTOPILOT_GO_XR_NAMES@@` | `autopilot.gateway.go.agentXRs.names` (`agent: namespace`), as `agent=namespace,...`: `AGENT_XRS_NAMES` (rendered only when set) |
-| `@@AUTOPILOT_GO_DELEGATES@@` | Tower's backend (`<tower.cluster>/<tower.namespace>/backstage-ingestor`, when there is a Tower) and `autopilot.gateway.go.delegates`: `AUTOPILOT_DELEGATES` on the Go gateway and read API |
+| `@@AUTOPILOT_GO_DELEGATES@@` | Tower's backend (`<tower.cluster>/<tower.namespace>/backstage-ingestor`, when there is a Tower) and `autopilot.gateway.go.delegates`: `AUTOPILOT_DELEGATES` on the Go gateway's read API |
+| `@@AUTOPILOT_GO_SERVE_DELEGATES@@` | `@@AUTOPILOT_GO_DELEGATES@@`, then with `autopilot.gateway.go.preflight.enabled` `<namespace>/pipeline-runner` for each of `preflight.namespaces`: `AUTOPILOT_DELEGATES` on the Go gateway (serve) |
+| `@@AUTOPILOT_PREFLIGHT_GATEWAY_URL@@` | the Go gateway's in-cluster URL, `http://autopilot-gateway.autopilot-system.svc:8080`: glidepath-catalog `agentPreflight.gatewayUrl`. Only under `#@if _autopilotPreflight` |
+| `@@AUTOPILOT_PREFLIGHT_ON_BEHALF_OF@@` | `autopilot.gateway.go.preflight.onBehalfOf` (`user:<name>`): glidepath-catalog `agentPreflight.onBehalfOf`. Only under `#@if _autopilotPreflight` |
+| `@@AUTOPILOT_PREFLIGHT_NAMESPACES@@` | `autopilot.gateway.go.preflight.namespaces` as a flow list: the namespaces of the gateway's ingress rule for the preflight Task's pods. Only under `#@if _autopilotPreflight` |
 | `@@AUTOPILOT_GO_NOTIFIERS@@` | Tower's backend and `autopilot.gateway.go.notifiers`: the Go read API's `GATEWAY_API_NOTIFIERS` |
 | `@@AUTOPILOT_GO_AUDITORS@@` | `autopilot.people` as principals and `autopilot.gateway.go.auditors`: the Go read API's `GATEWAY_API_AUDITORS` |
 | `@@AUTOPILOT_GO_API_SERVER_RULES@@` | `autopilot.gateway.go.egress.apiServerCIDRs` as a YAML flow list of `ipBlock` peers: the API server, in the Go egress policies |
@@ -206,7 +210,7 @@ the render with `file:line`.
 | `@@CLEARANCE_PROTECTED_ENVIRONMENTS_LIST@@` | `clearance.protectedEnvironments`, `<cluster glob>/<env glob>` entries the gate protects (D30); any other environment clears at tier 0. Empty (the default): every environment is protected |
 | `@@CLEARANCE_GATE_RELEASE_STAMPS_LIST@@` | `clearance.gateReleaseStamps` (default: the Airframe chart's version label on the object and its pod template, and the `hangar.io/release-id` annotation): the JSON pointers a release stamps, which the gate does not count as changes |
 | `@@CLEARANCE_GATE_OUTSIDE_GROUPS_LIST@@` | `clearance.gateOutsideGroups` (default `["group:default/admins"]`): the groups whose members count as the outside approver a tier-3 change needs (one from the owner group, one from these; never the proposer, never one person twice) |
-| `@@CLEARANCE_AUDITORS_LIST@@` | `clearance.auditors` (else the people) as `user:<login>`, then `clearance.extraAuditors` verbatim (principal globs such as `clearance-system/clearance-observe-aws`): clearance-api's auditors |
+| `@@CLEARANCE_AUDITORS_LIST@@` | `clearance.auditors` (else the people) as `user:<login>`, then `clearance.extraAuditors` verbatim (principal globs such as `clearance-system/clearance-observe-aws`): clearance-api's auditors; with `autopilot.gateway.go.preflight.clearanceAuditor` the Go gateway's principal `autopilot-system/autopilot-gateway` last |
 | `@@CLEARANCE_GITHUB_WORKFLOWS_LIST@@` | `clearance.githubWorkflows` (else `autopilot.githubWorkflows`): globs on a GitHub Actions OIDC token's `sub` that may `clearance register` |
 | `@@CLEARANCE_RUNTIME_IMAGES_LIST@@` | `autopilot.customImages`, as the gate's `runtimeImagesExtra` |
 | `@@CLEARANCE_TRUSTED_REGISTRIES_LIST@@` | `clearance.trustedRegistries`, default `[<registries.flight.host>/<registries.flight.namespace>/]` (decided 2026-11-03): an image bump from them is tier 1, from anywhere else tier 2; each ends in `/` |

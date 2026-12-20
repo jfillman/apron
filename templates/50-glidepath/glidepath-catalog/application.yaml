@@ -115,6 +115,15 @@ spec:
           agentRelease:
             cluster: "@@CLUSTER_NAME@@"
 #@end
+#@if _autopilotPreflight
+          # The preflight PR check (glidepath docs/admin/agent-definitions.md, "Preflight"; autopilot.gateway.go.preflight): the Go
+          # gateway's in-cluster address, the audience it accepts for service-account tokens (AUTOPILOT_RUN_AUDIENCES, said here so
+          # it does not rest on the chart's default) and the person the candidate runs act as.
+          agentPreflight:
+            gatewayUrl: "@@AUTOPILOT_PREFLIGHT_GATEWAY_URL@@"
+            audience: autopilot
+            onBehalfOf: "@@AUTOPILOT_PREFLIGHT_ON_BEHALF_OF@@"
+#@end
           # Issuers a Chains signing certificate may name. the dev cluster's public issuer (2026-10-16), plus the kind default
           # for images signed before the switch (glidepath docs/admin/image-signing.md).
           sigstoreIssuers:
