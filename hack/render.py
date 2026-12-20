@@ -30,7 +30,7 @@ STATE = ".apron-rendered"
 KEEP = {"cluster.yaml", ".git", STATE, "clusters.yaml", "signing-pki"}
 NEVER_RENDER = {"MANIFEST", "TOKENS.md"}
 # Tokens that may legitimately render empty (an optional value the chart treats as "not set").
-MAY_BE_EMPTY = {"AUTOPILOT_CLEARANCE_CA_CONFIGMAP", "GLIDEPATH_CLEARANCE_CA_CONFIGMAP", "CI_ZONE", "CLEARANCE_LEDGER_TOWER_HOSTNAMES_MORE", "CLEARANCE_GITHUB_APP_ID", "CLEARANCE_GATE_HOST_ALIAS", "GLIDEPATH_PROMOTER_REPO", "FLIGHT_PREFIX", "FLIGHT_PROMOTER_SUBJECT_RE", "TOWER_HOST_ALIAS_IP", "TOWER_BASE_URL", "ITSM_PROVIDER", "ITSM_WEBHOOK_URL", "CLEARANCE_GATE_WAIT_IMAGE", "CLEARANCE_LEDGER_HOST_ALIASES_MORE", "AUTOPILOT_GO_IMAGE", "AUTOPILOT_GO_BROKER_URL", "AUTOPILOT_GO_GITHUB_OWNERS", "AUTOPILOT_GO_AIRFRAME_OWNER", "AUTOPILOT_GO_UPPER_CLUSTERS", "AUTOPILOT_GO_XR_NAMESPACES", "AUTOPILOT_GO_XR_NAMES", "AUTOPILOT_GO_DELEGATES", "AUTOPILOT_GO_NOTIFIERS", "AUTOPILOT_GO_AUDITORS"}
+MAY_BE_EMPTY = {"AUTOPILOT_CLEARANCE_CA_CONFIGMAP", "GLIDEPATH_CLEARANCE_CA_CONFIGMAP", "CI_ZONE", "CLEARANCE_LEDGER_TOWER_HOSTNAMES_MORE", "CLEARANCE_GITHUB_APP_ID", "CLEARANCE_GATE_HOST_ALIAS", "GLIDEPATH_PROMOTER_REPO", "FLIGHT_PREFIX", "FLIGHT_PROMOTER_SUBJECT_RE", "TOWER_HOST_ALIAS_IP", "TOWER_BASE_URL", "ITSM_PROVIDER", "ITSM_WEBHOOK_URL", "CLEARANCE_GATE_WAIT_IMAGE", "CLEARANCE_LEDGER_HOST_ALIASES_MORE", "AUTOPILOT_GO_IMAGE", "AUTOPILOT_GO_BROKER_URL", "AUTOPILOT_GO_GITHUB_OWNERS", "AUTOPILOT_GO_AIRFRAME_OWNER", "AUTOPILOT_GO_UPPER_CLUSTERS", "AUTOPILOT_GO_XR_NAMESPACES", "AUTOPILOT_GO_XR_NAMES", "AUTOPILOT_GO_DELEGATES", "AUTOPILOT_GO_SERVE_DELEGATES", "AUTOPILOT_GO_NOTIFIERS", "AUTOPILOT_GO_AUDITORS"}
 
 
 def signing_file(v, name):
@@ -292,6 +292,25 @@ def autopilot_go_selected(g):
     return (g("autopilot.gateway.implementation", None) or "python") == "go"
 
 
+# The Go gateway's in-cluster address (gateway-go.yaml: Service autopilot-gateway, port mcp 8080) and its own principal, the
+# ServiceAccount autopilot-system/autopilot-gateway (gateway-go.yaml serviceAccountName; the Clearance provider's principal).
+AUTOPILOT_GATEWAY_URL = "http://autopilot-gateway.autopilot-system.svc:8080"
+AUTOPILOT_GATEWAY_PRINCIPAL = "autopilot-system/autopilot-gateway"
+
+
+def autopilot_preflight(g):
+    """Glidepath's `preflight-` PR check against the Go gateway (autopilot.gateway.go.preflight.*; README, "Preflight"), opt-in.
+    On only with components.autopilot, the Go gateway and preflight.enabled true. Off, nothing it adds is rendered: the catalog's
+    agentPreflight block and the gateway's ingress rule sit under `#@if _autopilotPreflight`, and the delegates and Clearance
+    auditors are what they were."""
+    p = "autopilot.gateway.go.preflight"
+    on = bool(g("components.autopilot", False)) and autopilot_go_selected(g) and g(f"{p}.enabled", False) is True
+    return {"on": on,
+            "namespaces": [str(x) for x in (g(f"{p}.namespaces", None) or [])] if on else [],
+            "onBehalfOf": str(g(f"{p}.onBehalfOf", "") or "") if on else "",
+            "auditor": on and g(f"{p}.clearanceAuditor", False) is True}
+
+
 def autopilot_provider_version(g):
     """The version the Clearance core registers for the Autopilot gateway: it must be the image's own tag, which the
     gateway reports (AUTOPILOT_GATEWAY_VERSION) when it publishes its definitions."""
@@ -314,6 +333,7 @@ def autopilot_go_tokens(g):
     tower_sa = f"{tower}/{g('tower.namespace', '')}/backstage-ingestor" if tower else ""
     people = [f"user:{p}" for p in (g("autopilot.people", None) or [])]
     rules = lambda cidrs: json.dumps([{"ipBlock": {"cidr": c}} for c in cidrs])  # noqa: E731
+    pf = autopilot_preflight(g)
     return {
         "AUTOPILOT_GO_IMAGE": f"{host}/{owner}/autopilot-gateway-go:{tag}@{digest}" if tag and digest else "",
         # The secret the read API's DSN comes from (key uri): by default the one the Python read API already uses
@@ -330,6 +350,14 @@ def autopilot_go_tokens(g):
         "AUTOPILOT_GO_XR_NAMES": ",".join(f"{k}={v}" for k, v in sorted(names.items())),
         # Who may act for a person: Tower's backend (when there is a Tower) and any more the cluster names.
         "AUTOPILOT_GO_DELEGATES": ",".join(([tower_sa] if tower_sa else []) + list(g(f"{go}.delegates", None) or [])),
+        # The gateway's own (serve, not the read API): the same, then with preflight on each cicd namespace's pipeline-runner, the
+        # service account Glidepath's preflight Task runs as (one entry per namespace: Go takes a glob only in the last segment).
+        "AUTOPILOT_GO_SERVE_DELEGATES": ",".join(([tower_sa] if tower_sa else []) + list(g(f"{go}.delegates", None) or [])
+                                                 + [f"{ns}/pipeline-runner" for ns in pf["namespaces"]]),
+        # Preflight (under `#@if _autopilotPreflight` only): the catalog's agentPreflight values and the gateway's ingress rule.
+        "AUTOPILOT_PREFLIGHT_GATEWAY_URL": AUTOPILOT_GATEWAY_URL if pf["on"] else "",
+        "AUTOPILOT_PREFLIGHT_ON_BEHALF_OF": pf["onBehalfOf"],
+        "AUTOPILOT_PREFLIGHT_NAMESPACES": json.dumps(pf["namespaces"]),
         "AUTOPILOT_GO_NOTIFIERS": ",".join(([tower_sa] if tower_sa else []) + list(g(f"{go}.notifiers", None) or [])),
         "AUTOPILOT_GO_AUDITORS": ",".join(people + list(g(f"{go}.auditors", None) or [])),
         # NetworkPolicy egress: the API server's addresses (cluster-specific, so said, never guessed) and any more.
@@ -501,8 +529,11 @@ def clearance_tokens(g):
         "CLEARANCE_ADMINS_LIST": json.dumps([f"user:{p}" for p in (c("admins", people) or [])]),
         # extraAuditors are principal globs appended verbatim (a service account, not a user:), e.g. the AWS collector's
         # "clearance-system/clearance-observe-aws", which reads clearance-api for outcomes.
+        # autopilot.gateway.go.preflight.clearanceAuditor (opt-in, a lab's): the Go gateway's own principal last, so a Preflight
+        # score can read the paths a run touched from clearance-api. It reads all evidence: auditors have no narrower read.
         "CLEARANCE_AUDITORS_LIST": json.dumps([f"user:{p}" for p in (c("auditors", people) or [])]
-                                              + [str(a) for a in (c("extraAuditors", []) or [])]),
+                                              + [str(a) for a in (c("extraAuditors", []) or [])]
+                                              + ([AUTOPILOT_GATEWAY_PRINCIPAL] if autopilot_preflight(g)["auditor"] else [])),
         "CLEARANCE_GITHUB_WORKFLOWS_LIST": json.dumps(list(workflows)),
         "CLEARANCE_RUNTIME_IMAGES_LIST": json.dumps(list(g("autopilot.customImages", None) or [])),
         "CLEARANCE_TRUSTED_REGISTRIES_LIST": json.dumps(list(registries)),
@@ -1865,6 +1896,8 @@ def render(v, out_dir, root=ROOT):
              **observe_own_defaults_flag(lambda k, d=None: get(v, k, d)),
              # `_autopilotClearanceApiHttp`: the Go gateway's CLEARANCE_API_URL is plain http, so CLEARANCE_API_ALLOW_HTTP applies.
              _autopilotClearanceApiHttp=str(get(v, "autopilot.gateway.clearanceApiURL") or "http://").lower().startswith("http://"),
+             # `_autopilotPreflight`: autopilot.gateway.go.preflight is on (autopilot_preflight).
+             _autopilotPreflight=autopilot_preflight(lambda k, d=None: get(v, k, d))["on"],
              **rollout_order_flags(lambda k, d=None: get(v, k, d)))
     toks = tokens(v)
     errors, files = [], {}

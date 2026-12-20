@@ -404,6 +404,39 @@ def violations(v, fleet=None):
             add(f"{go}.plainHttp.broker must be true: {go}.brokerUrl is plain http")
         if get(v, f"{go}.plainHttp.broker") and str(get(v, f"{go}.brokerUrl") or "").startswith("https://"):
             add(f"{go}.plainHttp.broker is on and {go}.brokerUrl is https: turn the switch off")
+    # Glidepath's preflight check against the Go gateway (README, "Preflight"; render.autopilot_preflight), opt-in.
+    pf = "autopilot.gateway.go.preflight"
+    pfv = get(v, pf)
+    if pfv is not None and not isinstance(pfv, dict):
+        add(f"{pf} must be a map (enabled, onBehalfOf, namespaces, clearanceAuditor)")
+    elif pfv is not None:
+        for k in pfv:
+            if k not in ("enabled", "onBehalfOf", "namespaces", "clearanceAuditor"):
+                add(f"{pf}.{k} is not a preflight setting (enabled, onBehalfOf, namespaces, clearanceAuditor)")
+        for k in ("enabled", "clearanceAuditor"):
+            if pfv.get(k) is not None and not isinstance(pfv.get(k), bool):
+                add(f"{pf}.{k} must be true or false")
+        if pfv.get("enabled") is True:
+            if not on("components.autopilot") or impl != "go":
+                add(f"{pf}.enabled needs components.autopilot and the Go gateway (autopilot.gateway.implementation: go, the default)")
+            obo = pfv.get("onBehalfOf")
+            if not (isinstance(obo, str) and re.fullmatch(r"user:[A-Za-z0-9][A-Za-z0-9._@+-]*", obo)):
+                add(f"{pf}.onBehalfOf must be user:<name>, a person the gateway lists as an admin (autopilot.people) or an owner of the "
+                    f"agents checked; the gateway refuses a service principal (got {obo!r})")
+            nss = pfv.get("namespaces")
+            if not isinstance(nss, list) or not nss:
+                add(f"{pf}.namespaces must list the cicd namespaces whose pipeline-runner may launch preflight runs (one or more)")
+            else:
+                for ns in nss:
+                    if not (isinstance(ns, str) and DNS1123.match(ns)):
+                        add(f"{pf}.namespaces: {ns!r} is not a namespace name (a DNS-1123 label; no globs: the gateway takes a "
+                            "wildcard only in a delegate's last segment)")
+                if len(set(map(str, nss))) != len(nss):
+                    add(f"{pf}.namespaces names a namespace twice")
+            if pfv.get("clearanceAuditor") is True and not on("components.clearance"):
+                add(f"{pf}.clearanceAuditor needs components.clearance: it adds the gateway to clearance-api's auditors")
+        elif pfv.get("clearanceAuditor") is True:
+            add(f"{pf}.clearanceAuditor needs {pf}.enabled: true (it is only for Preflight scoring)")
     if get(v, "autopilot.peopleTls"):
         # people-dex's in-cluster https (templates/55-identity/people-dex/tls.yaml, I-28)
         if not (get(v, "autopilot.people") and on("components.gatewayRoutes")):

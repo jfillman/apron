@@ -108,6 +108,23 @@ names each one that is missing:
 The Go path renders no `hostAliases`, `.local` host or LAN address off a lab (a lab with `tower.hostAliasIP` gets the same alias as the Python gateway).
 The Go gateway also gets `get` on namespaces (`gateway-go-extras.yaml`).
 
+#### Preflight (`autopilot.gateway.go.preflight`, off by default)
+
+Glidepath's `preflight-` PR check launches each changed agent definition as a budgeted candidate run on the Go gateway and
+scores it there (glidepath `docs/admin/agent-definitions.md`, autopilot `docs/admin/preflight.md`). Without these settings the
+check reports "not run", and a render is exactly what it was.
+
+| Key (under `autopilot.gateway.go.preflight`) | What |
+|---|---|
+| `enabled` | `true` turns it on (needs `components.autopilot` and `implementation: go`). It renders glidepath-catalog's `agentPreflight.gatewayUrl` (`http://autopilot-gateway.autopilot-system.svc:8080`), `audience: autopilot` (the gateway's `AUTOPILOT_RUN_AUDIENCES` default) and `onBehalfOf`; adds `<namespace>/pipeline-runner` for each of `namespaces` to the gateway's `AUTOPILOT_DELEGATES` (serve only, not the read API); and adds an ingress rule to the gateway's NetworkPolicy for pods labelled `hangar.io/autopilot-gateway-client: agent-preflight` (the preflight Task's) in those namespaces, on port 8080 |
+| `onBehalfOf` | the person the candidate runs act as, `user:<name>`; required. The gateway accepts only a person who is a platform admin (`autopilot.people`) or an owner of the agents checked, never a service principal |
+| `namespaces` | the cicd namespaces (`<type>-<app>-cicd`) whose `pipeline-runner` may launch preflight runs; required, one or more namespace names, no globs (the gateway takes a wildcard only in a delegate's last segment) |
+| `clearanceAuditor` | default `false`. `true` adds the gateway's own principal, `autopilot-system/autopilot-gateway`, to clearance-api's auditors (`CLEARANCE_AUDITORS_LIST`), which a Preflight score needs to read the paths a run touched (needs gateway-go-v0.12.0 or later to use it). **It grants the gateway read of all evidence**, not only its own runs': it is meant for a lab, until Clearance offers a narrower read |
+
+The gateway's side of scoring is already rendered: `CLEARANCE_API_URL`, `CLEARANCE_CORE_TOKEN_FILE` and, while that URL is http,
+`CLEARANCE_API_ALLOW_HTTP` (`go.plainHttp.clearanceApi`). `apron check` refuses `enabled` without a `user:` `onBehalfOf` or with
+no or malformed `namespaces`, `clearanceAuditor` without `enabled` or without `components.clearance`, and any other key.
+
 ## The cluster CA (`components.trustManager`, `components.clusterCA`, on by default with Clearance)
 
 One private CA for in-cluster https (A-19; hangar `specs/plans/a17-clearance-tls-rollout.md`, steps 1 and 2). cert-manager makes
