@@ -152,6 +152,17 @@ fi
 has "${SL}/55-identity/people-dex/tls.yaml" 'hangar-cluster-ca' "slack: part 1 (people-dex https on the cluster CA) still renders"
 out="$(python3 hack/check.py --cluster "${SL}/cluster.yaml" 2>&1)" && ok "slack: check passes" || bad "slack: check fails: ${out}"
 grep -qF "SEC-2 part 2 is held" <<<"${out}" && bad "slack: the old 'held' warning is printed" || ok "slack: no 'held' warning"
+# Slack with https keys needs clearance 0.71.0+ (slack.extraVolumes): an older chart is refused by check and render.
+mkpeople "${J}/slack-old" peopleTls peopleTlsClusterCA slack
+python3 - "${J}/slack-old/cluster.yaml" <<'PY2'
+import sys, yaml
+p = sys.argv[1]; d = yaml.safe_load(open(p))
+d.setdefault("versions", {}).setdefault("clearance", {})["chart"] = "0.70.0"
+yaml.safe_dump(d, open(p, "w"), sort_keys=False)
+PY2
+out="$(python3 hack/check.py --cluster "${J}/slack-old/cluster.yaml" 2>&1)" && bad "slack, chart 0.70.0: check passes" || {
+  grep -qF "0.71.0 or later" <<<"${out}" && ok "slack, chart 0.70.0: check refuses, naming 0.71.0" || bad "slack, chart 0.70.0: refused for another reason: ${out}"; }
+python3 hack/render.py --cluster "${J}/slack-old/cluster.yaml" >/dev/null 2>&1 && bad "slack, chart 0.70.0: render passes" || ok "slack, chart 0.70.0: render refuses"
 # Slack on without peopleTls: its people-dex egress stays 5556 only.
 mkpeople "${J}/slack-off" slack
 render_ok "${J}/slack-off" "dev clearance people, Slack on, no peopleTls"
