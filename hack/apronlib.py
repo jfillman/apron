@@ -1051,6 +1051,7 @@ def clearance_vanta_mock_problems(v):
 
 # ---- Clearance Slack (clearance.slack.*; README "Clearance Slack", docs/clearance-slack.md) ----
 SLACK_MIN_CHART = (0, 47, 1)   # the first clearance chart with slack.* (clearance v0.47.1)
+SLACK_CA_MIN_CHART = (0, 71, 0)   # the first clearance chart with slack.extraVolumes/extraVolumeMounts/extraEnv (CF-22)
 _SLACK_CHANNEL = re.compile(r"^[CG][A-Z0-9]{8,}$")
 _SLACK_ROUTE_MAPS = ("groups", "apps", "scopes")
 _SLACK_ROUTE_ONES = ("default", "security", "ops")
@@ -1101,6 +1102,11 @@ def clearance_slack_problems(v):
     if have < SLACK_MIN_CHART:
         add(f"{k}.enabled needs versions.clearance.chart {'.'.join(map(str, SLACK_MIN_CHART))} or later (first chart with slack.*; "
             f"this cluster pins {chart or 'nothing'}): bump it together with versions.clearance.imageDigest")
+    elif have < SLACK_CA_MIN_CHART and get(v, "autopilot.peopleTls") and get(v, "autopilot.peopleTlsClusterCA") is True \
+            and (get(v, "clearance.people") or get(v, "autopilot.people")) and get(v, "components.gatewayRoutes") is True:
+        add(f"{k}.enabled with autopilot.peopleTls and peopleTlsClusterCA needs versions.clearance.chart "
+            f"{'.'.join(map(str, SLACK_CA_MIN_CHART))} or later (SEC-2: clearance-slack reads people-dex's keys over https and needs "
+            f"slack.extraVolumes for the CA bundle; this cluster pins {chart}): bump it together with versions.clearance.imageDigest")
     digest = str(get(v, "versions.clearance.slackImageDigest", "") or "")
     if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
         add(f"{k}.enabled needs versions.clearance.slackImageDigest (ghcr.io/<owner>/clearance-slack, sha256:<64 hex>)")
