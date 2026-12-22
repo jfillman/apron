@@ -690,6 +690,7 @@ def clearance_slack_tokens(v, g):
     out = {"CLEARANCE_SLACK_PUBLIC_URL": '""', "CLEARANCE_SLACK_HOST": "", "CLEARANCE_SLACK_CLIENT_ID": '""',
            "CLEARANCE_SLACK_TRANSPORT": "socket", "CLEARANCE_SLACK_WEB_URL": '""', "CLEARANCE_SLACK_ROUTES": "{}",
            "CLEARANCE_SLACK_IMAGE_DIGEST": "", "CLEARANCE_SLACK_IDP_PEERS": "[]", "CLEARANCE_SLACK_IDP_PORT": "443", "CLEARANCE_SLACK_HOST_ALIASES": "[]",
+           "CLEARANCE_SLACK_CA_CONFIGMAP": "",
            "CLEARANCE_SLACK_ACME_EMAIL": "", "CLEARANCE_SLACK_ACME_SERVER": "", "CLEARANCE_SLACK_DNS01_ZONE_ID": "",
            "CLEARANCE_SLACK_DNS01_REGION": "", "CLEARANCE_SLACK_DNS01_ROLE_ARN": ""}
     if g("clearance.slack.enabled", None) is not True:
@@ -721,6 +722,8 @@ def clearance_slack_tokens(v, g):
         "CLEARANCE_SLACK_IDP_PEERS": json.dumps(peers),
         "CLEARANCE_SLACK_IDP_PORT": "443" if scheme == "https" else "80",
         "CLEARANCE_SLACK_HOST_ALIASES": json.dumps([{"ip": str(alias), "hostnames": [f"dex.{domain}"]}] if alias else []),
+        # clearance.slack.caConfigMap: the chart's slack.tls.caConfigMap. Only read under `#@if clearance.slack.caConfigMap`.
+        "CLEARANCE_SLACK_CA_CONFIGMAP": _client_setting(g, "clearance.slack.caConfigMap", ""),
     })
     if (k("tls.mode", "") or "gateway-existing") == "dns01-route53":
         d = lambda key, df="": g(f"clearance.slack.tls.dns01.{key}", None) or df  # noqa: E731

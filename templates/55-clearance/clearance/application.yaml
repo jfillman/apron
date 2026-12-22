@@ -241,6 +241,14 @@ spec:
           routes: @@CLEARANCE_SLACK_ROUTES@@
           hostAliases: @@CLEARANCE_SLACK_HOST_ALIASES@@
 #@end
+#@if clearance.slack.enabled and clearance.slack.caConfigMap
+          # clearance.slack.caConfigMap (chart 0.68.0+): the cluster CA's ConfigMap in clearance-system (key ca.crt), mounted at
+          # /etc/clearance-ca and read as CLEARANCE_CA_FILE. With clearance.tls.plainHttp false the chart points slack's
+          # CLEARANCE_URL and CLEARANCE_API_URL at the https port; until then the CA is mounted and unused. It is a volume of the
+          # chart's own (clearance-ca), apart from the SEC-2 extraVolumes below (hangar-ca, the people-dex keys' bundle).
+          tls:
+            caConfigMap: "@@CLEARANCE_SLACK_CA_CONFIGMAP@@"
+#@end
 #@if clearance.slack.enabled and autopilot.peopleTls and autopilot.peopleTlsClusterCA and (clearance.people or autopilot.people) and components.gatewayRoutes
           # SEC-2: clearance-slack reads the same oidc.jwksURL (https 5557), so it trusts the same Bundle as the core and the API.
           extraEnv: [{name: SSL_CERT_FILE, value: /etc/hangar-ca/bundle.pem}]

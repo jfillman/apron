@@ -3,6 +3,18 @@
 Apron has no tags; each entry is a change to what a render does when `cluster.yaml` says nothing. A key set in `cluster.yaml`
 always wins over a default, and every default below has the value that restores the old behaviour.
 
+## clearance-slack trusts the cluster CA (SEC-3a step 7 prep)
+
+With `clearance.slack.enabled`, `clearance.tls.enabled` and `versions.clearance.chart` 0.68.0 or later, `clearance.slack.caConfigMap`
+defaults to `hangar-cluster-ca` and the Clearance Application passes it as the chart's `slack.tls.caConfigMap` (mounted at
+`/etc/clearance-ca`, read as `CLEARANCE_CA_FILE`). While `clearance.tls.plainHttp` is true clearance-slack's URLs stay http, so the CA is
+mounted and unused. `apron check` no longer counts clearance-slack as a plain-http caller of `clearance.tls.plainHttp: false` once the
+key is set, and refuses the key on a chart older than 0.68.0.
+
+| Default now | Restore the old behaviour with |
+|---|---|
+| `clearance.slack.caConfigMap: hangar-cluster-ca` | `clearance.slack.caConfigMap: ""` |
+
 ## Clearance 0.75.0: `clearance.productDomain` is required
 
 `clearance.gate.domainStep` is no longer read: no migration step is passed to any chart or to the plugin. `apron check` refuses
