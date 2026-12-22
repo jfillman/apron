@@ -20,7 +20,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CLIENT_URL_KEYS = ("clearance.gate.agent.coreURL", "clearance.observe.coreURL", "clearance.observeAWS.apiURL", "clearance.observeAWS.coreURL",
                    "autopilot.gateway.clearanceCoreURL", "autopilot.gateway.clearanceApiURL", "glidepath.clearanceUrl")
 CLIENT_CM_KEYS = ("clearance.observe.caConfigMap", "clearance.observeAWS.caConfigMap", "autopilot.gateway.clearanceCAConfigMap",
-                  "glidepath.clearanceCAConfigMap")
+                  "glidepath.clearanceCAConfigMap", "clearance.slack.caConfigMap")
 
 
 def client_setting_problem(key, val):
@@ -789,6 +789,10 @@ def clearance_https_defaults(v):
     if any(used and _chart_tuple(get(v, key)) < least for key, least, used in need):
         return
     default("clearance.tls.enabled", True)
+    # SEC-3a step 7 prep: clearance-slack trusts the cluster CA (chart slack.tls.caConfigMap, clearance v0.68.0+). While plainHttp is
+    # true the CA is mounted but unused (slack's URLs stay http), so defaulting it early changes nothing but the mount.
+    if on("clearance.slack.enabled") and on("clearance.tls.enabled") and _chart_tuple(get(v, "versions.clearance.chart")) >= SLACK_TLS_MIN_CHART:
+        default("clearance.slack.caConfigMap", CLUSTER_CA_CONFIGMAP)
     if not on("clearance.tls.enabled") or on("clearance.gate.hostAlias"):
         return
     ns = get(v, "clearance.namespace") or "clearance-system"
@@ -1051,6 +1055,7 @@ def clearance_vanta_mock_problems(v):
 
 # ---- Clearance Slack (clearance.slack.*; README "Clearance Slack", docs/clearance-slack.md) ----
 SLACK_MIN_CHART = (0, 47, 1)   # the first clearance chart with slack.* (clearance v0.47.1)
+SLACK_TLS_MIN_CHART = (0, 68, 0)   # the first clearance chart with slack.tls.caConfigMap (CF-15, clearance v0.68.0)
 SLACK_CA_MIN_CHART = (0, 71, 0)   # the first clearance chart with slack.extraVolumes/extraVolumeMounts/extraEnv (CF-22)
 _SLACK_CHANNEL = re.compile(r"^[CG][A-Z0-9]{8,}$")
 _SLACK_ROUTE_MAPS = ("groups", "apps", "scopes")

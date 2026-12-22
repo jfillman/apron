@@ -13,7 +13,7 @@ import sys
 from urllib.parse import urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from apronlib import (in_cluster_clearance_https, CLIENT_CM_KEYS, CLIENT_URL_KEYS, client_setting_problem, RUNTIME_OWNED_KEYS, EKS_ISSUER, LAB_ONLY_KEYS, ApronError, product_domain_problems, clearance_slack_problems, clearance_vanta_mock_problems, endpoint_problems, gate_migration_window, gate_rule, gate_rule_problems, get, tenants_repo_problem, fleet_scm_host_problem, HOSTNAME,  # noqa: E402
+from apronlib import (in_cluster_clearance_https, CLIENT_CM_KEYS, CLIENT_URL_KEYS, client_setting_problem, RUNTIME_OWNED_KEYS, EKS_ISSUER, LAB_ONLY_KEYS, ApronError, product_domain_problems, clearance_slack_problems, SLACK_TLS_MIN_CHART, _chart_tuple, clearance_vanta_mock_problems, endpoint_problems, gate_migration_window, gate_rule, gate_rule_problems, get, tenants_repo_problem, fleet_scm_host_problem, HOSTNAME,  # noqa: E402
                       jwks_url, lab_networking, load_yaml, parse_vkey, resolve, tenant_sync_paused, trusted_ca_problems)
 
 DEFAULT_ISSUER = "https://kubernetes.default.svc.cluster.local"
@@ -493,6 +493,9 @@ def violations(v, fleet=None):
             m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", str(get(v, chart_key) or ""))
             if not m or tuple(int(x) for x in m.groups()) < (0, 66, 0):
                 add(f"{key} needs {chart_key} 0.66.0 or later (the {who}'s chart tls.caConfigMap): an older chart ignores it")
+    # clearance-slack's CA (SEC-3a step 7 prep): the chart's slack.tls.caConfigMap is 0.68.0's; an older chart ignores it.
+    if get(v, "clearance.slack.caConfigMap") and on("clearance.slack.enabled") and _chart_tuple(get(v, "versions.clearance.chart")) < SLACK_TLS_MIN_CHART:
+        add("clearance.slack.caConfigMap needs versions.clearance.chart 0.68.0 or later (the chart's slack.tls.caConfigMap): an older chart ignores it")
     # The previous wait image (I-59, clearance#218): render passes versions.clearance.previousWaitImage to the agent chart as
     # waitJob.previousImage, which the agent chart has from 0.56.0. An older agent accepts only waitImage, so during the rollover
     # it reports every held wait Job still on the previous image as an out-of-band exception, a false record.
@@ -639,10 +642,11 @@ def violations(v, fleet=None):
         still = []
         if on("components.gatewayRoutes") and not on("clearance.tls.gatewayBackendTLS"):
             still.append("the Gateway's routes (set clearance.tls.gatewayBackendTLS)")
-        for key, who in (("clearance.web.enabled", "the web UI"), ("clearance.slack.enabled", "clearance-slack"),
-                         ):
-            if on(key):
-                still.append(who)
+        if on("clearance.web.enabled"):
+            still.append("the web UI")
+        # clearance-slack goes https when the chart has slack.tls.caConfigMap (0.68.0+) and the cluster CA is set for it.
+        if on("clearance.slack.enabled") and not (get(v, "clearance.slack.caConfigMap") and _chart_tuple(get(v, "versions.clearance.chart")) >= SLACK_TLS_MIN_CHART):
+            still.append("clearance-slack (set clearance.slack.caConfigMap, chart 0.68.0+)")
         if on("components.autopilot") and not all(_is_https(get(v, f"autopilot.gateway.{k}") or "") for k in ("clearanceCoreURL", "clearanceApiURL")):
             still.append("the Autopilot gateway and read API")
         # The AWS collector calls the API and the core: its own apiURL and coreURL (clearance.observeAWS.*), the core one falling back to clearance.gate.url.

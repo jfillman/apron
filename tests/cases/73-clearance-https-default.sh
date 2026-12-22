@@ -76,3 +76,51 @@ python3 hack/check.py --cluster "${HD}/apbad/cluster.yaml" >/dev/null 2>&1 && ba
 # CodeRabbit on SEC-11: the Glidepath keys are checked where render checks them (components.glidepath)
 new "${HD}/gpbad" dev hangar-dev kiac "${H_BASE[@]}" --set 'glidepath.clearanceCAConfigMap=bad/name'
 python3 hack/check.py --cluster "${HD}/gpbad/cluster.yaml" >/dev/null 2>&1 && bad "a bad glidepath.clearanceCAConfigMap passed check" || ok "a bad glidepath.clearanceCAConfigMap is refused by check"
+# SEC-3a step 7 prep: clearance-slack trusts the cluster CA (clearance.slack.caConfigMap -> the chart's slack.tls.caConfigMap, 0.68.0+).
+# Defaulted with Slack on, https on and chart 0.68.0+; an explicit "" wins; an older chart gets no default and refuses an explicit value;
+# plainHttp false names clearance-slack only without it.
+SLK=(--set versions.clearance.chart=0.75.0 --set 'clearance.people=[alice]' --set clearance.slack.enabled=true
+  --set clearance.slack.publicUrl=https://slack.clearance.example.com --set clearance.slack.slackClientId=1234.5678
+  --set 'clearance.slack.routes={groups: {"group:default/payments": C0123456789}, security: C0SECURITY, ops: C0OPSOPSOPS}'
+  --set clearance.slack.idp.hostAlias=192.0.2.10 --set clearance.slack.tls.mode=dns01-route53 --set clearance.slack.tls.dns01.hostedZoneID=Z0123456789ABC
+  --set clearance.slack.tls.dns01.email=ops@example.com --set clearance.slack.tls.dns01.roleARN=arn:aws:iam::111122223333:role/dns01)
+CRA="55-clearance/clearance/application.yaml"
+new "${HD}/slk" dev hangar-dev kiac "${H_BASE[@]}" "${SLK[@]}"
+render_ok "${HD}/slk" "slack on, https default"
+python3 - "${HD}/slk/${CRA}" <<'PY' && ok "slack: tls.caConfigMap hangar-cluster-ca under slack:" || bad "slack: no slack.tls.caConfigMap"
+import sys, yaml
+for d in yaml.safe_load_all(open(sys.argv[1])):
+    for s in [(d or {}).get("spec", {}).get("source") or {}]:
+        v = (s.get("helm") or {}).get("valuesObject") or {}
+        if (v.get("slack") or {}).get("tls") == {"caConfigMap": "hangar-cluster-ca"}:
+            sys.exit(0)
+sys.exit(1)
+PY
+python3 hack/check.py --cluster "${HD}/slk/cluster.yaml" >/dev/null 2>&1 && ok "slack default: passes check" || bad "slack default: fails check"
+new "${HD}/slk-empty" dev hangar-dev kiac "${H_BASE[@]}" "${SLK[@]}" --set 'clearance.slack.caConfigMap=""'
+render_ok "${HD}/slk-empty" "slack caConfigMap empty"
+if ! grep -q 'slackClientId: "1234.5678"' "${HD}/slk-empty/${CRA}"; then bad "slack empty: the slack values are not there"
+elif python3 - "${HD}/slk-empty/${CRA}" <<'PY'
+import sys, yaml
+for d in yaml.safe_load_all(open(sys.argv[1])):
+    for s in [(d or {}).get("spec", {}).get("source") or {}]:
+        if "tls" in ((s.get("helm") or {}).get("valuesObject") or {}).get("slack", {}):
+            sys.exit(0)
+sys.exit(1)
+PY
+then bad "slack: explicit empty caConfigMap still renders slack.tls"; else ok "slack: explicit empty caConfigMap wins, no slack.tls (restore)"; fi
+new "${HD}/slk-old" dev hangar-dev kiac "${H_BASE[@]}" "${SLK[@]}" --set versions.clearance.chart=0.67.0
+python3 hack/render.py --print-values --cluster "${HD}/slk-old/cluster.yaml" 2>/dev/null | python3 -c 'import json,sys; v=json.load(sys.stdin); sys.exit(1 if v["clearance"]["slack"].get("caConfigMap") else 0)' \
+  && ok "slack, chart 0.67.0: no default" || bad "slack, chart 0.67.0: defaulted"
+new "${HD}/slk-old2" dev hangar-dev kiac "${H_BASE[@]}" "${SLK[@]}" --set versions.clearance.chart=0.67.0 --set clearance.slack.caConfigMap=hangar-cluster-ca
+out="$(python3 hack/check.py --cluster "${HD}/slk-old2/cluster.yaml" 2>&1)" && bad "slack caConfigMap on chart 0.67.0 passed check" || { grep -qF "clearance.slack.caConfigMap needs versions.clearance.chart 0.68.0" <<<"${out}" && ok "slack caConfigMap on chart 0.67.0 is refused" || bad "slack, chart 0.67.0: ${out}"; }
+new "${HD}/slk-bad" dev hangar-dev kiac "${H_BASE[@]}" "${SLK[@]}" --set clearance.slack.caConfigMap=bad/name
+python3 hack/check.py --cluster "${HD}/slk-bad/cluster.yaml" >/dev/null 2>&1 && bad "a bad clearance.slack.caConfigMap passed check" || ok "a bad clearance.slack.caConfigMap is refused by check"
+# plainHttp false: clearance-slack is a plain-http caller only without the CA.
+PH=(--set clearance.tls.gatewayBackendTLS=true --set clearance.tls.plainHttp=false)
+new "${HD}/slk-ph" dev hangar-dev kiac "${H_BASE[@]}" "${SLK[@]}" "${PH[@]}"
+out="$(python3 hack/check.py --cluster "${HD}/slk-ph/cluster.yaml" 2>&1)"
+if grep -qF "clearance-slack" <<<"${out}"; then bad "plainHttp false with the slack CA: clearance-slack still named: ${out}"; else ok "plainHttp false with the slack CA: clearance-slack is not a plain-http caller"; fi
+new "${HD}/slk-ph2" dev hangar-dev kiac "${H_BASE[@]}" "${SLK[@]}" "${PH[@]}" --set 'clearance.slack.caConfigMap=""'
+out="$(python3 hack/check.py --cluster "${HD}/slk-ph2/cluster.yaml" 2>&1)"
+grep -qF "clearance-slack (set clearance.slack.caConfigMap" <<<"${out}" && ok "plainHttp false without the slack CA: clearance-slack is named" || bad "plainHttp false, no slack CA: ${out}"
