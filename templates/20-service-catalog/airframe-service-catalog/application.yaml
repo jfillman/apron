@@ -616,6 +616,10 @@ spec:
     # function-dex v0.1.14 (functions.yaml). The rest of this tag's XRD and Composition changes are text only
     # (airframe#160 and #161): XRD descriptions, a SecretStore catalog-exclusion annotation and comments inside
     # Composition templates; every included file parses to the same objects otherwise.
+    # 2026-12-22: v0.3.181 -> v0.3.182. airframe#171 (RR-2): the go, nodejs, python, springboot and infraservice
+    # Compositions add a RepositoryRuleset (airframe-default-branch) on the app's source and gitops repos once
+    # scaffolding is done (lambdafunction and azurefunction only read the new registry key). No XRD change. The cluster
+    # registry gains scm.rulesetBypassApps (airframe#170, RR-1).
     targetRevision: @@AIRFRAME_CATALOG_VERSION@@
     path: .
     directory:
