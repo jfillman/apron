@@ -3,6 +3,18 @@
 Apron has no tags; each entry is a change to what a render does when `cluster.yaml` says nothing. A key set in `cluster.yaml`
 always wins over a default, and every default below has the value that restores the old behaviour.
 
+## glidepath-api reads people-dex's keys over https (SEC-2 follow-up)
+
+With `autopilot.people`, `components.gatewayRoutes`, `autopilot.peopleTls` and `autopilot.peopleTlsClusterCA`, glidepath-api's
+`api.oidc.jwksUrl` is `https://people-dex.autopilot-system.svc:5557/dex/keys` and `api.oidc.jwksCAConfigMap` is `hangar-cluster-ca`
+(the trust-manager ConfigMap that exists in every namespace; glidepath#382 reads its `ca.crt` as `OIDC_JWKS_CA_FILE`). With `peopleTls`
+alone the CA is only in Secret `people-dex-tls` in `autopilot-system`, which glidepath-api cannot mount, so it keeps the http URL.
+Nothing changes without `peopleTls`. `apron check` is unchanged: glidepath-api has no plain-http switch to count.
+
+| Default now | Restore the old behaviour with |
+|---|---|
+| glidepath-api's key URL is https with the cluster CA under `peopleTls` + `peopleTlsClusterCA` | no key of its own: turning `autopilot.peopleTlsClusterCA` off also moves people-dex back to its own CA |
+
 ## clearance-slack trusts the cluster CA (SEC-3a step 7 prep)
 
 With `clearance.slack.enabled`, `clearance.tls.enabled` and `versions.clearance.chart` 0.68.0 or later, `clearance.slack.caConfigMap`
