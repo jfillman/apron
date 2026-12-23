@@ -230,7 +230,7 @@ the render with `file:line`.
 | `@@CLEARANCE_AGENT_STATUS_HEARTBEAT@@` | `clearance.gate.agent.statusHeartbeat` (one unit: `90s`, `5m`, `1h`): the agent chart's `statusHeartbeat` - only under `#@if clearance.gate.agent.statusHeartbeat` |
 | `@@CLEARANCE_AGENT_GATE_RULE@@` | `clearance.gate.agent.rule` verbatim, as a JSON flow mapping: the agent chart's `gateRule` (W-42, agent chart 0.56.0+) - only under `#@if clearance.gate.agent.rule`; `apron check` validates it |
 | `@@CLEARANCE_AGENT_GATE_RULE_OPTIONS@@` | `clearance.gate.agent.ruleOptions` (the keys set), as a JSON flow mapping: the agent chart's `gateRuleOptions` - only under `#@if clearance.gate.agent.ruleOptions` |
-| `@@CLEARANCE_GATE_PREVIOUS_URL@@` | `clearance.gate.previousURL`: the agent chart's `waitJob.previousURL`, read only by the grant-expiry webhook - only under `#@if clearance.gate.agent.grantExpiry.enabled and clearance.gate.previousURL` |
+| `@@CLEARANCE_GATE_PREVIOUS_URL@@` | `clearance.gate.previousURL`: the agent chart's `waitJob.previousURL`, read by the chart's admission exemption and the grant-expiry webhook - only under `#@if clearance.gate.previousURL` |
 | `@@ALLOWED_CHART_REPOS_LIST@@` | `allowedChartRepos` (JSON list, may be empty): chart repositories besides Airframe's that every tenant AppProject allows |
 | `@@CLEARANCE_GATE_CHART_REPOS@@` | the plugin's chart allow list: the cluster's airframe repository plus `allowedChartRepos`, comma-separated - only under `#@if clearance.gate.enabled` |
 | `@@CLEARANCE_GATE_URL@@` | `clearance.gate.url`, default `http://clearance-core.<clearance namespace>.svc:8080`: the core as the plugin sidecar and the PreSync wait Job reach it |

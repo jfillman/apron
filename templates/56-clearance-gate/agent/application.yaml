@@ -146,9 +146,9 @@ spec:
           # with CLEARANCE_WAIT_CA_CONFIGMAP (the same name). Set together with the sidecar's, never apart.
           caConfigMap: "@@CLEARANCE_GATE_WAIT_CA_CONFIGMAP@@"
 #@end
-#@if clearance.gate.agent.grantExpiry.enabled and clearance.gate.previousURL
-          # The previous core URL the admission policy's exemption still admits (clearance.gate.previousURL): the grant-expiry
-          # webhook exempts the same wait Job, so it admits it too. The agent's own exception scan still pins the one url.
+#@if clearance.gate.previousURL
+          # The previous core URL the admission policy's exemption still admits (clearance.gate.previousURL; the chart's admission
+          # reads waitJob.previousURL whether or not the grant-expiry webhook is on): the webhook exempts the same wait Job, so it admits it too. The agent's own exception scan still pins the one url.
           previousURL: "@@CLEARANCE_GATE_PREVIOUS_URL@@"
 #@end
 #@if clearance.gate.caConfigMap

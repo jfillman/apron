@@ -941,8 +941,8 @@ def clearance_gate_tokens(g):
         "CLEARANCE_AGENT_GRANT_EXPIRY": json.dumps(_agent_grant_expiry(g)),
         # clearance.gate.agent.statusHeartbeat: the chart's statusHeartbeat (one unit: 90s, 5m, 1h). Only under its #@if.
         "CLEARANCE_AGENT_STATUS_HEARTBEAT": str(g("clearance.gate.agent.statusHeartbeat", "") or ""),
-        # clearance.gate.previousURL as the agent chart's waitJob.previousURL: read only by the grant-expiry webhook, which exempts the
-        # same wait Job the admission policy does. Only under `#@if clearance.gate.agent.grantExpiry.enabled and clearance.gate.previousURL`.
+        # clearance.gate.previousURL as the agent chart's waitJob.previousURL: read by the chart's admission exemption (SEC-8) and by the
+        # grant-expiry webhook. Only under `#@if clearance.gate.previousURL`.
         "CLEARANCE_GATE_PREVIOUS_URL": str(g("clearance.gate.previousURL", "") or ""),
         # How the plugin and the wait Job reach the core: in-cluster on the control plane, else a gateway route.
         "CLEARANCE_GATE_URL": g("clearance.gate.url", "") or f"http://clearance-core.{ns}.svc:8080",
