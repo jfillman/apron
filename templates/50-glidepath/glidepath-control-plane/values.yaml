@@ -147,7 +147,20 @@ api:
   # reads every app (bindReaders), writes need an explicit grant. glidepath docs/admin/api.md "People".
   oidc:
     issuer: "@@GATEWAY_SCHEME@@://dex.@@CLUSTER_DOMAIN@@/dex"
+#@end
+#@if glidepath.oidcJwksCA
+    # https on people-dex's internal listener, signed by the cluster CA (autopilot.peopleTlsClusterCA): glidepath-api trusts the
+    # ca.crt of trust-manager's ConfigMap hangar-cluster-ca, which exists in every namespace (chart api.oidc.jwksCAConfigMap,
+    # glidepath#382; the SEC-2 follow-up). Only for a Glidepath that has it (versions.glidepath main, apronlib.glidepath_oidc_jwks_ca).
+    jwksUrl: "https://people-dex.autopilot-system.svc:5557/dex/keys"
+    jwksCAConfigMap: hangar-cluster-ca
+#@end
+#@if autopilot.people and components.gatewayRoutes and not glidepath.oidcJwksCA
+    # Plain http: without peopleTls and peopleTlsClusterCA the CA is not in a ConfigMap glidepath-api (another namespace) can mount,
+    # and a Glidepath older than glidepath#382 (the default pin, v0.1.0) ignores api.oidc.jwksCAConfigMap, so it keeps the http listener.
     jwksUrl: "http://people-dex.autopilot-system.svc:5556/dex/keys"
+#@end
+#@if autopilot.people and components.gatewayRoutes
     audience: glidepath-api
     allowedUsers: [@@AUTOPILOT_PEOPLE@@]
   route:

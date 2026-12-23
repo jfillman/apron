@@ -706,6 +706,7 @@ def derive(v):
         default("tower.baseUrl", f"http://backstage.{get(v, 'tower.domain')}")
     clearance_https_defaults(v)
     autopilot_gateway_defaults(v)
+    set_dotted(v, "glidepath.oidcJwksCA", glidepath_oidc_jwks_ca(v))
     # 55-clearance names the group directory's settings directory.backstage.* from chart 0.72.0 on; an older chart knows only backstage.*.
     m = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", str(get(v, "versions.clearance.chart") or ""))
     v["clearanceOldDirectoryValues"] = bool(m) and tuple(int(x) for x in m.groups()) < (0, 72, 0)
@@ -718,6 +719,24 @@ CLUSTER_CA_CONFIGMAP = "hangar-cluster-ca"
 def _chart_tuple(s):
     m = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", str(s or ""))
     return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
+
+
+# The first Glidepath release tag whose chart has api.oidc.jwksCAConfigMap (glidepath#382, on main as a4ee364). No tag has it yet: set this
+# to (major, minor, patch) when one ships, and a pin at or after it also enables the https key URL.
+GLIDEPATH_OIDC_JWKS_CA_MIN = None
+
+
+def glidepath_oidc_jwks_ca(v):
+    """Whether glidepath-api reads people-dex's keys over https on the cluster CA (glidepath.oidcJwksCA, derived; render and check share it).
+    True only with autopilot.people, components.gatewayRoutes, autopilot.peopleTls and peopleTlsClusterCA, and a versions.glidepath whose chart
+    has api.oidc.jwksCAConfigMap: `main`, or a tag at or after GLIDEPATH_OIDC_JWKS_CA_MIN. An older chart ignores the key and would get the
+    https URL without the CA."""
+    if not (get(v, "autopilot.people") and get(v, "components.gatewayRoutes") and get(v, "autopilot.peopleTls") and get(v, "autopilot.peopleTlsClusterCA")):
+        return False
+    ref = str(get(v, "versions.glidepath") or "")
+    if ref == "main":
+        return True
+    return GLIDEPATH_OIDC_JWKS_CA_MIN is not None and re.fullmatch(r"v?\d+\.\d+\.\d+", ref) is not None and _chart_tuple(ref) >= GLIDEPATH_OIDC_JWKS_CA_MIN
 
 
 def in_cluster_clearance_https(url):
