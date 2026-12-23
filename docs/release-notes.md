@@ -5,15 +5,18 @@ always wins over a default, and every default below has the value that restores 
 
 ## glidepath-api reads people-dex's keys over https (SEC-2 follow-up)
 
-With `autopilot.people`, `components.gatewayRoutes`, `autopilot.peopleTls` and `autopilot.peopleTlsClusterCA`, glidepath-api's
+With `autopilot.people`, `components.gatewayRoutes`, `autopilot.peopleTls`, `autopilot.peopleTlsClusterCA` **and a Glidepath that has glidepath#382**
+(`versions.glidepath: main`; the default pin `v0.1.0` predates it, and no release tag has it yet), glidepath-api's
 `api.oidc.jwksUrl` is `https://people-dex.autopilot-system.svc:5557/dex/keys` and `api.oidc.jwksCAConfigMap` is `hangar-cluster-ca`
 (the trust-manager ConfigMap that exists in every namespace; glidepath#382 reads its `ca.crt` as `OIDC_JWKS_CA_FILE`). With `peopleTls`
 alone the CA is only in Secret `people-dex-tls` in `autopilot-system`, which glidepath-api cannot mount, so it keeps the http URL.
-Nothing changes without `peopleTls`. `apron check` is unchanged: glidepath-api has no plain-http switch to count.
+Nothing changes without `peopleTls`, and nothing changes on the default pin: an older chart ignores `jwksCAConfigMap`, so Apron keeps the http URL
+there. The rule is one derived flag, `glidepath.oidcJwksCA` (`glidepath_oidc_jwks_ca` in `hack/apronlib.py`; `GLIDEPATH_OIDC_JWKS_CA_MIN` takes the
+first tag that has the chart value). `apron check` is unchanged: glidepath-api has no plain-http switch to count.
 
 | Default now | Restore the old behaviour with |
 |---|---|
-| glidepath-api's key URL is https with the cluster CA under `peopleTls` + `peopleTlsClusterCA` | no key of its own: turning `autopilot.peopleTlsClusterCA` off also moves people-dex back to its own CA |
+| glidepath-api's key URL is https with the cluster CA under `peopleTls` + `peopleTlsClusterCA`, with `versions: {glidepath: main}` | no key of its own: pin `versions.glidepath` to a tag without #382, or turn `autopilot.peopleTlsClusterCA` off (which also moves people-dex back to its own CA) |
 
 ## clearance-slack trusts the cluster CA (SEC-3a step 7 prep)
 
