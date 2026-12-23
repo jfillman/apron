@@ -65,6 +65,13 @@ mkdir -p "${G}/prev-dropped"
 grep -v 'previousURL' "${G}/prev/cluster.yaml" >"${G}/prev-dropped/cluster.yaml"
 { echo 'clearance: {productDomain: clearance.hangar.io, gate: {agent: '"${AG}"', enabled: true, caConfigMap: hangar-cluster-ca, enforce: true, url: "https://clearance-core.clearance-system.svc:8443"}}'; } >>"${G}/prev-dropped/cluster.yaml"
 render_ok "${G}/prev-dropped" "prod clearance gate enforce, previousURL dropped"
+# SEC-8: the policy is the agent chart's, fed waitJob.previousURL; it admits a wait Job carrying the previous URL exactly while that
+# value reaches the chart. Set (no grant-expiry webhook on this cluster): the chart gets it, so the old URL is admitted. Dropped:
+# the previous URL is in no rendered file, so the chart's exemption admits only the current URL and refuses the old one.
+PV=http://clearance-core.clearance-system.svc:8080
+has "${G}/prev/56-clearance-gate/agent/application.yaml" "^          previousURL: \"${PV}\"\$" "SEC-8: previousURL set: the chart's admission gets it, so a wait Job with the previous URL is admitted"
+if grep -rqF "${PV}" "${G}/prev-dropped"; then bad "SEC-8: previousURL dropped: the previous URL is still rendered, so the old wait Job would be admitted"; else ok "SEC-8: previousURL dropped: the previous URL is in no render, so the old wait Job is refused"; fi
+if grep -q 'previousURL' "${G}/prev-dropped/56-clearance-gate/agent/application.yaml"; then bad "SEC-8: previousURL dropped: the agent values still carry it"; else ok "SEC-8: previousURL dropped: the agent values carry no previousURL"; fi
 { nodom "${LAB}/prod/cluster.yaml"; echo 'clearance: {productDomain: clearance.hangar.io, gate: {agent: '"${AG}"', enabled: true, url: "http://clearance.hangar-dev.local", previousURL: "http://clearance.hangar-dev.local"}}'; echo "${WIMG}"; } >"${G}/prev-same/cluster.yaml"
 out="$(python3 hack/render.py --cluster "${G}/prev-same/cluster.yaml" 2>&1)" && bad "previousURL equal to gate.url rendered" \
   || { grep -q 'previousURL equals' <<<"${out}" && ok "previousURL equal to gate.url is refused" || bad "previousURL equal: ${out}"; }
