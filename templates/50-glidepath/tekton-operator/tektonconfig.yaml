@@ -143,8 +143,9 @@ spec:
                     # saturating the node starved it, /healthz missed its 1s timeout three times and the kubelet killed
                     # it (exit 2). While it was down the relay refused connections and Tower silently showed no archived
                     # runs. Requests give it a guaranteed CPU share. (Its probes stay 1s/3 misses: the operator's deployment override applies resources and env but ignores livenessProbe/readinessProbe - verified live 2026-10-08.)
+                    # CPU request lowered 250m -> 50m: measured use 4m on a lab node. A request only (reserves scheduling room); memory is unchanged.
                     resources:
-                      requests: { cpu: 250m, memory: 128Mi }
+                      requests: { cpu: 50m, memory: 128Mi }
                       limits: { memory: 512Mi }
                     env:
                       - name: AWS_REQUEST_CHECKSUM_CALCULATION

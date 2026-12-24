@@ -84,6 +84,10 @@ spec:
       releaseName: mongodb-kubernetes
       valuesObject:
         operator:
+          # CPU request lowered 500m -> 50m: measured use 1m on a lab node. A request only (reserves scheduling room); the limit and memory are the chart's.
+          resources:
+            requests:
+              cpu: 50m
           watchedResources:
             - mongodbcommunity
           watchNamespace: "*"
@@ -100,6 +104,10 @@ spec:
         releaseName: mongodb-kubernetes
         valuesObject:
           operator:
+            # CPU request lowered 500m -> 50m: measured use 1m on a lab node. A request only (reserves scheduling room); the limit and memory are the chart's.
+            resources:
+              requests:
+                cpu: 50m
             watchedResources:
               - mongodbcommunity
             watchNamespace: "*"
