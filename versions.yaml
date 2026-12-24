@@ -14,36 +14,36 @@ versions:
   # Clearance (55-clearance): the chart from oci://ghcr.io/jfillman/charts, and the image index it runs (the chart's
   # default tag pinned by digest). Cut by the clearance release workflow; bump both together.
   clearance:
-    chart: 0.75.0
-    imageDigest: sha256:aa50874937df48012c0895f5b5e9e28275d66fdab8cfa2ad2ad1672024766e80
+    chart: 0.76.0
+    imageDigest: sha256:de20cab294fe187044568148f599d84f855cfbf4c767af7e5a2e366637e5ad51
     # The Argo CD gate's images (clearance.gate.enabled; G-ARGO-4/5): ghcr.io/<owner>/clearance-cmp and clearance-wait
     # by digest, first published by clearance v0.33.0. Used only where clearance.gate.enabled.
-    cmpImage: ghcr.io/jfillman/clearance-cmp@sha256:ce90b1fa54352f3375d72b6b3533f5e47762be63350c3a5d583e4c883fd2cc0c
-    waitImage: ghcr.io/jfillman/clearance-wait@sha256:00080af79276e006988028a3cb4cf56e36450c6f23fdb7a8c5d5df6edf60542f
-    # One release only (remove at the next wait-image change): the wait image the clusters run before this pin (v0.74.0's), admitted beside waitImage by the gate policy's
+    cmpImage: ghcr.io/jfillman/clearance-cmp@sha256:f330f41021780fc581f39f9e4687b331af91129f0c73aea5d2795c84e3fda77a
+    waitImage: ghcr.io/jfillman/clearance-wait@sha256:48ea1fc0d7558da96b3baf52eefeb2f53c6b8e8816ca71e22e79ffbc4a404fee
+    # One release only (remove at the next wait-image change): the wait image the clusters run before this pin (v0.75.0's), admitted beside waitImage by the gate policy's
     # wait-Job exemption and Flight admission's allow-list, so a held release whose wait Job still runs it stays admitted.
-    previousWaitImage: ghcr.io/jfillman/clearance-wait@sha256:1cc82b09ecbe4bbee88026e59a0fb067e66d84c082b562f49e1b6fefcaac5048
+    previousWaitImage: ghcr.io/jfillman/clearance-wait@sha256:00080af79276e006988028a3cb4cf56e36450c6f23fdb7a8c5d5df6edf60542f
     # The Argo CD agent (G-ARGO-3): image and chart, for the protected cluster (hangar-prod).
-    argocdAgentImage: ghcr.io/jfillman/clearance-argocd-agent@sha256:5ba3a23a87ddcf4267ba02aea4295ed99fe3134bf60f770b1e68e525d260b470
-    argocdAgentChart: 0.75.0
+    argocdAgentImage: ghcr.io/jfillman/clearance-argocd-agent@sha256:46c8f56ae7e653afcda3b7f427a137ac68b48cf931f92f29708c14114a6d1f14
+    argocdAgentChart: 0.76.0
     # The Slack service (clearance.slack.enabled; clearance chart slack.*, first in clearance v0.47.1): ghcr.io/jfillman/clearance-slack by
-    # digest (v0.75.0's index). Needs versions.clearance.chart 0.47.1 or later, which `apron check` says.
-    slackImageDigest: sha256:98dc46ec15e72f574f69fa06f0cc3a5cc2e336e52491d3ffbf1fa7ad0d7991dd
+    # digest (v0.76.0's index). Needs versions.clearance.chart 0.47.1 or later, which `apron check` says.
+    slackImageDigest: sha256:6d4ea3d3a13d9fe88d53d17a27bc6b2b12516334c052991dc48f5425358e8a08
     # The Vanta test double and clearance-grc (clearance.vantaMock.enabled; docs/clearance-vanta-mock.md): the INDEX digests of
-    # ghcr.io/<owner>/clearance-grc and clearance-vanta-mock from clearance v0.75.0 (the double first shipped in v0.59.0).
+    # ghcr.io/<owner>/clearance-grc and clearance-vanta-mock from clearance v0.76.0 (the double first shipped in v0.59.0).
     # `apron check` refuses an enabled cluster without them.
-    grcImageDigest: sha256:2ca0b7ce3ebbc169c954a2fc50971e5942b552e81124d47a079ca022d557380e
-    vantaMockImageDigest: sha256:125c1b6a9b4a96b770c72745cacc495e0e725a88631af453d493781fc836d85d
+    grcImageDigest: sha256:4e777158bfcbf92999ca41bd769a948b5285510aea3a9f9da4b9b899e1901226
+    vantaMockImageDigest: sha256:01e3589bdd07f3e9e24b7f17716105e6d1573a463d64de4c16d6c94e30c6652a
     # The Kubernetes audit collector (O-3; clearance.observe.enabled), first published by clearance v0.38.0.
-    observeK8sImage: ghcr.io/jfillman/clearance-observe-k8s@sha256:c4ca50237eeb190ded51a6a3672fb06519e112c251a1218ed94cdaef7606d031
-    observeK8sChart: 0.75.0
+    observeK8sImage: ghcr.io/jfillman/clearance-observe-k8s@sha256:ff4c86227d6831efd10a84b0d4adcc37bbcbb52aa91a44e1283323f04a6c54b3
+    observeK8sChart: 0.76.0
     # The AWS collector (clearance.observeAWS.enabled), first published by clearance v0.39.2; 0.39.3 renders its own rule set.
-    observeAWSImage: ghcr.io/jfillman/clearance-observe-aws@sha256:6cc0f007b6e08a98b037c809cf6f226a49785b4c11cb4c55a8b54a666b36ddb1
-    observeAWSChart: 0.75.0
+    observeAWSImage: ghcr.io/jfillman/clearance-observe-aws@sha256:a03d450fde9988795332b25b01edb1dddbb911e584d45b906555a8c82be80dbd
+    observeAWSChart: 0.76.0
     # The ledger witness (C-3; clearance.witness.enabled): ghcr.io/<owner>/clearance-witness by digest, first published by
     # clearance v0.36.0. Installed from its published chart (clearance-witness at versions.clearance.chart, 0.65.0 and later) by
     # templates/56-clearance-witness/application.yaml, with this image set by digest.
-    witnessImage: ghcr.io/jfillman/clearance-witness@sha256:619e2ef862295bde360b45b121a3497e10aa551677c927c7d5d91a4b71026ada
+    witnessImage: ghcr.io/jfillman/clearance-witness@sha256:b8cdd1fc6a97f32953bdd952dc197223216b3e6fb5ca3d881cb0d417f0b3df30
   # Autopilot: the gateway image's tag, named as the registered provider's version in Clearance's providers list.
   autopilot:
     gateway: gateway-v0.11.0 # = gateway-v0.10.0 + CLEARANCE_CA_FILE (SEC-9, autopilot#134); v0.10.0 = v0.9.2 + airframe.explain reads the AF-* rules from Airframe's contract (CON-2), and the Clearance v0.64.0 client
