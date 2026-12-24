@@ -78,16 +78,17 @@ gate_bad() {  # <dir> <glidepath map> <message> <label>
 }
 gate_bad gp-mode-name '{gateMode: both}' 'fanout (default) or orchestrated' "glidepath.gateMode both"
 gate_bad gp-mode-prov '{gateMode: orchestrated, gitopsRepoProvenance: null}' 'needs glidepath.gitopsRepoProvenance: default_branch' "glidepath.gateMode orchestrated without default_branch"
+gate_bad gp-mode-dev-src '{gitopsRepoProvenance: source}' 'needs glidepath.gitopsRepoProvenance: default_branch' "the dev profile's orchestrated mode with gitopsRepoProvenance source"
 gate_bad gp-par-0 '{gateParallelism: 0}' 'whole number from 1 to 99' "glidepath.gateParallelism 0"
 gate_bad gp-par-100 '{gateParallelism: 100}' 'whole number from 1 to 99' "glidepath.gateParallelism 100"
 
 # the key's first name, glidepath.gitopsPipelineProvenance, is still read: alone it is used with a warning, next to a different new key it is an error
 mkdir -p "${TMP}/gp-prov-new" "${TMP}/gp-prov-old" "${TMP}/gp-prov-both" "${TMP}/gp-prov-same"
-{ cat "${LAB}/dev/cluster.yaml"; echo 'glidepath: {gitopsRepoProvenance: source}'; } >"${TMP}/gp-prov-new/cluster.yaml"
+{ cat "${LAB}/dev/cluster.yaml"; echo 'glidepath: {gitopsRepoProvenance: source, gateMode: fanout}'; } >"${TMP}/gp-prov-new/cluster.yaml"
 python3 hack/render.py --cluster "${TMP}/gp-prov-new/cluster.yaml" >/dev/null 2>"${TMP}/gp-prov-new/err" || bad "glidepath.gitopsRepoProvenance: source did not render: $(cat "${TMP}/gp-prov-new/err")"
 has "${TMP}/gp-prov-new/${CPV}" '^  gitopsRepoProvenance: source$' "glidepath.gitopsRepoProvenance source reaches the control plane values"
 if grep -q 'deprecated' "${TMP}/gp-prov-new/err"; then bad "glidepath.gitopsRepoProvenance warned about a deprecated key"; else ok "glidepath.gitopsRepoProvenance prints no deprecation warning"; fi
-{ cat "${LAB}/dev/cluster.yaml"; echo 'glidepath: {gitopsPipelineProvenance: source}'; } >"${TMP}/gp-prov-old/cluster.yaml"
+{ cat "${LAB}/dev/cluster.yaml"; echo 'glidepath: {gitopsPipelineProvenance: source, gateMode: fanout}'; } >"${TMP}/gp-prov-old/cluster.yaml"
 python3 hack/render.py --cluster "${TMP}/gp-prov-old/cluster.yaml" >/dev/null 2>"${TMP}/gp-prov-old/err" || bad "the old glidepath.gitopsPipelineProvenance: source did not render: $(cat "${TMP}/gp-prov-old/err")"
 has "${TMP}/gp-prov-old/${CPV}" '^  gitopsRepoProvenance: source$' "the old key gitopsPipelineProvenance is still read"
 grep -q 'glidepath.gitopsPipelineProvenance is deprecated, rename it to glidepath.gitopsRepoProvenance' "${TMP}/gp-prov-old/err" && ok "the old key prints a deprecation warning" || bad "the old key printed no deprecation warning: $(cat "${TMP}/gp-prov-old/err")"
@@ -97,5 +98,5 @@ if python3 hack/render.py --cluster "${TMP}/gp-prov-both/cluster.yaml" >/dev/nul
 else
   grep -q 'they are the same setting' "${TMP}/gp-prov-both/err" && ok "both provenance keys with different values are refused" || bad "both provenance keys differing: $(cat "${TMP}/gp-prov-both/err")"
 fi
-{ cat "${LAB}/dev/cluster.yaml"; echo 'glidepath: {gitopsPipelineProvenance: source, gitopsRepoProvenance: source}'; } >"${TMP}/gp-prov-same/cluster.yaml"
+{ cat "${LAB}/dev/cluster.yaml"; echo 'glidepath: {gitopsPipelineProvenance: source, gitopsRepoProvenance: source, gateMode: fanout}'; } >"${TMP}/gp-prov-same/cluster.yaml"
 python3 hack/render.py --cluster "${TMP}/gp-prov-same/cluster.yaml" >/dev/null 2>"${TMP}/gp-prov-same/err" && ok "both provenance keys with the same value render" || bad "both provenance keys, same value: $(cat "${TMP}/gp-prov-same/err")"

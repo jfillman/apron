@@ -41,6 +41,10 @@ kyverno:
 glidepath:
   gateConcurrency: 3            # Pipelines-as-Code concurrency_limit per Repository CR: a release PR's ten gates start 3 at a time (one 11-CPU node stalled when all ten started at once, 2026-11-15/16). Unset = no limit
   gitopsRepoProvenance: default_branch  # Pipelines-as-Code reads a gitops repo's .tekton from its default branch, not the PR head: a release PR opened before a resync is judged by the current files, and a PR cannot change the pipeline that judges it. A resync PR's own checks run main's files (glidepath docs/admin/security.md). Unset = the PR head
+  gateMode: orchestrated        # one `gates-` PipelineRun per gitops pull request, which classifies the change once and starts only the gates it
+                                # needs (hangar specs/glidepath-gate-orchestration GO-6; first run on hangar-dev, GV-1). Needs gitopsRepoProvenance:
+                                # default_branch above. A repository switches only when its onboarding resync pull request merges; then run
+                                # Glidepath's hack/apply-guardrail-ruleset.sh --mode orchestrated for it. gateParallelism is left at Glidepath's 3
 observability:
   full: true                    # Thanos, Loki, Tempo, MinIO, OTel collector, Grafana
   tracing: true                 # OTel collector + Operator (auto-instrumentation) + Tempo; implied by full
