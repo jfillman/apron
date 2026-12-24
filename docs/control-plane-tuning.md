@@ -183,8 +183,8 @@ What renders when it is on:
   GitHub hook secret serves both instances. The ExternalSecrets use `creationPolicy: Merge`: `argocd-secret` already exists and
   holds other keys (`server.secretkey`, the admin password), which Merge leaves alone; Owner would replace the Secret.
 - Two HTTPRoutes on the cluster's Gateway (`60-gateway-routes/argocd-webhook-httproute.yaml` and
-  `argocd-apps-webhook-httproute.yaml`), host `argocd.webhook.host`, routing only these paths (anything else on the host gets
-  the Gateway's 404):
+  `argocd-apps-webhook-httproute.yaml`), host `argocd.webhook.host`, routing only these four paths, each matched exactly
+  (anything else on the host, a longer path included, gets the Gateway's 404):
 
 | Path on the host | Backend | Reaches it as |
 |---|---|---|
@@ -198,12 +198,21 @@ Set it up in this order, so no route is live before its secret:
 1. Create the Infisical secret named by `secretRef.key` (a long random value) in the project the cluster's
    `platform-secret-store` reads.
 2. Set the block in `cluster.yaml`, `apron render`, merge the cluster repo's pull request. Check that each `argocd-secret` has
-   `webhook.github.secret` (`kubectl -n argocd get secret argocd-secret -o jsonpath='{.data}'`, keys only) before adding a hook:
-   with no secret, Argo CD accepts unsigned deliveries.
-3. In the GitHub repository (or organization) settings, add one webhook per target the repository feeds:
+   `webhook.github.secret` before adding a hook (with no secret, Argo CD accepts unsigned deliveries). This lists key names
+   only, never values:
+   `for ns in argocd argocd-apps; do kubectl -n $ns get secret argocd-secret -o json | jq -r '.data | keys[]' | grep -x webhook.github.secret || echo "$ns: missing"; done`
+3. Restart both ApplicationSet controllers: their webhook listener reads the secret once, when it starts (argocd-server
+   picks up a change to `argocd-secret` by itself):
+   `kubectl -n argocd rollout restart deployment/argocd-applicationset-controller` and
+   `kubectl -n argocd-apps rollout restart deployment/argocd-apps-applicationset-controller`.
+4. In the GitHub repository (or organization) settings, add one webhook per target the repository feeds:
    Payload URL `https://argocd-webhook.example.com/api/webhook` (or one of the other three paths above; `http://` when the
    Gateway serves only http), Content type `application/json`, Secret: the same value as the Infisical secret, events: Just the
    push event (add Pull requests for a repository an ApplicationSet pull-request generator watches).
+
+To rotate the secret: change the Infisical value and the GitHub hooks' Secret together, wait for the ExternalSecrets to
+refresh (`refreshInterval: 1h`, or annotate them `force-sync=$(date +%s)`), then restart both ApplicationSet controllers as in
+step 3. Deliveries that fail in between are covered by polling.
 
 To turn it off, set `enabled: false` and render. The Applications that sync these directories do not prune, so delete the two
 ExternalSecrets and the two HTTPRoutes by hand; `webhook.github.secret` stays in `argocd-secret` (deletionPolicy Retain) until it

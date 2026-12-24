@@ -1,7 +1,7 @@
 # argocd.webhook (docs/control-plane-tuning.md, "GitHub webhook"): GitHub's push deliveries for the platform instance
 # (namespace argocd), on their own host, so an Application or ApplicationSet whose repository changed is refreshed at once
 # instead of at its next re-check (timeout.reconciliation, which stays on as the fallback). Only the webhook paths are
-# routed: anything else on the host matches no rule and the Gateway answers 404. Each delivery is checked against
+# routed, each matched exactly (no suffix): anything else on the host matches no rule and the Gateway answers 404. Each delivery is checked against
 # webhook.github.secret in argocd-secret (01-argocd-platform/repo-creds/github-webhook-secret-external-secret.yaml).
 #   /api/webhook                  argocd-server (Applications)
 #   /applicationset/api/webhook   the ApplicationSet controller's webhook listener (port 7000), rewritten to /api/webhook
@@ -17,25 +17,25 @@ spec:
     - name: @@GATEWAY_NAME@@
       namespace: @@GATEWAY_NAMESPACE@@
   hostnames:
-    - @@ARGOCD_WEBHOOK_HOST@@
+    - "@@ARGOCD_WEBHOOK_HOST@@"
   rules:
     - matches:
         - path:
-            type: PathPrefix
+            type: Exact
             value: /api/webhook
       backendRefs:
         - name: argocd-server
           port: 80
     - matches:
         - path:
-            type: PathPrefix
+            type: Exact
             value: /applicationset/api/webhook
       filters:
         - type: URLRewrite
           urlRewrite:
             path:
-              type: ReplacePrefixMatch
-              replacePrefixMatch: /api/webhook
+              type: ReplaceFullPath
+              replaceFullPath: /api/webhook
       backendRefs:
         - name: argocd-applicationset-controller
           port: 7000

@@ -1,6 +1,6 @@
 # argocd.webhook (docs/control-plane-tuning.md, "GitHub webhook"): GitHub's push deliveries for the argocd-apps instance,
-# on the same host as the platform instance's (argocd-webhook-httproute.yaml), under their own path prefixes, each
-# rewritten to the /api/webhook its backend serves. Only these paths are routed. Each delivery is checked against
+# on the same host as the platform instance's (argocd-webhook-httproute.yaml), on their own paths, each matched exactly
+# and rewritten to the /api/webhook its backend serves. Only these paths are routed. Each delivery is checked against
 # webhook.github.secret in argocd-apps' argocd-secret (02-argocd-apps/repo-creds/github-webhook-secret-external-secret.yaml).
 #   /argocd-apps/api/webhook                  argocd-apps-server (Applications)
 #   /argocd-apps/applicationset/api/webhook   argocd-apps' ApplicationSet controller's webhook listener (port 7000)
@@ -14,31 +14,31 @@ spec:
     - name: @@GATEWAY_NAME@@
       namespace: @@GATEWAY_NAMESPACE@@
   hostnames:
-    - @@ARGOCD_WEBHOOK_HOST@@
+    - "@@ARGOCD_WEBHOOK_HOST@@"
   rules:
     - matches:
         - path:
-            type: PathPrefix
+            type: Exact
             value: /argocd-apps/api/webhook
       filters:
         - type: URLRewrite
           urlRewrite:
             path:
-              type: ReplacePrefixMatch
-              replacePrefixMatch: /api/webhook
+              type: ReplaceFullPath
+              replaceFullPath: /api/webhook
       backendRefs:
         - name: argocd-apps-server
           port: 80
     - matches:
         - path:
-            type: PathPrefix
+            type: Exact
             value: /argocd-apps/applicationset/api/webhook
       filters:
         - type: URLRewrite
           urlRewrite:
             path:
-              type: ReplacePrefixMatch
-              replacePrefixMatch: /api/webhook
+              type: ReplaceFullPath
+              replaceFullPath: /api/webhook
       backendRefs:
         - name: argocd-apps-applicationset-controller
           port: 7000

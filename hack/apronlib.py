@@ -1120,8 +1120,9 @@ def argocd_webhook_problems(v):
     host = w.get("host")
     if not isinstance(host, str) or not host:
         add(f"{k}.enabled needs {k}.host: the host name GitHub posts to, e.g. argocd-webhook.example.com")
-    elif not HOSTNAME.fullmatch(host) or host.endswith(".") or "." not in host:
-        add(f"{k}.host is {host!r}: a fully qualified host name with no scheme, port or path, e.g. argocd-webhook.example.com")
+    elif not HOSTNAME.fullmatch(host) or host.endswith(".") or "." not in host or host != host.lower():
+        add(f"{k}.host is {host!r}: a fully qualified host name in lower case with no scheme, port or path (an HTTPRoute's "
+            "hostnames are lower case), e.g. argocd-webhook.example.com")
     ref = w.get("secretRef")
     key = ref.get("key") if isinstance(ref, dict) else None
     if ref is not None and not isinstance(ref, dict):

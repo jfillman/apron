@@ -63,9 +63,11 @@ for p, (ns, paths) in want.items():
     got = {}
     for rule in r["spec"]["rules"]:
         (m,) = rule["matches"]
-        assert m["path"]["type"] == "PathPrefix", (p, m)
+        assert m["path"]["type"] == "Exact", (p, m)
         (b,) = rule["backendRefs"]
-        rw = [f["urlRewrite"]["path"]["replacePrefixMatch"] for f in rule.get("filters", []) if f["type"] == "URLRewrite"]
+        rw = [f["urlRewrite"]["path"] for f in rule.get("filters", []) if f["type"] == "URLRewrite"]
+        assert all(x == {"type": "ReplaceFullPath", "replaceFullPath": "/api/webhook"} for x in rw), (p, rw)
+        rw = [x["replaceFullPath"] for x in rw]
         got[m["path"]["value"]] = (b["name"], b["port"], rw[0] if rw else None)
     assert got == paths, (p, got)
 PY
@@ -86,5 +88,7 @@ aw_refused "webhook enabled with no secret key" "argocd.webhook.enabled needs ar
   --set argocd.webhook.enabled=true --set argocd.webhook.host=argocd-webhook.example.com
 aw_refused "webhook host with a scheme" "argocd.webhook.host is 'https://argocd-webhook.example.com'" \
   --set argocd.webhook.enabled=true --set argocd.webhook.host=https://argocd-webhook.example.com --set argocd.webhook.secretRef.key=k
+aw_refused "webhook host in upper case" "argocd.webhook.host is 'Argocd-Webhook.example.com'" \
+  --set argocd.webhook.enabled=true --set argocd.webhook.host=Argocd-Webhook.example.com --set argocd.webhook.secretRef.key=k
 aw_refused "webhook enabled as text" "argocd.webhook.enabled must be true or false" --set argocd.webhook.enabled=yes
 aw_refused "webhook without gateway routes" "argocd.webhook.enabled needs components.gatewayRoutes" "${AWON[@]}" --set components.gatewayRoutes=false
