@@ -17,10 +17,17 @@ flags and files live on the control-plane node, so an Argo CD Application can't 
 
 `prepare` renders the policy for the namespaces you give it, so a namespace labelled protected afterwards, or left out of
 `--namespaces`, is silently recorded at `Metadata` only: Clearance sees that something changed, not what. `check` closes
-that gap. It lists the namespaces labelled `protected=true` under either Clearance key prefix (the legacy
-`clearance.hangar.io/protected` and the permanent `clearancehq.dev/protected`; see Clearance's `docs/product-domain.md`),
-reads the installed policy (the `kube-system/audit-policy` ConfigMap that `install` mirrors), and fails naming every
-protected namespace that no `RequestResponse` write rule names. It changes nothing.
+that gap. It lists the namespaces labelled `clearance.hangar.io/protected=true` (Clearance 0.75.0 labels them with that key
+on every install; accepting the permanent-domain key too is left to the CLR-1 change), reads the installed policy (the
+`kube-system/audit-policy` ConfigMap that `install` mirrors), and fails naming every protected namespace the policy does
+not cover. It changes nothing.
+
+Covered means, for each of the five write verbs the collector reads (`create`, `update`, `patch`, `delete`,
+`deletecollection`): the first rule that matches the verb and the namespace records `RequestResponse`, and neither that
+rule's `omitStages` nor the policy's omits `ResponseComplete`, the only stage the collector reads. Rules that name
+resources, users, groups or URLs are exceptions (Secrets, status writes, control-plane loops) and are skipped. A kubectl
+error (unreachable context, forbidden read) fails the check with kubectl's message; only a ConfigMap that does not exist
+means "no installed policy".
 
     hack/observe-audit.sh check --context CTX                           # the installed policy
     hack/observe-audit.sh check --context CTX --policy DIR/audit-policy.yaml   # a render, before install

@@ -17,9 +17,9 @@
 #            API server ready, flags live, no batch refused. It cannot see delivery: the collector logs no line per
 #            batch. Delivery is the k8s-audit-webhook source in the core's GET /v1/coverage.
 #   check    --context CTX [--policy FILE]
-#            Read-only. Every namespace labelled protected (under either Clearance key prefix) must be named by a rule that
-#            records writes at RequestResponse in the installed policy (the kube-system/audit-policy ConfigMap that install
-#            mirrors); fails naming each one that is not. --policy FILE checks a rendered file instead of the installed
+#            Read-only. Every namespace labelled protected (clearance.hangar.io/protected) must have all five write verbs
+#            (create, update, patch, delete, deletecollection) recorded at RequestResponse, with ResponseComplete kept, by the installed
+#            policy (the kube-system/audit-policy ConfigMap that install mirrors); fails naming each one that is not. --policy FILE checks a rendered file instead of the installed
 #            policy (prepare's DIR/audit-policy.yaml, before install).
 #   rollback --context CTX --node-exec "CMD"
 #            Take the audit flags and mount back out of the manifest. The files stay on the node.
@@ -363,17 +363,17 @@ cmd_verify() {
 }
 
 # --- check ----------------------------------------------------------------------------------------------------------
-# The two key prefixes are Clearance's legacy product domain and its permanent one (clearance docs/product-domain.md): a
-# namespace labelled under either is protected.
-PROTECTED_LABELS="clearance.hangar.io/protected clearancehq.dev/protected"
+# Clearance 0.75.0 still labels protected namespaces `clearance.hangar.io/protected` on every install (docs/product-domain.md,
+# "Not migrated in this package"). The permanent-domain key arrives with a later release; accepting both keys is CLR-1's job.
+PROTECTED_LABELS="clearance.hangar.io/protected"
 
 cmd_check() {
   need CONTEXT context; require kubectl; python_yaml
   local key policy_file="${TMP}/policy.yaml" source
   : >"${TMP}/protected"
   for key in ${PROTECTED_LABELS}; do
-    kc get namespaces -l "${key}=true" -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' >>"${TMP}/protected" \
-      || die "cannot list namespaces labelled ${key}=true on ${CONTEXT}"
+    kc get namespaces -l "${key}=true" -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' >>"${TMP}/protected" 2>"${TMP}/err" \
+      || die "cannot list namespaces labelled ${key}=true on ${CONTEXT}: $(cat "${TMP}/err")"
   done
   sort -u -o "${TMP}/protected" "${TMP}/protected"
   log "check: ${CONTEXT}: $(grep -c . "${TMP}/protected" || true) protected namespace(s)"
@@ -381,8 +381,10 @@ cmd_check() {
     [ -s "${POLICY}" ] || die "${POLICY} is missing or empty"
     cp "${POLICY}" "${policy_file}"; source="${POLICY}"
   else
-    kc -n kube-system get configmap audit-policy -o jsonpath='{.data.audit-policy\.yaml}' >"${policy_file}" 2>/dev/null || true
     source="kube-system/audit-policy on ${CONTEXT}"
+    # Only "not found" means no policy; any other error (forbidden, unreachable) stops here with kubectl's own words.
+    kc -n kube-system get configmap audit-policy --ignore-not-found -o jsonpath='{.data.audit-policy\.yaml}' >"${policy_file}" 2>"${TMP}/err" \
+      || die "cannot read ${source}: $(cat "${TMP}/err")"
     if [ ! -s "${policy_file}" ]; then
       [ -s "${TMP}/protected" ] && die "no installed audit policy (${source}); run install"
       ok "no protected namespaces and no installed audit policy: nothing to cover"; return 0
@@ -392,29 +394,41 @@ cmd_check() {
 import sys, yaml
 policy, protected, source = sys.argv[1:4]
 pol = yaml.safe_load(open(policy)) or {}
-writes = {"create", "update", "patch", "delete", "deletecollection"}
+# What the collector reads (clearance internal/providers/observe-k8s): it takes the write verbs create, update, patch, delete and
+# deletecollection (collector.go) and only the ResponseComplete stage (collector.go: Stage == "" or "ResponseComplete"), and needs the
+# bodies, which only RequestResponse records. RequestReceived is not read (the rendered policy omits it).
+writes = ["create", "update", "patch", "delete", "deletecollection"]
+need_stage = "ResponseComplete"
 want = [l.strip() for l in open(protected) if l.strip()]
-# The first rule that matches a request decides its level, so order matters. A rule that names resources, users, groups or
-# URLs only carves an exception out of a namespace (the rendered policy's Secret, status and control-plane rules do); the
-# first rule that matches every write in the namespace decides: RequestResponse covers it, anything else does not.
-def decides(r, n):
+policy_omits = set(pol.get("omitStages") or [])
+# Per verb, the first rule that matches the verb and the namespace decides, as the API server does. A rule that names resources,
+# users, groups or URLs only carves an exception out (the rendered policy's Secret, status and control-plane rules do), so it is
+# skipped. The decision covers when it is RequestResponse and neither it nor the policy omits ResponseComplete.
+def matches(r, verb, n):
     if r.get("resources") or r.get("nonResourceURLs") or r.get("users") or r.get("userGroups"):
         return False
-    verbs = set(r.get("verbs") or [])
-    if verbs and not writes <= verbs:
+    verbs = r.get("verbs") or []
+    if verbs and verb not in verbs:
         return False
     ns = r.get("namespaces") or []
     return not ns or n in ns
-def covers(n):
-    for r in pol.get("rules") or []:
-        if decides(r, n):
-            return r.get("level") == "RequestResponse"
-    return False
-missing = [n for n in want if not covers(n)]
-if missing:
-    for n in missing:
-        print(f"  \033[1;31mnot covered\033[0m {n}", file=sys.stderr)
-    sys.exit(f"error: {len(missing)} protected namespace(s) are not covered by {source}: {', '.join(missing)}")
+def gaps(n):
+    out = []
+    for verb in writes:
+        rule = next((r for r in pol.get("rules") or [] if matches(r, verb, n)), None)
+        if rule is None:
+            out.append(f"{verb}: no rule")
+        elif rule.get("level") != "RequestResponse":
+            out.append(f"{verb}: {rule.get('level')}")
+        elif need_stage in policy_omits or need_stage in (rule.get("omitStages") or []):
+            out.append(f"{verb}: {need_stage} omitted")
+    return out
+bad = {n: gaps(n) for n in want}
+bad = {n: g for n, g in bad.items() if g}
+if bad:
+    for n, g in bad.items():
+        print(f"  \033[1;31mnot covered\033[0m {n} ({'; '.join(g)})", file=sys.stderr)
+    sys.exit(f"error: {len(bad)} protected namespace(s) are not covered by {source}: {', '.join(bad)}")
 print(f"  \033[1;32mok\033[0m all {len(want)} protected namespace(s) are covered by {source}")
 PY
 }
