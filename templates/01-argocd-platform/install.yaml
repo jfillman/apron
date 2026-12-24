@@ -33178,7 +33178,8 @@ spec:
         # capping it from bursting higher when the node has room.
         resources:
           requests:
-            cpu: 250m
+            # CPU request lowered 250m -> 100m: measured use 1m on a lab node. A request only (reserves scheduling room).
+            cpu: 100m
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
@@ -34171,7 +34172,8 @@ spec:
           periodSeconds: 10
         resources:
           requests:
-            cpu: 250m
+            # CPU request lowered 250m -> 100m: measured use 9m on a lab node. A request only (reserves scheduling room).
+            cpu: 100m
             memory: 1Gi
           limits:
             memory: 4Gi
