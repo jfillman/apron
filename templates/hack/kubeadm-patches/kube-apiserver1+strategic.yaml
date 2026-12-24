@@ -1,0 +1,12 @@
+# hack/kubeadm-patches/kube-apiserver1+strategic.yaml - rendered by Apron for runtime: kind. The `1` suffix orders it after
+# kube-apiserver+strategic.yaml (the liveness probe); kubeadm applies both to the kube-apiserver static Pod.
+#
+# CPU request: kubeadm's 250m gave the API server under 3% of a contended single node while it needed about 2.5 cores
+# (hangar-dev, 2026-12). 1000m gives it priority under contention and costs nothing when the node is idle. No CPU limit.
+# A running cluster: hack/control-plane-tuning.sh apply --cpu-requests (docs/control-plane-tuning.md).
+spec:
+  containers:
+    - name: kube-apiserver
+      resources:
+        requests:
+          cpu: 1000m
