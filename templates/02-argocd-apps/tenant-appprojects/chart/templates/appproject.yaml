@@ -14,6 +14,13 @@ metadata:
     hangar.io/component: cluster-config
     hangar.io/subcomponent: tenant-onboarding
     hangar.io/app: {{ .Values.appName }}
+  # Delete this project LAST (OFF-1). When an app leaves the tenants repo, this project and the app's Applications are
+  # deleted at about the same time, and Argo CD cannot run an Application's resources finalizer once its project is gone
+  # (the Application hangs). With this finalizer the application controller keeps the project, still usable, until no
+  # Application names it (Argo CD v3.5.0 controller/appcontroller.go, finalizeProjectDeletion). It notices on its next
+  # AppProject resync, so the project can outlast the last Application by up to timeout.reconciliation.
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 spec:
   description: "Per-app AppProject for {{ .Values.appName }}, gitops-strategy.md §6"
   sourceRepos:

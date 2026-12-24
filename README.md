@@ -468,6 +468,22 @@ of its pull request; after step 2, handing the Application back is the "Back to 
 first (a ruled Application stays gated without the annotation); the agent's opt-out restores the Helm sources, and
 tenant-onboarding then puts the static plugin source back while the app is still in `clearance.gate.apps`.
 
+### Removing an app: its AppProject goes last
+
+Removing `tenants/<app>/` from the tenants repo makes `tenant-appprojects` delete `<app>-onboarding` (and so the app's
+AppProject) while `tenant-onboarding` deletes `<app>-<env>`. Argo CD cannot finalize an Application whose project is gone,
+so the AppProject carries `resources-finalizer.argocd.argoproj.io`: it stays in deletion, still usable by its
+Applications, until none names it. There is nothing to do by hand. Argo CD notices on its next AppProject resync, so the
+project and `<app>-onboarding` can outlast the last Application by up to `timeout.reconciliation`.
+
+- A project that stays in deletion still has Applications: `kubectl -n argocd-apps get applications -o
+  jsonpath='{range .items[?(@.spec.project=="<app>")]}{.metadata.name}{"\n"}{end}'`. With the delete guard in `Deny`
+  (below), those are yours to delete.
+- A deletion cannot be cancelled. If the app is added back while its project is still in deletion, finish the deletion
+  first (delete the Applications listed above); `tenant-appprojects` then creates both again.
+- This covers the AppProject Apron renders (`<app>`). Glidepath's per-app projects (`<app>-lower`, `<app>-pr`,
+  `<type>-<app>-cicd`) come from its `glidepath-app` chart, not from here.
+
 ### Tenant delete guard (`tenantOnboarding.deleteGuard`, W-46 (d))
 
 An ApplicationSet deletes an Application it owns and no longer generates, and a tenant-onboarding Application carries the
