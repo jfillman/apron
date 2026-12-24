@@ -20,6 +20,7 @@ spec:
         - path:
             type: Exact
             value: /argocd-apps/api/webhook
+          method: POST
       filters:
         - type: URLRewrite
           urlRewrite:
@@ -33,6 +34,7 @@ spec:
         - path:
             type: Exact
             value: /argocd-apps/applicationset/api/webhook
+          method: POST
       filters:
         - type: URLRewrite
           urlRewrite:

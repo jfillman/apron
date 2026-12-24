@@ -184,7 +184,8 @@ What renders when it is on:
   holds other keys (`server.secretkey`, the admin password), which Merge leaves alone; Owner would replace the Secret.
 - Two HTTPRoutes on the cluster's Gateway (`60-gateway-routes/argocd-webhook-httproute.yaml` and
   `argocd-apps-webhook-httproute.yaml`), host `argocd.webhook.host`, routing only these four paths, each matched exactly
-  (anything else on the host, a longer path included, gets the Gateway's 404):
+  and for the POST method only, the one GitHub's delivery uses (anything else on the host, a longer path or another method
+  included, gets the Gateway's 404):
 
 | Path on the host | Backend | Reaches it as |
 |---|---|---|

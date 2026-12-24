@@ -64,6 +64,7 @@ for p, (ns, paths) in want.items():
     for rule in r["spec"]["rules"]:
         (m,) = rule["matches"]
         assert m["path"]["type"] == "Exact", (p, m)
+        assert m.get("method") == "POST", (p, m)
         (b,) = rule["backendRefs"]
         rw = [f["urlRewrite"]["path"] for f in rule.get("filters", []) if f["type"] == "URLRewrite"]
         assert all(x == {"type": "ReplaceFullPath", "replaceFullPath": "/api/webhook"} for x in rw), (p, rw)
@@ -71,7 +72,7 @@ for p, (ns, paths) in want.items():
         got[m["path"]["value"]] = (b["name"], b["port"], rw[0] if rw else None)
     assert got == paths, (p, got)
 PY
-  )" && ok "argocd webhook on: ExternalSecrets merge into argocd-secret; routes carry only the webhook paths" || bad "argocd webhook on: ${out}"
+  )" && ok "argocd webhook on: ExternalSecrets merge into argocd-secret; routes carry only the webhook paths, POST only" || bad "argocd webhook on: ${out}"
 fi
 
 aw_refused() { # aw_refused LABEL WANT --set ...: check and render both refuse, naming WANT
