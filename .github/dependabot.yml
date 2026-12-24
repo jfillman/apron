@@ -1,0 +1,52 @@
+# Dependabot version updates (Hangar Upkeep spec, DEP-5). Weekly, one grouped pull request per ecosystem for minor and patch
+# updates; majors arrive one at a time. Security updates are grouped separately. Dependabot commits are made and signed
+# by GitHub, which the dco workflow exempts.
+version: 2
+updates:
+# tests/appset must stay on the Argo CD release that versions.yaml (argocdChart) deploys, with its replace block and k8s.io pins:
+# those move together by hand, so they are left out of version updates (security updates still apply).
+- package-ecosystem: gomod
+  directory: /tests/appset
+  schedule:
+    interval: weekly
+  open-pull-requests-limit: 3
+  groups:
+    all:
+      applies-to: version-updates
+      patterns:
+      - '*'
+      update-types:
+      - minor
+      - patch
+    security:
+      applies-to: security-updates
+      patterns:
+      - '*'
+  ignore:
+  - dependency-name: github.com/argoproj/argo-cd/v3
+    update-types:
+    - version-update:semver-major
+    - version-update:semver-minor
+    - version-update:semver-patch
+  - dependency-name: k8s.io/*
+    update-types:
+    - version-update:semver-major
+    - version-update:semver-minor
+    - version-update:semver-patch
+- package-ecosystem: github-actions
+  directory: /
+  schedule:
+    interval: weekly
+  open-pull-requests-limit: 3
+  groups:
+    all:
+      applies-to: version-updates
+      patterns:
+      - '*'
+      update-types:
+      - minor
+      - patch
+    security:
+      applies-to: security-updates
+      patterns:
+      - '*'
