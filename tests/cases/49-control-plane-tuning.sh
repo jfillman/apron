@@ -78,7 +78,7 @@ cpt_world_cpu() { # cpt_world_cpu DIR: the world above plus etcd and the API ser
 cpt_pods_cpu() { # the pods as the fake kubectl reports them once every component runs with the new values
   local d="$1" c cpu cmd now
   now="$(date -u +%Y-%m-%dT%H:%M:%S.000000Z)"
-  for c in scheduler:100m controller-manager:200m etcd:500m apiserver:1000m; do
+  for c in scheduler:100m controller-manager:200m etcd:500m apiserver:1; do   # 1, not 1000m: the API canonicalises it
     cpu="${c#*:}"; c="${c%%:*}"
     case "${c}" in etcd) cmd='["etcd"]'; n=etcd ;; apiserver) cmd='["kube-apiserver"]'; n=kube-apiserver ;;
       *) cmd='["kube-'"${c}"'","--leader-elect=true","--leader-elect-lease-duration=60s"]'; n="kube-${c}" ;; esac

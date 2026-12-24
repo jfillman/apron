@@ -355,9 +355,11 @@ pod_up_with_flags() {
   local comp="$1" since="$2" f="--leader-elect-lease-duration=${LEASE}" c=""
   has_lease "${comp}" || f=""
   [ "${CPU_ON}" = false ] || c="$(cpu_want "${comp}")"
+  # The API server returns CPU quantities in canonical form (1000m comes back as 1), so compare millicores, not text.
   pod_json "${comp}" | jq -e --arg f "${f}" --arg c "${c}" --arg s "${since}" '
+    def milli: tostring | if endswith("m") then rtrimstr("m") | tonumber else tonumber * 1000 end;
     ($f == "" or (.spec.containers[0].command | index($f)) != null)
-    and ($c == "" or ((.spec.containers[0].resources.requests.cpu // "") | tostring) == $c)
+    and ($c == "" or ((.spec.containers[0].resources.requests.cpu // 0) | milli) == ($c | milli))
     and ((.status.conditions // []) | any(.type == "Ready" and .status == "True"))
     and ((.status.containerStatuses[0].state.running.startedAt // "") >= $s)' >/dev/null 2>&1
 }
@@ -374,7 +376,7 @@ lease_facts() {
 # etcd and the API server: /readyz must answer ok (the API server may be unreachable for up to WAIT_SECONDS while it
 # restarts), then hold for HOLD_MINUTES with no restart and /readyz still ok.
 hold_readyz() {
-  local comp="$1" base_restarts="$2" deadline fails=0 t_end
+  local comp="$1" base_restarts="$2" deadline fails=0 t_end now_restarts
   deadline=$((SECONDS + WAIT_SECONDS))
   while ! readyz_ok; do
     [ ${SECONDS} -lt ${deadline} ] || { warn "${comp}: /readyz is not ok after ${WAIT_SECONDS}s"; return 1; }
@@ -385,27 +387,31 @@ hold_readyz() {
   t_end=$((SECONDS + HOLD_MINUTES * 60))
   while [ ${SECONDS} -lt ${t_end} ]; do
     sleep "${POLL_SECONDS}"
-    if ! readyz_ok || [ "$(restarts "${comp}")" = "" ]; then
+    now_restarts="$(restarts "${comp}")" || now_restarts=""   # read once: a failed read is "unreadable", never "restarted"
+    if ! readyz_ok || [ -z "${now_restarts}" ]; then
       fails=$((fails + 1))
       [ ${fails} -lt 3 ] || { warn "${comp}: API unreadable or /readyz not ok 3 times in a row during the hold"; return 1; }
       continue
     fi
     fails=0
-    [ "$(restarts "${comp}")" = "${base_restarts}" ] || { warn "${comp}: restarted during the hold (restartCount ${base_restarts} -> $(restarts "${comp}"))"; return 1; }
+    [ "${now_restarts}" = "${base_restarts}" ] || { warn "${comp}: restarted during the hold (restartCount ${base_restarts} -> ${now_restarts})"; return 1; }
   done
   ok "${comp}: held for ${HOLD_MINUTES} min, restartCount ${base_restarts}"
 }
 
 # After a restart: wait for the new instance to take the lease at the new duration, then hold it.
 wait_and_hold() {
-  local comp="$1" since="$2" deadline facts dur holder trans age base_restarts base_trans base_holder fails=0 t_end
+  local comp="$1" since="$2" deadline facts dur holder trans age base_restarts base_trans base_holder fails=0 t_end now_restarts
   deadline=$((SECONDS + WAIT_SECONDS))
   while ! pod_up_with_flags "${comp}" "${since}"; do
     [ ${SECONDS} -lt ${deadline} ] || { warn "${comp}: pod not Ready with the new settings after ${WAIT_SECONDS}s"; return 1; }
     sleep "${POLL_SECONDS}"
   done
   ok "${comp}: pod Ready with the new $(has_lease "${comp}" && echo flags || echo "cpu request")"
-  base_restarts="$(restarts "${comp}")"
+  until base_restarts="$(restarts "${comp}")" && [ -n "${base_restarts}" ]; do
+    [ ${SECONDS} -lt ${deadline} ] || { warn "${comp}: restart count unreadable after ${WAIT_SECONDS}s"; return 1; }
+    sleep "${POLL_SECONDS}"
+  done
   if ! has_lease "${comp}"; then hold_readyz "${comp}" "${base_restarts}"; return; fi
   deadline=$((SECONDS + ACQUIRE_SECONDS))
   while :; do
@@ -424,14 +430,15 @@ wait_and_hold() {
   while [ ${SECONDS} -lt ${t_end} ]; do
     sleep "${POLL_SECONDS}"
     facts="$(lease_facts "${comp}")" || facts=""
-    if [ -z "${facts}" ] || [ "$(restarts "${comp}")" = "" ]; then
+    now_restarts="$(restarts "${comp}")" || now_restarts=""
+    if [ -z "${facts}" ] || [ -z "${now_restarts}" ]; then
       fails=$((fails + 1))
       [ ${fails} -lt 3 ] || { warn "${comp}: API unreadable 3 times in a row during the hold"; return 1; }
       continue
     fi
     fails=0
     read -r dur holder trans age <<<"${facts}"
-    [ "$(restarts "${comp}")" = "${base_restarts}" ] || { warn "${comp}: restarted during the hold (restartCount ${base_restarts} -> $(restarts "${comp}"))"; return 1; }
+    [ "${now_restarts}" = "${base_restarts}" ] || { warn "${comp}: restarted during the hold (restartCount ${base_restarts} -> ${now_restarts})"; return 1; }
     [ "${holder}" = "${base_holder}" ] && [ "${trans}" = "${base_trans}" ] || { warn "${comp}: lease lost during the hold (holder ${holder}, transitions ${trans})"; return 1; }
     [ "${age}" -lt "${LEASE_S}" ] || { warn "${comp}: lease not renewed for ${age}s (lease is ${LEASE_S}s)"; return 1; }
   done

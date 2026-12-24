@@ -7,13 +7,14 @@ Exit 0 when valid; otherwise one line per violation on stderr and exit 1. Ported
 hack/customize-cluster.sh, plus the one-name rule and the fleet-file rules.
 """
 import argparse
+import fnmatch
 import os
 import re
 import sys
 from urllib.parse import urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from apronlib import (argocd_webhook_problems, in_cluster_clearance_https, CLIENT_CM_KEYS, CLIENT_URL_KEYS, client_setting_problem, RUNTIME_OWNED_KEYS, EKS_ISSUER, LAB_ONLY_KEYS, ApronError, product_domain_problems, clearance_slack_problems, SLACK_TLS_MIN_CHART, _chart_tuple, clearance_vanta_mock_problems, endpoint_problems, gate_migration_window, gate_rule, gate_rule_problems, get, tenants_repo_problem, fleet_scm_host_problem, HOSTNAME,  # noqa: E402
+from apronlib import (argocd_webhook_problems, in_cluster_clearance_https, CLIENT_CM_KEYS, CLIENT_URL_KEYS, client_setting_problem, RUNTIME_OWNED_KEYS, EKS_ISSUER, LAB_ONLY_KEYS, ApronError, product_domain_problems, clearance_slack_problems, SLACK_TLS_MIN_CHART, _chart_tuple, clearance_vanta_mock_problems, AUTOPILOT_GATEWAY_PRINCIPAL, SESSION_READERS_MIN_CHART, endpoint_problems, gate_migration_window, gate_rule, gate_rule_problems, get, tenants_repo_problem, fleet_scm_host_problem, HOSTNAME,  # noqa: E402
                       jwks_url, lab_networking, load_yaml, parse_vkey, resolve, tenant_sync_paused, trusted_ca_problems)
 
 DEFAULT_ISSUER = "https://kubernetes.default.svc.cluster.local"
@@ -171,7 +172,41 @@ def certmanager_dns01_problems(v):
     return out
 
 
-def violations(v, fleet=None):
+# The vendored Argo Rollouts versions (templates/10-crds-operators/argo-rollouts/, see ROLLOUTS_FILES). v1.9.1 is
+# the legacy one (hangar-prod's default until RO-4) and keeps its upstream tag; every later one pins by digest.
+ROLLOUTS_VERSIONS = ("v1.9.1", "v1.11.0")
+ROLLOUTS_DEFAULT_VERSION = "v1.9.1"
+ROLLOUTS_TAG_ONLY = ("v1.9.1",)
+# v1.9.1 stays where it was (so hangar-prod's rendered path does not move); later versions get their own directory.
+ROLLOUTS_FILES = {"v1.9.1": "install.yaml", "v1.11.0": "v1.11.0/install.yaml"}
+ROLLOUTS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                            "templates", "10-crds-operators", "argo-rollouts")
+_ROLLOUTS_IMAGE = re.compile(r"^\s*-?\s*image:\s*(\S*argo-rollouts:\S+)\s*$", re.M)
+_DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
+
+
+def rollouts_digest_problems(root=ROLLOUTS_DIR):
+    """Every vendored Rollouts version except the legacy ones names the controller image with a sha256 digest."""
+    out = []
+    for ver in ROLLOUTS_VERSIONS:
+        path = os.path.join(root, ROLLOUTS_FILES[ver])
+        if not os.path.exists(path):
+            out.append(f"argo-rollouts/{ROLLOUTS_FILES[ver]}: the vendored manifest for supported version {ver} is missing")
+            continue
+        if ver in ROLLOUTS_TAG_ONLY:
+            continue
+        with open(path) as f:
+            images = _ROLLOUTS_IMAGE.findall(f.read())
+        if not images:
+            out.append(f"argo-rollouts/{ROLLOUTS_FILES[ver]}: no controller image (quay.io/argoproj/argo-rollouts) found")
+        for img in images:
+            if not _DIGEST.search(img):
+                out.append(f"argo-rollouts/{ROLLOUTS_FILES[ver]}: the controller image {img} must be pinned by digest "
+                           "(@sha256:<64 hex>, the multi-arch index digest)")
+    return out
+
+
+def violations(v, fleet=None, apron_root=None):
     out = []
     add = out.append
     name = v.get("name") or ""
@@ -408,12 +443,12 @@ def violations(v, fleet=None):
     pf = "autopilot.gateway.go.preflight"
     pfv = get(v, pf)
     if pfv is not None and not isinstance(pfv, dict):
-        add(f"{pf} must be a map (enabled, onBehalfOf, namespaces, clearanceAuditor)")
+        add(f"{pf} must be a map (enabled, onBehalfOf, namespaces, clearanceAuditor, clearanceSessionReader)")
     elif pfv is not None:
         for k in pfv:
-            if k not in ("enabled", "onBehalfOf", "namespaces", "clearanceAuditor"):
-                add(f"{pf}.{k} is not a preflight setting (enabled, onBehalfOf, namespaces, clearanceAuditor)")
-        for k in ("enabled", "clearanceAuditor"):
+            if k not in ("enabled", "onBehalfOf", "namespaces", "clearanceAuditor", "clearanceSessionReader"):
+                add(f"{pf}.{k} is not a preflight setting (enabled, onBehalfOf, namespaces, clearanceAuditor, clearanceSessionReader)")
+        for k in ("enabled", "clearanceAuditor", "clearanceSessionReader"):
             if pfv.get(k) is not None and not isinstance(pfv.get(k), bool):
                 add(f"{pf}.{k} must be true or false")
         if pfv.get("enabled") is True:
@@ -435,8 +470,22 @@ def violations(v, fleet=None):
                     add(f"{pf}.namespaces names a namespace twice")
             if pfv.get("clearanceAuditor") is True and not on("components.clearance"):
                 add(f"{pf}.clearanceAuditor needs components.clearance: it adds the gateway to clearance-api's auditors")
+            if pfv.get("clearanceSessionReader") is True:
+                if not on("components.clearance"):
+                    add(f"{pf}.clearanceSessionReader needs components.clearance: it adds the gateway to clearance-api's session readers")
+                elif _clearance_chart(v) < SESSION_READERS_MIN_CHART:
+                    add(f"{pf}.clearanceSessionReader needs versions.clearance.chart 0.76.0 or later (the chart's api.sessionReaders): "
+                        f"got {get(v, 'versions.clearance.chart')!r}")
+                if pfv.get("clearanceAuditor") is True:
+                    add(f"{pf}.clearanceSessionReader and {pf}.clearanceAuditor are both true: pick one (an auditor reads all evidence)")
+                for a in get(v, "clearance.extraAuditors") or []:
+                    if fnmatch.fnmatchcase(AUTOPILOT_GATEWAY_PRINCIPAL, str(a)):
+                        add(f"{pf}.clearanceSessionReader: clearance.extraAuditors entry {str(a)!r} matches {AUTOPILOT_GATEWAY_PRINCIPAL}, "
+                            "which would still read all evidence: remove it")
         elif pfv.get("clearanceAuditor") is True:
             add(f"{pf}.clearanceAuditor needs {pf}.enabled: true (it is only for Preflight scoring)")
+        if pfv.get("enabled") is not True and pfv.get("clearanceSessionReader") is True:
+            add(f"{pf}.clearanceSessionReader needs {pf}.enabled: true (it is only for Preflight scoring)")
     if get(v, "autopilot.peopleTls"):
         # people-dex's in-cluster https (templates/55-identity/people-dex/tls.yaml, I-28)
         if not (get(v, "autopilot.people") and on("components.gatewayRoutes")):
@@ -934,6 +983,16 @@ def violations(v, fleet=None):
     if get(v, "runtime.type") == "kiac" and get(v, "runtime.kiac.gateway"):
         add("runtime.kiac.gateway must stay off: Traefik in 10-crds-operators/traefik is the cluster's one gateway")
 
+    # argo-rollouts: the per-cluster version picks a vendored directory; every version but the legacy one pins the
+    # controller image by digest (docs/argo-rollouts.md)
+    if get(v, "components.argoRollouts"):
+        ver = get(v, "components.argoRollouts.version", ROLLOUTS_DEFAULT_VERSION)
+        if ver not in ROLLOUTS_VERSIONS:
+            add(f"components.argoRollouts.version must be one of {', '.join(ROLLOUTS_VERSIONS)} (got {ver!r}): "
+                "each is a vendored manifest under templates/10-crds-operators/argo-rollouts/")
+    out.extend(rollouts_digest_problems(
+        os.path.join(apron_root, "templates", "10-crds-operators", "argo-rollouts") if apron_root else ROLLOUTS_DIR))
+
     if fleet is not None:
         out.extend(fleet_violations(fleet, v))
     return out
@@ -1033,7 +1092,7 @@ def main():
     except (ApronError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
-    bad = violations(v, fleet)
+    bad = violations(v, fleet, a.apron_root)
     for b in bad:
         print(f"error: {b}", file=sys.stderr)
     if not bad:

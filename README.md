@@ -119,11 +119,13 @@ check reports "not run", and a render is exactly what it was.
 | `enabled` | `true` turns it on (needs `components.autopilot` and `implementation: go`). It renders glidepath-catalog's `agentPreflight.gatewayUrl` (`http://autopilot-gateway.autopilot-system.svc:8080`), `audience: autopilot` (the gateway's `AUTOPILOT_RUN_AUDIENCES` default) and `onBehalfOf`; adds `<namespace>/pipeline-runner` for each of `namespaces` to the gateway's `AUTOPILOT_DELEGATES` (serve only, not the read API); and adds an ingress rule to the gateway's NetworkPolicy for pods labelled `hangar.io/autopilot-gateway-client: agent-preflight` (the preflight Task's) in those namespaces, on port 8080 |
 | `onBehalfOf` | the person the candidate runs act as, `user:<name>`; required. The gateway accepts only a person who is a platform admin (`autopilot.people`) or an owner of the agents checked, never a service principal |
 | `namespaces` | the cicd namespaces (`<type>-<app>-cicd`) whose `pipeline-runner` may launch preflight runs; required, one or more namespace names, no globs (the gateway takes a wildcard only in a delegate's last segment) |
-| `clearanceAuditor` | default `false`. `true` adds the gateway's own principal, `autopilot-system/autopilot-gateway`, to clearance-api's auditors (`CLEARANCE_AUDITORS_LIST`), which a Preflight score needs to read the paths a run touched (needs gateway-go-v0.12.0 or later to use it). **It grants the gateway read of all evidence**, not only its own runs': it is meant for a lab, until Clearance offers a narrower read |
+| `clearanceAuditor` | default `false`. `true` adds the gateway's own principal, `autopilot-system/autopilot-gateway`, to clearance-api's auditors (`CLEARANCE_AUDITORS_LIST`), which a Preflight score needs to read the paths a run touched (needs gateway-go-v0.12.0 or later to use it). **It grants the gateway read of all evidence**, not only its own runs': it is meant for a lab. With Clearance chart 0.76.0 or later use `clearanceSessionReader` instead |
+| `clearanceSessionReader` | default `false`. `true` adds the same principal to clearance-api's session readers (chart `api.sessionReaders`, `CLEARANCE_API_SESSION_READERS`) and not to the auditors: it reads the evidence of the tasks it opened, and nothing else. Needs `versions.clearance.chart` 0.76.0 or later; not together with `clearanceAuditor`, nor with a `clearance.extraAuditors` entry that matches the principal |
 
 The gateway's side of scoring is already rendered: `CLEARANCE_API_URL`, `CLEARANCE_CORE_TOKEN_FILE` and, while that URL is http,
 `CLEARANCE_API_ALLOW_HTTP` (`go.plainHttp.clearanceApi`). `apron check` refuses `enabled` without a `user:` `onBehalfOf` or with
-no or malformed `namespaces`, `clearanceAuditor` without `enabled` or without `components.clearance`, and any other key.
+no or malformed `namespaces`, `clearanceAuditor` or `clearanceSessionReader` without `enabled` or without `components.clearance`, both of them
+true, `clearanceSessionReader` with a chart older than 0.76.0 or with the gateway matched by `clearance.extraAuditors`, and any other key.
 
 ## The cluster CA (`components.trustManager`, `components.clusterCA`, on by default with Clearance)
 
@@ -467,6 +469,22 @@ the `tenantPlugin` key, `protectedNamespaces` the rule now derives), as the desi
 of its pull request; after step 2, handing the Application back is the "Back to tenant-onboarding" procedure above, with its rule entry removed
 first (a ruled Application stays gated without the annotation); the agent's opt-out restores the Helm sources, and
 tenant-onboarding then puts the static plugin source back while the app is still in `clearance.gate.apps`.
+
+### Removing an app: its AppProject goes last
+
+Removing `tenants/<app>/` from the tenants repo makes `tenant-appprojects` delete `<app>-onboarding` (and so the app's
+AppProject) while `tenant-onboarding` deletes `<app>-<env>`. Argo CD cannot finalize an Application whose project is gone,
+so the AppProject carries `resources-finalizer.argocd.argoproj.io`: it stays in deletion, still usable by its
+Applications, until none names it. There is nothing to do by hand. Argo CD notices on its next AppProject resync, so the
+project and `<app>-onboarding` can outlast the last Application by up to `timeout.reconciliation`.
+
+- A project that stays in deletion still has Applications: `kubectl -n argocd-apps get applications -o
+  jsonpath='{range .items[?(@.spec.project=="<app>")]}{.metadata.name}{"\n"}{end}'`. With the delete guard in `Deny`
+  (below), those are yours to delete.
+- A deletion cannot be cancelled. If the app is added back while its project is still in deletion, finish the deletion
+  first (delete the Applications listed above); `tenant-appprojects` then creates both again.
+- This covers the AppProject Apron renders (`<app>`). Glidepath's per-app projects (`<app>-lower`, `<app>-pr`,
+  `<type>-<app>-cicd`) come from its `glidepath-app` chart, not from here.
 
 ### Tenant delete guard (`tenantOnboarding.deleteGuard`, W-46 (d))
 

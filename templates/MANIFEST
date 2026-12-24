@@ -21,6 +21,9 @@
 
 # 10 crds-operators
 10-crds-operators/argo-rollouts/        components.argoRollouts
+# the vendored manifest is picked per cluster by components.argoRollouts.version (default v1.9.1; hack/check.py lists the valid ones)
+10-crds-operators/argo-rollouts/install.yaml   components.argoRollouts and components.argoRollouts.version != 'v1.11.0'
+10-crds-operators/argo-rollouts/v1.11.0/   components.argoRollouts and components.argoRollouts.version == 'v1.11.0'
 10-crds-operators/argo-rollouts/notifications-configmap.yaml          components.argoRollouts and not isControlPlane
 10-crds-operators/argo-rollouts/notifications-external-secret.yaml    components.argoRollouts and not isControlPlane
 10-crds-operators/argo-rollouts/notifications-prune.yaml              components.argoRollouts and not isControlPlane

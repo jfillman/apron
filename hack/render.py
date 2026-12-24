@@ -21,7 +21,7 @@ import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tower_reads import catalog_rules  # noqa: E402
-from apronlib import (argocd_webhook_problems, client_setting_problem, FOREIGN_CLUSTERS_MIN_CHART, LAB_ONLY_KEYS, ROOT, ApronError, product_domain_problems, clearance_slack_problems, clearance_slack_url, clearance_vanta_mock_problems, evaluate, gate_agent_ceiling,  # noqa: E402
+from apronlib import (AUTOPILOT_GATEWAY_PRINCIPAL, argocd_webhook_problems, client_setting_problem, FOREIGN_CLUSTERS_MIN_CHART, LAB_ONLY_KEYS, ROOT, ApronError, product_domain_problems, clearance_slack_problems, clearance_slack_url, clearance_vanta_mock_problems, evaluate, gate_agent_ceiling,  # noqa: E402
                       gate_migration_window, gate_rule, get, jwks_url, lab_networking, parse_vkey, resolve, tenant_sync_paused, trusted_ca_problems)
 
 TOKEN = re.compile(r"@@([A-Z0-9_]+)@@")
@@ -294,10 +294,9 @@ def autopilot_go_selected(g):
     return (g("autopilot.gateway.implementation", None) or "python") == "go"
 
 
-# The Go gateway's in-cluster address (gateway-go.yaml: Service autopilot-gateway, port mcp 8080) and its own principal, the
-# ServiceAccount autopilot-system/autopilot-gateway (gateway-go.yaml serviceAccountName; the Clearance provider's principal).
+# The Go gateway's in-cluster address (gateway-go.yaml: Service autopilot-gateway, port mcp 8080). Its own principal is
+# apronlib.AUTOPILOT_GATEWAY_PRINCIPAL.
 AUTOPILOT_GATEWAY_URL = "http://autopilot-gateway.autopilot-system.svc:8080"
-AUTOPILOT_GATEWAY_PRINCIPAL = "autopilot-system/autopilot-gateway"
 
 
 def autopilot_preflight(g):
@@ -310,7 +309,8 @@ def autopilot_preflight(g):
     return {"on": on,
             "namespaces": [str(x) for x in (g(f"{p}.namespaces", None) or [])] if on else [],
             "onBehalfOf": str(g(f"{p}.onBehalfOf", "") or "") if on else "",
-            "auditor": on and g(f"{p}.clearanceAuditor", False) is True}
+            "auditor": on and g(f"{p}.clearanceAuditor", False) is True,
+            "sessionReader": on and g(f"{p}.clearanceSessionReader", False) is True}
 
 
 def autopilot_provider_version(g):
@@ -532,10 +532,14 @@ def clearance_tokens(g):
         # extraAuditors are principal globs appended verbatim (a service account, not a user:), e.g. the AWS collector's
         # "clearance-system/clearance-observe-aws", which reads clearance-api for outcomes.
         # autopilot.gateway.go.preflight.clearanceAuditor (opt-in, a lab's): the Go gateway's own principal last, so a Preflight
-        # score can read the paths a run touched from clearance-api. It reads all evidence: auditors have no narrower read.
+        # score can read the paths a run touched from clearance-api. It reads all evidence; preflight.clearanceSessionReader is the
+        # narrower read (CLEARANCE_SESSION_READERS_LIST).
         "CLEARANCE_AUDITORS_LIST": json.dumps([f"user:{p}" for p in (c("auditors", people) or [])]
                                               + [str(a) for a in (c("extraAuditors", []) or [])]
                                               + ([AUTOPILOT_GATEWAY_PRINCIPAL] if autopilot_preflight(g)["auditor"] else [])),
+        # autopilot.gateway.go.preflight.clearanceSessionReader (opt-in, chart 0.76.0+): the same principal as a session reader
+        # instead, which reads only the evidence of the tasks it opened (rendered under `#@if _autopilotSessionReader`).
+        "CLEARANCE_SESSION_READERS_LIST": json.dumps([AUTOPILOT_GATEWAY_PRINCIPAL] if autopilot_preflight(g)["sessionReader"] else []),
         "CLEARANCE_GITHUB_WORKFLOWS_LIST": json.dumps(list(workflows)),
         "CLEARANCE_RUNTIME_IMAGES_LIST": json.dumps(list(g("autopilot.customImages", None) or [])),
         "CLEARANCE_TRUSTED_REGISTRIES_LIST": json.dumps(list(registries)),
@@ -1917,6 +1921,8 @@ def render(v, out_dir, root=ROOT):
              _autopilotClearanceApiHttp=str(get(v, "autopilot.gateway.clearanceApiURL") or "http://").lower().startswith("http://"),
              # `_autopilotPreflight`: autopilot.gateway.go.preflight is on (autopilot_preflight).
              _autopilotPreflight=autopilot_preflight(lambda k, d=None: get(v, k, d))["on"],
+             # `_autopilotSessionReader`: preflight is on with clearanceSessionReader (the chart's api.sessionReaders).
+             _autopilotSessionReader=autopilot_preflight(lambda k, d=None: get(v, k, d))["sessionReader"],
              **rollout_order_flags(lambda k, d=None: get(v, k, d)))
     toks = tokens(v)
     errors, files = [], {}
@@ -2062,7 +2068,7 @@ def main():
             return 0
         if not a.no_check:
             from check import violations
-            bad = violations(v)
+            bad = violations(v, apron_root=a.apron_root)
             if bad:
                 for b in bad:
                     print(f"error: {b}", file=sys.stderr)
