@@ -88,6 +88,7 @@
 # 40 observability: Prometheus everywhere; traces (collector, Tempo unless observability.tempo is false, auto-instrumentation) with observability.full or
 # observability.tracing; the rest of the stack only with observability.full
 40-observability/                       components.observability
+40-observability/argo-rollouts-metrics/  components.observability and components.argoRollouts
 40-observability/loki/                  components.observability and observability.full
 40-observability/minio/                 components.observability and observability.full
 40-observability/otel-collector/        components.observability and (observability.full or observability.tracing)

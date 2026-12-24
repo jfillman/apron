@@ -10,8 +10,8 @@ because nothing created `fulcio-system`, and no offline render test could catch 
 
 ## What it leaves out, and why (I-8, M-57)
 
-The test's `cluster.yaml` sets `components.observability=false`, the profile's own switch. These 11 apps are not created
-and not judged: `kube-prometheus-stack`, `argocd-sync-alerts`, `loki`, `tempo`, `thanos`, `thanos-receive-access`, `minio`,
+The test's `cluster.yaml` sets `components.observability=false`, the profile's own switch. These 12 apps are not created
+and not judged: `kube-prometheus-stack`, `argocd-sync-alerts`, `argo-rollouts-metrics`, `loki`, `tempo`, `thanos`, `thanos-receive-access`, `minio`,
 `minio-secrets`, `otel-collector`, `otel-instrumentation` and `opentelemetry-operator`. The list is `LEFT_OUT` in
 `tests/fresh-cluster/apps.py`. Step 1 renders the full dev profile as well, prints each left-out app, and fails the test
 unless the switch drops exactly that list, so the omission is explicit and cannot grow quietly. Every other app is judged
@@ -30,7 +30,7 @@ order bug in it would not show on this test.
 
 What covers it instead: the offline render tests, which render the dev profile with the stack on and check the output
 (`bash tests/run.sh`). `tests/cases/01-lab.sh` renders the dev cluster and no token is left; `61-sync-policy.sh` checks the
-rendered sync policy of every Application, including the 11 above, against `tests/fixtures/sync-inventory.yaml`;
+rendered sync policy of every Application, including the 12 above, against `tests/fixtures/sync-inventory.yaml`;
 `69-sync-failed-alert.sh` checks the sync-failed alert rule and the kube-prometheus-stack settings it needs; `20-gate-i44.sh`
 checks that the gate's alerts refuse a cluster without the stack; and `64-fresh-cluster.sh` checks the switch drops exactly
 `LEFT_OUT`. None of them syncs the stack on a cluster: that is the gap this leaves.

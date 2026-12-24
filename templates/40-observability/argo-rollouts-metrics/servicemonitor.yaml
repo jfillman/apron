@@ -1,0 +1,22 @@
+# Argo Rollouts controller metrics, from the Service argo-rollouts-metrics (port 8090, `metrics`) in argo-rollouts. No
+# NetworkPolicy exists in that namespace, so nothing needs allowing. The Prometheus here selects every ServiceMonitor
+# (serviceMonitorSelectorNilUsesHelmValues: false in kube-prometheus-stack/application.yaml); the `release` label is the same
+# one Apron's rules carry. The scrape's `service` label is the Service name.
+# honorLabels: the controller's series carry the Rollout's (or AnalysisRun's) own `namespace`. Without it Prometheus keeps the
+# scrape target's namespace (argo-rollouts) there and renames theirs to `exported_namespace`.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: argo-rollouts-metrics
+  namespace: observability
+  labels: {release: kube-prometheus-stack, hangar.io/component: cluster-config, hangar.io/subcomponent: observability}
+spec:
+  namespaceSelector:
+    matchNames: [argo-rollouts]
+  selector:
+    matchLabels: {app.kubernetes.io/name: argo-rollouts-metrics}
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
+      honorLabels: true

@@ -76,3 +76,14 @@ v1.11.0 additionally rewrites the controller image line to add the digest (it is
 Hangar's and are not part of the vendored file. The upstream asset has no such ConfigMap, so a re-vendor neither
 carries nor removes it. Never add it to a vendored `install.yaml`; after an upgrade check that it still works against
 the new controller (a release's facts still arrive once per phase).
+
+## Metrics
+
+`40-observability/argo-rollouts-metrics/` renders a ServiceMonitor for the controller's `argo-rollouts-metrics` Service on a
+cluster with `components.observability` and `components.argoRollouts`. `honorLabels` is on, so `namespace` on
+`rollout_info` and the other per-object series is the Rollout's namespace, not `argo-rollouts`:
+
+```promql
+up{service="argo-rollouts-metrics"}
+rollout_info{namespace="<namespace>", name="<rollout>"}
+```

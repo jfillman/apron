@@ -51,3 +51,11 @@ for d in "${LAB}/dev" "${K}/dev" "${K}/man"; do
   has "${R}" 'alert: ArgoCDAppsMetricsMissing' "sync alert (${d##*/}): argocd-apps has its own missing-metrics alert"
   has "${R}" 'max by \(namespace, name, project, repo, dest_namespace\)' "sync alert (${d##*/}): instances stay separate series"
 done
+# RO-2: the Argo Rollouts controller is scraped on every profile that runs it with observability on.
+for d in "${LAB}/dev" "${LAB}/prod" "${K}/dev" "${K}/prod" "${K}/man"; do
+  RM="${d}/40-observability/argo-rollouts-metrics/servicemonitor.yaml"
+  has "${RM}" 'app.kubernetes.io/name: argo-rollouts-metrics' "rollouts metrics (${d#${TMP}/}): selects the controller's metrics Service"
+  has "${RM}" 'matchNames: \[argo-rollouts\]' "rollouts metrics (${d#${TMP}/}): in the argo-rollouts namespace"
+  has "${RM}" 'port: metrics$' "rollouts metrics (${d#${TMP}/}): uses the Service's port name"
+  has "${RM}" 'honorLabels: true' "rollouts metrics (${d#${TMP}/}): the Rollout's namespace label is kept"
+done

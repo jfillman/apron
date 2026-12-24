@@ -1,0 +1,35 @@
+# RO-2 (hangar spec argo-rollouts-1-11): Prometheus scrapes the Argo Rollouts controller (rollout_info, one series per Rollout,
+# and from 1.11 the rollout_duration_seconds histograms). The Service argo-rollouts-metrics comes with the vendored install
+# (10-crds-operators/argo-rollouts/, either version). Needs the Prometheus Operator CRDs (kube-prometheus-stack):
+# SkipDryRunOnMissingResource lets the first sync start before they exist, and the retry waits for them.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argo-rollouts-metrics
+  namespace: argocd
+  labels:
+    hangar.io/component: cluster-config
+    hangar.io/subcomponent: observability
+spec:
+  project: default
+  source:
+    repoURL: @@REPO_URL@@
+    targetRevision: main
+    path: 40-observability/argo-rollouts-metrics
+    directory:
+      exclude: "application.yaml"
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 10m
+    syncOptions:
+      - SkipDryRunOnMissingResource=true
