@@ -39,6 +39,24 @@ v1.11.0, the upstream asset's sha256 is `8ba1b15e22b4d1a38b12893af295fa803a925ac
 6. Roll out dev first (set the version in that cluster's `cluster.yaml`, render, PR, sync when no release is
    mid-rollout), then prod. Remove the old version once no cluster uses it.
 
+## Before the sync that changes the version
+
+The Application's own change (`directory.recurse: true`) and the new manifest reach the cluster by different routes: the
+Application object must be updated before its sync can see `<tag>/install.yaml`.
+
+1. Confirm the live Application has it: `kubectl -n argocd get application argo-rollouts -o
+   jsonpath='{.spec.source.directory.recurse}'` must print `true`. Without it, Argo CD does not read the version
+   directory, and everything in the old `install.yaml` looks removed.
+2. Never sync this Application with prune. In that state a prune deletes the Rollouts CRDs, and with them every Rollout
+   on the cluster.
+
+## What 1.9.1 to 1.11.0 changes for operators
+
+- **Controller ClusterRole:** adds `create` and `delete` on `apisixroutes`.
+- **CRDs:** new fields, among them `status.duration` on Rollouts. Nothing Hangar uses is removed.
+- **Web metric provider:** it now evaluates empty and non-JSON response bodies. Check any AnalysisTemplate that uses
+  the `web` provider.
+
 ## Local patches to the vendored file
 
 Exactly two, both applied to every vendored version:
