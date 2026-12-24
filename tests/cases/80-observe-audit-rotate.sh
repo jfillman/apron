@@ -1,6 +1,6 @@
 # tests/cases/80-observe-audit-rotate.sh (see tests/run.sh)
 # group: policy
-# secs: 20
+# secs: 25
 echo "== 80. hack/observe-audit.sh install restarts the API server when only the audit files changed (a rotation); verify fails on TLS handshake errors (GATE-2; fake kubectl + fake node, no cluster)"
 if [ "${HAVE_YAML}" != true ] || ! command -v openssl >/dev/null 2>&1; then
   ok "observe-audit rotate: skipped without PyYAML and openssl"
@@ -14,7 +14,7 @@ cmd="$1"; shift
 args=(); for a in "$@"; do case "${a}" in /*) args+=("${NODE_ROOT}${a}") ;; *) args+=("${a}") ;; esac; done
 case "${cmd}" in
   cat) cat "${args[@]}" ;;
-  curl) printf '405' ;;
+  curl) if [ -f "${OA_STATE}/nocurl" ]; then printf '000'; else printf '405'; fi ;;
   tee) echo "tee $*" >>"${OA_STATE}/nodelog"; tee "${args[@]}" ;;
   *) echo "${cmd} $*" >>"${OA_STATE}/nodelog"; "${cmd}" "${args[@]}" ;;
 esac
@@ -119,12 +119,30 @@ oa80 install --dir "${OA80}/dirB" --max-load 3
 expect "the load guard stops a rotation restart" 1 "node load is 9.99"
 [ "$(swaps)" = "${n}" ] && ok "no swap when the load guard stops it" || bad "swapped despite load"
 
-# A restart that never comes: the old manifest is put back.
+# The node cannot reach the collector with the new files: they are put back, so a retry still sees them as changed.
+cp "${OA80}/node/etc/kubernetes/audit/audit-policy.yaml" "${OA80}/policy.before"
+cp "${OA80}/node/etc/kubernetes/manifests/kube-apiserver.yaml" "${OA80}/manifest.before"
+printf '# mtls\n' >>"${OA80}/dirB/audit-policy.yaml"
+touch "${OA80}/state/nocurl"
+oa80 install --dir "${OA80}/dirB"
+expect "a failed mTLS probe stops the install" 1 "could not complete mTLS"
+cmp -s "${OA80}/policy.before" "${OA80}/node/etc/kubernetes/audit/audit-policy.yaml" && ok "a failed mTLS probe puts the node's audit files back" || bad "node kept the new policy after the mTLS failure"
+cmp -s "${OA80}/manifest.before" "${OA80}/node/etc/kubernetes/manifests/kube-apiserver.yaml" && ok "the manifest was not touched" || bad "manifest changed after the mTLS failure"
+rm "${OA80}/state/nocurl"
+oa80 install --dir "${OA80}/dirB"
+expect "the retry after the mTLS failure still restarts the API server" 0 "will restart: audit files changed.*|API server is ready with the audit flags"
+grep -q "API server is ready with the audit flags" <<<"${OA80_OUT}" && ok "the retry waited for the restart" || bad "retry did not restart: ${OA80_OUT}"
+oa80 install --dir "${OA80}/dirB"
+expect "and after it the next install is a no-op" 0 "no restart"
+
+# A restart that never comes: the old manifest is put back, and the old audit files with it.
 printf '# once more\n' >>"${OA80}/dirB/audit-policy.yaml"
+cp "${OA80}/node/etc/kubernetes/audit/audit-policy.yaml" "${OA80}/policy.before"
 touch "${OA80}/state/stuck"
 OA80_OUT="$(PATH="${OA80}/bin:${PATH}" NODE_ROOT="${OA80}/node" OA_STATE="${OA80}/state" WAIT_SECONDS=2 SETTLE_SECONDS=0 \
   bash hack/observe-audit.sh install --context t --node-exec "${OA80}/bin/node" --dir "${OA80}/dirB" 2>&1)"; OA80_RC=$?
-expect "a rotation restart that never reports the new hash is rolled back" 1 "restoring the backup.*change rolled back|change rolled back"
+expect "a rotation restart that never reports the new hash is rolled back" 1 "change rolled back"
+cmp -s "${OA80}/policy.before" "${OA80}/node/etc/kubernetes/audit/audit-policy.yaml" && ok "the rollback also puts the old audit files back" || bad "node kept the new policy after the rollback"
 
 # --- verify -----------------------------------------------------------------------------------------------------------
 rm "${OA80}/state/stuck"
@@ -134,6 +152,9 @@ expect "verify passes on a clean collector log" 0 "no TLS handshake failure"
 printf '2026/12/24 04:30:34 http: TLS handshake error from 10.0.0.2:5: remote error: tls: bad certificate\n2026/12/24 04:30:36 http: TLS handshake error from 10.0.0.2:6: remote error: tls: bad certificate\n2026/12/24 04:30:39 http: TLS handshake error from 10.0.0.2:7: remote error: tls: unknown certificate authority\n' >>"${OA80}/state/log"
 oa80 verify
 expect "verify fails on TLS handshake errors and counts them" 1 "3 TLS handshake failure"
+printf '2026/12/24 04:30:34 http: TLS handshake error from 10.0.0.2:5: tls: failed to verify client certificate: x509: certificate signed by unknown authority\n' >"${OA80}/state/log"
+oa80 verify
+expect "verify fails on x509 client certificate rejections" 1 "1 TLS handshake failure"
 printf '2026/12/24 04:30:34 http: TLS handshake error from 10.0.0.9:5: EOF\n' >"${OA80}/state/log"
 oa80 verify
 expect "verify ignores handshake errors that are not certificate failures (a plain probe closing)" 0 "no TLS handshake failure"

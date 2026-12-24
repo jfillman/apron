@@ -62,7 +62,9 @@ batch got through. `verify` did not see it.
 Now `install` compares each file with the node's copy before overwriting it. If any differ (policy, kubeconfig, CA, client
 certificate or key), it stamps a hash of the files into the manifest as the annotation `hangar.io/audit-files`, so the
 manifest really changes, and swaps it in with the same backup, one-rename swap, readiness wait and rollback as the first
-install. It waits for the running API server pod to carry the new hash, not just the flags. The `--max-load` guard runs
+install. Before it overwrites anything it copies the node's audit files to `/etc/kubernetes/hangar-backup/audit.<time>`; if the
+mTLS probe fails, the API server does not come back, or the run is interrupted before the swap, it puts them back so a retry still
+sees them as changed. It waits for the running API server pod to carry the new hash, not just the flags. The `--max-load` guard runs
 before any of this. When no file differs, nothing restarts. `--dry-run` prints either "the API server will restart: <why>"
 or "nothing to restart". The next `verify` fails while the old handshake errors are still inside its ten-minute window; wait
 them out and run it again.
