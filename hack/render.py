@@ -21,7 +21,7 @@ import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tower_reads import catalog_rules  # noqa: E402
-from apronlib import (client_setting_problem, FOREIGN_CLUSTERS_MIN_CHART, LAB_ONLY_KEYS, ROOT, ApronError, product_domain_problems, clearance_slack_problems, clearance_slack_url, clearance_vanta_mock_problems, evaluate, gate_agent_ceiling,  # noqa: E402
+from apronlib import (argocd_webhook_problems, client_setting_problem, FOREIGN_CLUSTERS_MIN_CHART, LAB_ONLY_KEYS, ROOT, ApronError, product_domain_problems, clearance_slack_problems, clearance_slack_url, clearance_vanta_mock_problems, evaluate, gate_agent_ceiling,  # noqa: E402
                       gate_migration_window, gate_rule, get, jwks_url, lab_networking, parse_vkey, resolve, tenant_sync_paused, trusted_ca_problems)
 
 TOKEN = re.compile(r"@@([A-Z0-9_]+)@@")
@@ -231,6 +231,8 @@ def tokens(v):
         # API-load knobs (docs/control-plane-tuning.md, "Argo CD and Kyverno API load"): each is only used under its #@if, so an
         # unset key renders what it did before. A value that is set but malformed is refused here.
         **api_load_tokens(g),
+        # argocd.webhook (docs/control-plane-tuning.md, "GitHub webhook"): only used under `#@if argocd.webhook.enabled`.
+        **argocd_webhook_tokens(v, g),
         "AGENTRUN_REAPER_SCHEDULE": cron_schedule(g("autopilot.reaperSchedule", "") or "7-59/10 * * * *", "autopilot.reaperSchedule"),
         **signing_tokens(v, g),
         **clearance_tokens(g),
@@ -1446,6 +1448,20 @@ def api_load_tokens(g):
         "KYVERNO_BACKGROUND_SCAN_INTERVAL": opt("kyverno.backgroundScanInterval", go_duration),
         "KYVERNO_REPORTS_RESYNC_PERIOD": opt("kyverno.reportsResyncPeriod", go_duration),
     }
+
+
+def argocd_webhook_tokens(v, g):
+    """argocd.webhook: the host of the webhook routes and the Infisical key of the GitHub webhook secret, for both Argo CD
+    instances. Empty while argocd.webhook.enabled is off (the files and lines that use them render only when it is on), so a
+    cluster that does not ask for it renders byte for byte what it did before; the values are checked when on."""
+    problems = argocd_webhook_problems(v)
+    if problems:
+        raise ApronError(problems[0])
+    out = {"ARGOCD_WEBHOOK_HOST": "", "ARGOCD_WEBHOOK_SECRET_KEY": ""}
+    if g("argocd.webhook.enabled", None) is not True:
+        return out
+    out.update({"ARGOCD_WEBHOOK_HOST": str(g("argocd.webhook.host")), "ARGOCD_WEBHOOK_SECRET_KEY": str(g("argocd.webhook.secretRef.key"))})
+    return out
 
 
 def cron_schedule(value, key):

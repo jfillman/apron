@@ -54,6 +54,11 @@ aiTriage:
   memoryLimit: 2048Mi
 argocd:
   light: false                  # Argo CD's stock re-check interval and concurrency
+  webhook:                      # GitHub push webhook for both instances: docs/control-plane-tuning.md
+    enabled: false              # needs host and secretRef.key (an Infisical secret the OWNER creates); polling stays on
+    host: ""
+    secretRef:
+      key: ""
 cnpg:
   replicas: 2
 tower:
