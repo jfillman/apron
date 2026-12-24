@@ -1096,6 +1096,46 @@ def clearance_slack_url(v):
     return u.scheme, u.hostname
 
 
+# An Infisical secret name (argocd.webhook.secretRef.key): letters, digits, '-', '_' and '.', starting with a letter or digit.
+INFISICAL_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+
+
+def argocd_webhook_problems(v):
+    """Everything wrong with argocd.webhook.* in the resolved values `v` (docs/control-plane-tuning.md, "GitHub webhook"), as
+    messages ([] when off or fine). Used by `apron check` and by the renderer, so a cluster that does not pass never renders a
+    webhook route without the secret that signs its deliveries, or a secret without a host."""
+    out = []
+    add = out.append
+    w = get(v, "argocd.webhook")
+    if w is None:
+        return out
+    k = "argocd.webhook"
+    if not isinstance(w, dict):
+        return [f"{k} must be a map (enabled, host, secretRef.key)"]
+    en = w.get("enabled")
+    if en is not None and not isinstance(en, bool):
+        add(f"{k}.enabled must be true or false")
+    if en is not True:
+        return out
+    host = w.get("host")
+    if not isinstance(host, str) or not host:
+        add(f"{k}.enabled needs {k}.host: the host name GitHub posts to, e.g. argocd-webhook.example.com")
+    elif not HOSTNAME.fullmatch(host) or host.endswith(".") or "." not in host or host != host.lower():
+        add(f"{k}.host is {host!r}: a fully qualified host name in lower case with no scheme, port or path (an HTTPRoute's "
+            "hostnames are lower case), e.g. argocd-webhook.example.com")
+    ref = w.get("secretRef")
+    key = ref.get("key") if isinstance(ref, dict) else None
+    if ref is not None and not isinstance(ref, dict):
+        add(f"{k}.secretRef must be a map (key)")
+    elif not isinstance(key, str) or not key:
+        add(f"{k}.enabled needs {k}.secretRef.key: the Infisical secret holding the GitHub webhook's secret")
+    elif not INFISICAL_KEY.fullmatch(key):
+        add(f"{k}.secretRef.key is {key!r}: an Infisical secret name (letters, digits, '-', '_' and '.')")
+    if get(v, "components.gatewayRoutes") is not True:
+        add(f"{k}.enabled needs components.gatewayRoutes: GitHub reaches both instances through the Gateway")
+    return out
+
+
 def clearance_slack_problems(v):
     """Everything wrong with clearance.slack.* in the resolved values `v`, as messages ([] when off or fine). Used by
     `apron check` and by the renderer, so a cluster that does not pass never renders half a Slack service."""

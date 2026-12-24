@@ -13,7 +13,7 @@ import sys
 from urllib.parse import urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from apronlib import (in_cluster_clearance_https, CLIENT_CM_KEYS, CLIENT_URL_KEYS, client_setting_problem, RUNTIME_OWNED_KEYS, EKS_ISSUER, LAB_ONLY_KEYS, ApronError, product_domain_problems, clearance_slack_problems, SLACK_TLS_MIN_CHART, _chart_tuple, clearance_vanta_mock_problems, endpoint_problems, gate_migration_window, gate_rule, gate_rule_problems, get, tenants_repo_problem, fleet_scm_host_problem, HOSTNAME,  # noqa: E402
+from apronlib import (argocd_webhook_problems, in_cluster_clearance_https, CLIENT_CM_KEYS, CLIENT_URL_KEYS, client_setting_problem, RUNTIME_OWNED_KEYS, EKS_ISSUER, LAB_ONLY_KEYS, ApronError, product_domain_problems, clearance_slack_problems, SLACK_TLS_MIN_CHART, _chart_tuple, clearance_vanta_mock_problems, endpoint_problems, gate_migration_window, gate_rule, gate_rule_problems, get, tenants_repo_problem, fleet_scm_host_problem, HOSTNAME,  # noqa: E402
                       jwks_url, lab_networking, load_yaml, parse_vkey, resolve, tenant_sync_paused, trusted_ca_problems)
 
 DEFAULT_ISSUER = "https://kubernetes.default.svc.cluster.local"
@@ -784,6 +784,9 @@ def violations(v, fleet=None):
             return False
     if cidrs and not (isinstance(cidrs, list) and all(cidr_ok(x) for x in cidrs)):
         add("clearance.web.idpCidrs is a list of CIDRs, e.g. [203.0.113.10/32]")
+    # the GitHub webhook for both Argo CD instances (docs/control-plane-tuning.md, "GitHub webhook")
+    for msg in argocd_webhook_problems(v):
+        add(msg)
     # the Slack service (clearance chart slack.*; docs/clearance-slack.md)
     for msg in clearance_slack_problems(v):
         add(msg)

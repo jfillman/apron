@@ -15,6 +15,9 @@
 # W-46 (d): the ApplicationSet controller may not delete a tenant-onboarding Application (tenantOnboarding.deleteGuard.enabled; off: unchanged)
 02-argocd-apps/tenant-onboarding/chart/templates/delete-guard.yaml   _tenantDeleteGuard
 02-argocd-apps/repo-creds/notifications-relay-token-external-secret.yaml   not isControlPlane
+# argocd.webhook (docs/control-plane-tuning.md): webhook.github.secret merged into each instance's argocd-secret, and the routes (60)
+02-argocd-apps/repo-creds/github-webhook-secret-external-secret.yaml   argocd.webhook.enabled
+01-argocd-platform/repo-creds/github-webhook-secret-external-secret.yaml   argocd.webhook.enabled
 
 # 10 crds-operators
 10-crds-operators/argo-rollouts/        components.argoRollouts
@@ -167,6 +170,8 @@
 # and GitHub that reach the hub over the network instead of a NodePort or a laptop tunnel
 60-gateway-routes/glidepath-relay-httproute.yaml  components.gatewayRoutes and components.glidepath and gateway.fleetRoutes
 60-gateway-routes/pac-webhook-httproute.yaml      components.gatewayRoutes and components.glidepath and gateway.fleetRoutes
+60-gateway-routes/argocd-webhook-httproute.yaml       components.gatewayRoutes and argocd.webhook.enabled
+60-gateway-routes/argocd-apps-webhook-httproute.yaml  components.gatewayRoutes and argocd.webhook.enabled
 
 # 65/66 Tower (Backstage)
 65-backstage/                           components.backstage
