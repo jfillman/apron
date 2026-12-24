@@ -42,7 +42,41 @@ agree unless someone edited one by hand. A cluster with no protected namespace a
 - It stops if the node's load is over `--max-load`, or the collector is not ready at the IP in its certificate.
 - It proves mutual TLS from the node with the real client certificate before it changes the manifest.
 - It backs up the manifest, swaps it in one rename, and restores it if the API server doesn't return with the flags.
+- `install` restarts the API server when any audit file it installs differs from the one on the node (see Rotating below), and
+  does nothing when none does.
+- `verify` fails when the collector's log shows TLS handshake failures (`bad certificate`, `unknown certificate authority`) in
+  the last ten minutes, and says how many.
 - `prepare` refuses a directory that already holds keys, so a rotation is always a new directory.
+
+## Rotating the certificates
+
+`prepare` into a new directory makes new CAs and certificates. Then `secret` with the new directory, restart the collector,
+`install --dry-run`, `install`, `verify`.
+
+The API server reads the audit policy and the webhook kubeconfig (and the client certificate and CA it names) only when it
+starts. A rotation changes those files and leaves the flags alone, so the manifest looked unchanged. Older versions of this
+script then printed "manifest already carries the flags", left the API server running on the old client certificate, and
+the collector logged `http: TLS handshake error ... remote error: tls: bad certificate` every second or two while no audit
+batch got through. `verify` did not see it.
+
+Now `install` compares each file with the node's copy before overwriting it. If any differ (policy, kubeconfig, CA, client
+certificate or key), it stamps a hash of the files into the manifest as the annotation `hangar.io/audit-files`, so the
+manifest really changes, and swaps it in with the same backup, one-rename swap, readiness wait and rollback as the first
+install. It waits for the running API server pod to carry the new hash, not just the flags. The `--max-load` guard runs
+before any of this. When no file differs, nothing restarts. `--dry-run` prints either "the API server will restart: <why>"
+or "nothing to restart". The next `verify` fails while the old handshake errors are still inside its ten-minute window; wait
+them out and run it again.
+
+### Recovering with an older script
+
+If `install` printed "manifest already carries the flags" after a rotation and the collector logs `bad certificate`, the API
+server is still on the old files (which are already correct on the node). Make the kubelet restart it by stopping its
+container on the control-plane node; the kubelet starts it again from the same manifest:
+
+    crictl ps --name kube-apiserver -q | xargs crictl stop
+
+then `kubectl get --raw /readyz` until it answers, and `verify`. This is a short API outage; do it when `--max-load`
+would have allowed it.
 
 ## After a cluster is recreated
 

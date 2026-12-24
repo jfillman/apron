@@ -13,8 +13,12 @@
 #   install  --context CTX --node-exec "CMD" --dir DIR [--max-load N] [--dry-run]
 #            Live cluster: check the node is CTX's, the collector is up and reachable from the node with the real
 #            client certificate, then install the files and flags. Backs up the manifest, waits, rolls back on failure.
+#            The API server reads the audit files only at startup: when any installed file differs from the one already on
+#            the node (a rotation), install restarts it even though the flags are unchanged, by stamping a hash of the
+#            files into the manifest (annotation hangar.io/audit-files). --dry-run says whether it would restart and why.
 #   verify   --context CTX
-#            API server ready, flags live, no batch refused. It cannot see delivery: the collector logs no line per
+#            API server ready, flags live, no batch refused, no TLS handshake failure in the collector's log (a client or CA
+#            mismatch after a rotation). It cannot see delivery: the collector logs no line per
 #            batch. Delivery is the k8s-audit-webhook source in the core's GET /v1/coverage.
 #   check    --context CTX [--policy FILE]
 #            Read-only. Every namespace labelled protected (clearance.hangar.io/protected) must have all five write verbs
@@ -49,6 +53,10 @@ BACKUP_DIR="/etc/kubernetes/hangar-backup"
 VOLUME="hangar-audit"
 WANT_FLAG="--audit-webhook-config-file=${AUDIT_DIR}/webhook.kubeconfig"
 WAIT_SECONDS="${WAIT_SECONDS:-240}"
+SETTLE_SECONDS="${SETTLE_SECONDS:-10}"
+# Stamped into the manifest: a hash of the audit files. The API server reads them only at startup, so a changed hash (a
+# changed manifest) is what makes the kubelet restart it when only the files changed.
+ANNOTATION="hangar.io/audit-files"
 LEAF_DAYS="365"
 CA_DAYS="825"
 
@@ -97,15 +105,28 @@ apiserver_command() {
   kc -n kube-system get pod -l component=kube-apiserver -o jsonpath='{.items[0].spec.containers[0].command}' 2>/dev/null || true
 }
 
-wait_for_flag() {   # wait_for_flag present|absent
-  local mode="$1" deadline=$((SECONDS + WAIT_SECONDS)) cmdline
-  sleep 10
+apiserver_annotation() {
+  kc -n kube-system get pod -l component=kube-apiserver \
+    -o jsonpath='{.items[0].metadata.annotations.hangar\.io/audit-files}' 2>/dev/null || true
+}
+
+# wait_for_flag present|absent|annot|notannot [HASH]
+#   present: ready with the audit flags.  absent: ready without them.
+#   annot HASH: ready with the flags and the pod carrying that hash, i.e. restarted from the new manifest.
+#   notannot HASH: ready and the pod no longer carries that hash, i.e. restarted from the restored manifest.
+wait_for_flag() {
+  local mode="$1" want="${2:-}" deadline=$((SECONDS + WAIT_SECONDS)) cmdline
+  sleep "${SETTLE_SECONDS}"
   while [ ${SECONDS} -lt ${deadline} ]; do
     if apiserver_ready; then
       cmdline="$(apiserver_command)"
       if [ -n "${cmdline}" ]; then
-        if [ "${mode}" = present ] && grep -qF -- "${WANT_FLAG}" <<<"${cmdline}"; then return 0; fi
-        if [ "${mode}" = absent ] && ! grep -qF -- "${WANT_FLAG}" <<<"${cmdline}"; then return 0; fi
+        case "${mode}" in
+          present) grep -qF -- "${WANT_FLAG}" <<<"${cmdline}" && return 0 ;;
+          absent) grep -qF -- "${WANT_FLAG}" <<<"${cmdline}" || return 0 ;;
+          annot) grep -qF -- "${WANT_FLAG}" <<<"${cmdline}" && [ "$(apiserver_annotation)" = "${want}" ] && return 0 ;;
+          notannot) [ "$(apiserver_annotation)" != "${want}" ] && return 0 ;;
+        esac
       fi
     fi
     sleep 5
@@ -120,8 +141,10 @@ swap_manifest() {
   node mv "${staged}" "${MANIFEST}"
 }
 
+# apply_manifest NEWFILE [HASH]: with HASH the manifest already carried the flags, so success is the pod restarting
+# with that hash (the flags alone were true before the change). Without it, success is the flags appearing.
 apply_manifest() {
-  local new="$1" stamp backup
+  local new="$1" hash="${2:-}" stamp backup
   stamp="$(date -u +%Y%m%dT%H%M%SZ)"
   backup="${BACKUP_DIR}/kube-apiserver.yaml.${stamp}"
   node mkdir -p "${BACKUP_DIR}"
@@ -129,14 +152,15 @@ apply_manifest() {
   ok "backup: ${backup}"
   swap_manifest "${new}"
   echo "  manifest written; waiting up to ${WAIT_SECONDS}s for the API server to restart with the audit flags"
-  if wait_for_flag present; then
+  if { [ -z "${hash}" ] && wait_for_flag present; } || { [ -n "${hash}" ] && wait_for_flag annot "${hash}"; }; then
     ok "API server is ready with the audit flags"
     return 0
   fi
   warn "API server not ready with the audit flags after ${WAIT_SECONDS}s - restoring the backup"
   node cp "${backup}" "${BACKUP_DIR}/kube-apiserver.yaml.staged"
   node mv "${BACKUP_DIR}/kube-apiserver.yaml.staged" "${MANIFEST}"
-  WAIT_SECONDS=300 wait_for_flag absent && echo "  restored; the API server is back on the old manifest" \
+  { if [ -z "${hash}" ]; then WAIT_SECONDS=300 wait_for_flag absent; else WAIT_SECONDS=300 wait_for_flag notannot "${hash}"; fi; } \
+    && echo "  restored; the API server is back on the old manifest" \
     || warn "the API server is not back yet either: check the node (crictl ps -a; the kubelet log)"
   die "change rolled back"
 }
@@ -261,6 +285,52 @@ cmd_secret() {
   ok "${NS}/${TLS_SECRET} is set on ${CONTEXT}"
 }
 
+AUDIT_FILES="audit-policy.yaml webhook.kubeconfig collector-server-ca.crt apiserver-audit-client.crt apiserver-audit-client.key"
+
+FILES_CHANGED=""
+
+# gen_manifest HASH OUT: ${TMP}/old.yaml plus the audit flags, mount and volume, stamped with a hash of the audit files in
+# ${DIR} (or with HASH when one is given). Writes HASH=<stamp> to ${TMP}/gen.out.
+gen_manifest() {
+  python3 - "${TMP}/old.yaml" "$2" "${AUDIT_DIR}" "${VOLUME}" "${DIR}" "${ANNOTATION}" "${1:-}" "${AUDIT_FILES}" "${FILES_CHANGED}" >"${TMP}/gen.out" <<'PY'
+import sys, yaml, hashlib
+src, dst, d, vol, srcdir, ann, forced, files, changed = sys.argv[1:10]
+h = hashlib.sha256()
+for f in files.split():
+    h.update(f.encode() + b"\0" + open(f"{srcdir}/{f}", "rb").read() + b"\0")
+stamp = forced or h.hexdigest()[:16]
+m = yaml.safe_load(open(src))
+anns = (m.setdefault("metadata", {}).get("annotations")) or {}
+c = m["spec"]["containers"][0]
+had_flags = any(a.startswith("--audit-webhook-config-file=") for a in c["command"])
+# An install from before the stamp existed, with flags and unchanged files, stays as it is: no restart for a no-op.
+if changed or forced or ann in anns or not had_flags:
+    anns[ann] = stamp
+    m["metadata"]["annotations"] = anns
+flags = [
+    f"--audit-policy-file={d}/audit-policy.yaml",
+    f"--audit-webhook-config-file={d}/webhook.kubeconfig",
+    "--audit-webhook-mode=batch",
+    "--audit-webhook-version=audit.k8s.io/v1",
+    "--audit-webhook-batch-max-wait=5s",
+    "--audit-webhook-batch-max-size=100",
+    "--audit-webhook-batch-buffer-size=50000",
+    "--audit-webhook-initial-backoff=5s",
+    "--audit-webhook-truncate-enabled=true",
+]
+keep = [a for a in c["command"] if not a.startswith(("--audit-policy-file=", "--audit-webhook-"))]
+c["command"] = keep + flags
+mounts = c.setdefault("volumeMounts", [])
+if not any(v.get("name") == vol for v in mounts):
+    mounts.append({"name": vol, "mountPath": d, "readOnly": True})
+vols = m["spec"].setdefault("volumes", [])
+if not any(v.get("name") == vol for v in vols):
+    vols.append({"name": vol, "hostPath": {"path": d, "type": "DirectoryOrCreate"}})
+open(dst, "w").write(yaml.safe_dump(m, sort_keys=False))
+print("HASH=" + stamp)
+PY
+}
+
 # --- install --------------------------------------------------------------------------------------------------------
 cmd_install() {
   need CONTEXT context; need NODE_EXEC node-exec; need DIR dir; require kubectl; require openssl; python_yaml
@@ -285,34 +355,35 @@ cmd_install() {
   ok "collector is ready at ${svc_ip}"
 
   node cat "${MANIFEST}" >"${TMP}/old.yaml"
-  python3 - "${TMP}/old.yaml" "${TMP}/new.yaml" "${AUDIT_DIR}" "${VOLUME}" <<'PY'
-import sys, yaml
-src, dst, d, vol = sys.argv[1:5]
-m = yaml.safe_load(open(src))
-c = m["spec"]["containers"][0]
-flags = [
-    f"--audit-policy-file={d}/audit-policy.yaml",
-    f"--audit-webhook-config-file={d}/webhook.kubeconfig",
-    "--audit-webhook-mode=batch",
-    "--audit-webhook-version=audit.k8s.io/v1",
-    "--audit-webhook-batch-max-wait=5s",
-    "--audit-webhook-batch-max-size=100",
-    "--audit-webhook-batch-buffer-size=50000",
-    "--audit-webhook-initial-backoff=5s",
-    "--audit-webhook-truncate-enabled=true",
-]
-keep = [a for a in c["command"] if not a.startswith(("--audit-policy-file=", "--audit-webhook-"))]
-c["command"] = keep + flags
-mounts = c.setdefault("volumeMounts", [])
-if not any(v.get("name") == vol for v in mounts):
-    mounts.append({"name": vol, "mountPath": d, "readOnly": True})
-vols = m["spec"].setdefault("volumes", [])
-if not any(v.get("name") == vol for v in vols):
-    vols.append({"name": vol, "hostPath": {"path": d, "type": "DirectoryOrCreate"}})
-open(dst, "w").write(yaml.safe_dump(m, sort_keys=False))
-PY
+
+  # Compare before anything is overwritten. A rotation changes these files and leaves the flags alone, and the API server
+  # reads them only at startup, so changed files need a restart even when the manifest carries the flags.
+  local changed="" nodefile
+  for f in ${AUDIT_FILES}; do
+    nodefile="${TMP}/node.${f}"
+    node cat "${AUDIT_DIR}/${f}" >"${nodefile}" 2>/dev/null || : >"${nodefile}"
+    cmp -s "${DIR}/${f}" "${nodefile}" || changed="${changed:+${changed}, }${f}"
+    rm -f "${nodefile}"
+  done
+  FILES_CHANGED="${changed}"
+  gen_manifest "" "${TMP}/new.yaml"
+  local hash restart_reason=""
+  hash="$(sed -n 's/^HASH=//p' "${TMP}/gen.out")"
+  if [ -n "${changed}" ] && same_yaml "${TMP}/old.yaml" "${TMP}/new.yaml"; then
+    # Files differ on the node but the stamped hash is current (hand-copied files, say): make the manifest change anyway.
+    hash="${hash}-$(date -u +%Y%m%dT%H%M%SZ)"
+    gen_manifest "${hash}" "${TMP}/new.yaml"
+  fi
+  if [ -n "${changed}" ]; then restart_reason="audit files changed on the node: ${changed}"; fi
   show_diff <(python3 -c 'import sys,yaml;print(yaml.safe_dump(yaml.safe_load(open(sys.argv[1]))))' "${TMP}/old.yaml") \
             <(python3 -c 'import sys,yaml;print(yaml.safe_dump(yaml.safe_load(open(sys.argv[1]))))' "${TMP}/new.yaml")
+  if same_yaml "${TMP}/old.yaml" "${TMP}/new.yaml"; then
+    ok "nothing to restart: the audit files and the manifest are already current"
+  elif [ -n "${restart_reason}" ] && grep -qF -- "${WANT_FLAG}" "${TMP}/old.yaml"; then
+    ok "the API server will restart: ${restart_reason}; the manifest already carries the flags, so its audit-files hash changes"
+  else
+    ok "the API server will restart: the manifest changes${restart_reason:+ (${restart_reason})}"
+  fi
   if [ "${DRY_RUN}" = true ]; then ok "dry run: nothing written"; return 0; fi
 
   node mkdir -p "${AUDIT_DIR}"
@@ -338,7 +409,9 @@ PY
   ok "kube-system/audit-policy mirrors the policy"
 
   if same_yaml "${TMP}/old.yaml" "${TMP}/new.yaml"; then
-    ok "manifest already carries the flags"
+    ok "manifest already carries the flags and the audit files did not change: no restart"
+  elif [ -n "${restart_reason}" ] && grep -qF -- "${WANT_FLAG}" "${TMP}/old.yaml"; then
+    apply_manifest "${TMP}/new.yaml" "${hash}"
   else
     apply_manifest "${TMP}/new.yaml"
   fi
@@ -359,6 +432,13 @@ cmd_verify() {
   refused="$(grep -c "audit batch refused" "${TMP}/log" || true)"
   [ "${refused}" = "0" ] || die "${refused} audit batches refused in the last 10 minutes; read the collector log (401: no certificate, 403: wrong name)"
   ok "no audit batch refused in the last 10 minutes"
+  # A client certificate the collector rejects never reaches the handler, so nothing above sees it: the collector's HTTP server logs
+  # "TLS handshake error ... remote error: tls: bad certificate" (or "unknown certificate authority") and the API server drops the batch.
+  # That is what a rotation looks like when the API server still holds the old client certificate or CA.
+  local tlsfail
+  tlsfail="$(grep -Ec 'TLS handshake error.*(bad certificate|unknown certificate|certificate required|expired certificate)' "${TMP}/log" || true)"
+  [ "${tlsfail}" = "0" ] || die "${tlsfail} TLS handshake failure(s) from clients in the collector log in the last 10 minutes (bad or unknown certificate): the API server probably holds an old client certificate or CA. Re-run install so it restarts, or restart kube-apiserver (see docs/observe-audit.md). If it was just fixed, wait 10 minutes and verify again."
+  ok "no TLS handshake failure in the last 10 minutes"
   echo "  this does not prove delivery. Check GET /v1/coverage?scope=<cluster> on the core: source k8s-audit-webhook, now: healthy."
 }
 
