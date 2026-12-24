@@ -17,6 +17,10 @@
 # path). kube-apiserver+strategic.yaml relaxes the API server's liveness probe; see that file. Create time only: a
 # running cluster gets the same edit in /etc/kubernetes/manifests/kube-apiserver.yaml.
 #
+# etcd+strategic.yaml and kube-apiserver1+strategic.yaml raise those two pods' CPU requests (500m / 1000m; kubeadm's
+# 100m / 250m) so they keep CPU when the node is contended. The controller manager's and scheduler's kubeadm defaults
+# (200m / 100m) already match the values hack/control-plane-tuning.sh --cpu-requests uses, so they need no patch.
+#
 # ClusterConfiguration patch: kube-controller-manager and kube-scheduler leader election at @@CP_LEASE_DURATION@@ lease /
 # @@CP_RENEW_DEADLINE@@ renew / @@CP_RETRY_PERIOD@@ retry (kubeadm defaults 15s/10s/2s), so a slow etcd or API server cannot make them
 # lose the lease and crash-loop (runtime.controlPlane.leaderElection). A running cluster: hack/control-plane-tuning.sh.

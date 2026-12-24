@@ -1,0 +1,13 @@
+# hack/kubeadm-patches/etcd+strategic.yaml - rendered by Apron for runtime: kind. kubeadm applies it to the etcd static Pod
+# at `kind create cluster` (see kube-apiserver+strategic.yaml and hack/kind-config.yaml).
+#
+# CPU request: kubeadm's 100m leaves etcd almost no CPU weight when the node's pods request far more than it has free; in a
+# CPU spiral the kernel shares CPU by cgroup weight, which follows the request, so etcd and the API server starved and timed
+# out (hangar-dev, 2026-12). 500m gives it priority under contention and costs nothing when the node is idle. Memory is kept.
+# A running cluster: hack/control-plane-tuning.sh apply --cpu-requests (docs/control-plane-tuning.md).
+spec:
+  containers:
+    - name: etcd
+      resources:
+        requests:
+          cpu: 500m
