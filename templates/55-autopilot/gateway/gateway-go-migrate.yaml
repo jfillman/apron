@@ -19,8 +19,8 @@
 #
 # The Job's name carries the image (tag and digest prefix): a new Go image is a NEW Job, so migrate runs once per image, before that image's Deployments
 # (a Job's pod template is immutable, so one fixed name could not follow an image bump). No ttlSecondsAfterFinished: a finished Job stays and stays in
-# sync (a deleted one would be re-created, and migrate would re-run, on the next sync). Older Jobs stay too (automated sync does not prune): delete
-# them by hand when unwanted. A failed Job is kept for its log; delete it to run again.
+# sync (a deleted one would be re-created, and migrate would re-run, on the next sync). Older Jobs stay too (automated sync does not prune) and
+# do not count as drift (IgnoreExtraneous below): delete them by hand when unwanted. A failed Job is kept for its log; delete it to run again.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -30,6 +30,9 @@ metadata:
   annotations:
     # After the NetworkPolicy below (wave 0) and the database (postgres.yaml, wave 0), before the Deployments (wave 2).
     argocd.argoproj.io/sync-wave: "1"
+    # A later image names a new Job and this one stays (automated sync does not prune). Without this a finished older Job holds the
+    # Application OutOfSync for good, which hides real drift.
+    argocd.argoproj.io/compare-options: IgnoreExtraneous
 spec:
   backoffLimit: 2
   # Fails fast on a connect problem (the migrate command has no connect timeout of its own), and bounds every attempt together. Sized for the
