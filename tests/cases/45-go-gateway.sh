@@ -280,6 +280,7 @@ render_ok "${K}/gomig" "go with migrateJob"
 expect "${K}/gomig" "go with migrateJob" 55-autopilot/gateway/gateway-go-migrate.yaml
 if grep -q 'argocd\.argoproj\.io/hook' "${K}/gomig/55-autopilot/gateway/gateway-go-migrate.yaml"; then bad "go: the migrate file has an Argo CD hook annotation (hooks are dropped from partial syncs, argo-cd#28701)"; else ok "go: the migrate Job and policy are ordinary resources, not hooks"; fi
 has "${K}/gomig/55-autopilot/gateway/gateway-go-migrate.yaml" 'args: \[migrate\]' "go: the migrate Job runs migrate"
+has "${K}/gomig/55-autopilot/gateway/gateway-go-migrate.yaml" '^    argocd\.argoproj\.io/compare-options: IgnoreExtraneous$' "go: a finished migrate Job of an older image does not hold the Application OutOfSync"
 # the core registers the Go image's tag as the gateway's provider version
 has "${K}/go/55-clearance/clearance/application.yaml" '"version": "gateway-go-v0\.7\.0"' "go: the Clearance core registers the Go image's tag as the provider version"
 has "${K}/pyx/55-clearance/clearance/application.yaml" '"version": "gateway-v' "python: the provider version is the Python gateway's"
