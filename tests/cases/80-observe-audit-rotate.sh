@@ -34,7 +34,7 @@ case "${args}" in
     python3 -c 'import sys,yaml;print(((yaml.safe_load(open(sys.argv[1])).get("metadata") or {}).get("annotations") or {}).get("hangar.io/audit-files",""),end="")' "${manifest}" ;;
   *" get svc "*) printf '10.96.0.50' ;;
   *" get deploy "*) printf '1' ;;
-  *" create configmap "*) : ;;
+  *" create configmap "*) if [ -f "${OA_STATE}/cmfail" ]; then echo "Error from server (Forbidden): configmaps is forbidden" >&2; exit 1; fi ;;
   *" apply "*) cat >/dev/null ;;
   *" logs "*) cat "${OA_STATE}/log" ;;
   *) echo "unexpected kubectl $*" >&2; exit 1 ;;
@@ -130,10 +130,25 @@ cmp -s "${OA80}/policy.before" "${OA80}/node/etc/kubernetes/audit/audit-policy.y
 cmp -s "${OA80}/manifest.before" "${OA80}/node/etc/kubernetes/manifests/kube-apiserver.yaml" && ok "the manifest was not touched" || bad "manifest changed after the mTLS failure"
 rm "${OA80}/state/nocurl"
 oa80 install --dir "${OA80}/dirB"
-expect "the retry after the mTLS failure still restarts the API server" 0 "will restart: audit files changed.*|API server is ready with the audit flags"
-grep -q "API server is ready with the audit flags" <<<"${OA80_OUT}" && ok "the retry waited for the restart" || bad "retry did not restart: ${OA80_OUT}"
+expect "the retry after the mTLS failure restarts the API server" 0 "API server is ready with the audit flags"
+grep -q "will restart: audit files changed" <<<"${OA80_OUT}" && grep -q "API server is ready with the audit flags" <<<"${OA80_OUT}" && ok "the retry saw the files as changed and waited for the restart" || bad "retry did not restart: ${OA80_OUT}"
 oa80 install --dir "${OA80}/dirB"
 expect "and after it the next install is a no-op" 0 "no restart"
+
+# The audit-policy ConfigMap apply fails after the files are on the node: they are put back, and the retry still restarts.
+cp "${OA80}/node/etc/kubernetes/audit/audit-policy.yaml" "${OA80}/policy.before"
+cp "${OA80}/node/etc/kubernetes/manifests/kube-apiserver.yaml" "${OA80}/manifest.before"
+printf '# configmap\n' >>"${OA80}/dirB/audit-policy.yaml"
+touch "${OA80}/state/cmfail"
+oa80 install --dir "${OA80}/dirB"
+expect "a failed ConfigMap apply stops the install" 1 "Forbidden"
+cmp -s "${OA80}/policy.before" "${OA80}/node/etc/kubernetes/audit/audit-policy.yaml" && ok "a failed ConfigMap apply puts the node's audit files back" || bad "node kept the new policy after the ConfigMap failure"
+cmp -s "${OA80}/manifest.before" "${OA80}/node/etc/kubernetes/manifests/kube-apiserver.yaml" && ok "the manifest was not touched by the ConfigMap failure" || bad "manifest changed after the ConfigMap failure"
+rm "${OA80}/state/cmfail"
+n="$(swaps)"
+oa80 install --dir "${OA80}/dirB"
+expect "the retry after the ConfigMap failure restarts the API server" 0 "will restart: audit files changed"
+[ "$(swaps)" = "$((n + 1))" ] && ok "the retry swapped the manifest" || bad "retry after the ConfigMap failure did not swap: $(swaps) swaps, had ${n}"
 
 # A restart that never comes: the old manifest is put back, and the old audit files with it.
 printf '# once more\n' >>"${OA80}/dirB/audit-policy.yaml"
@@ -155,6 +170,9 @@ expect "verify fails on TLS handshake errors and counts them" 1 "3 TLS handshake
 printf '2026/12/24 04:30:34 http: TLS handshake error from 10.0.0.2:5: tls: failed to verify client certificate: x509: certificate signed by unknown authority\n' >"${OA80}/state/log"
 oa80 verify
 expect "verify fails on x509 client certificate rejections" 1 "1 TLS handshake failure"
+printf "2026/12/24 04:30:34 http: TLS handshake error from 10.0.0.2:5: tls: client didn't provide a certificate\\n" >"${OA80}/state/log"
+oa80 verify
+expect "verify fails when the client sent no certificate" 1 "1 TLS handshake failure"
 printf '2026/12/24 04:30:34 http: TLS handshake error from 10.0.0.9:5: EOF\n' >"${OA80}/state/log"
 oa80 verify
 expect "verify ignores handshake errors that are not certificate failures (a plain probe closing)" 0 "no TLS handshake failure"
