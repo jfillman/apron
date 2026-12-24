@@ -16,6 +16,11 @@
 #   verify   --context CTX
 #            API server ready, flags live, no batch refused. It cannot see delivery: the collector logs no line per
 #            batch. Delivery is the k8s-audit-webhook source in the core's GET /v1/coverage.
+#   check    --context CTX [--policy FILE]
+#            Read-only. Every namespace labelled protected (under either Clearance key prefix) must be named by a rule that
+#            records writes at RequestResponse in the installed policy (the kube-system/audit-policy ConfigMap that install
+#            mirrors); fails naming each one that is not. --policy FILE checks a rendered file instead of the installed
+#            policy (prepare's DIR/audit-policy.yaml, before install).
 #   rollback --context CTX --node-exec "CMD"
 #            Take the audit flags and mount back out of the manifest. The files stay on the node.
 #
@@ -47,10 +52,10 @@ WAIT_SECONDS="${WAIT_SECONDS:-240}"
 LEAF_DAYS="365"
 CA_DAYS="825"
 
-CMD="${1:-}"; [ -n "${CMD}" ] || die "usage: $0 prepare|secret|install|verify|rollback [flags] (see the header)"
+CMD="${1:-}"; [ -n "${CMD}" ] || die "usage: $0 prepare|secret|install|verify|check|rollback [flags] (see the header)"
 shift
 
-DIR=""; SERVICE_IP=""; NAMESPACES=""; SRC=""; REF=""; CONTEXT=""; NODE_EXEC=""; MAX_LOAD=""; DRY_RUN=false
+DIR=""; SERVICE_IP=""; NAMESPACES=""; SRC=""; REF=""; CONTEXT=""; NODE_EXEC=""; MAX_LOAD=""; POLICY=""; DRY_RUN=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --dir) DIR="$2"; shift 2 ;;
@@ -61,6 +66,7 @@ while [ $# -gt 0 ]; do
     --context) CONTEXT="$2"; shift 2 ;;
     --node-exec) NODE_EXEC="$2"; shift 2 ;;
     --max-load) MAX_LOAD="$2"; shift 2 ;;
+    --policy) POLICY="$2"; shift 2 ;;
     --dry-run) DRY_RUN=true; shift ;;
     *) die "unknown flag $1" ;;
   esac
@@ -356,6 +362,61 @@ cmd_verify() {
   echo "  this does not prove delivery. Check GET /v1/coverage?scope=<cluster> on the core: source k8s-audit-webhook, now: healthy."
 }
 
+# --- check ----------------------------------------------------------------------------------------------------------
+# The two key prefixes are Clearance's legacy product domain and its permanent one (clearance docs/product-domain.md): a
+# namespace labelled under either is protected.
+PROTECTED_LABELS="clearance.hangar.io/protected clearancehq.dev/protected"
+
+cmd_check() {
+  need CONTEXT context; require kubectl; python_yaml
+  local key policy_file="${TMP}/policy.yaml" source
+  : >"${TMP}/protected"
+  for key in ${PROTECTED_LABELS}; do
+    kc get namespaces -l "${key}=true" -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' >>"${TMP}/protected" \
+      || die "cannot list namespaces labelled ${key}=true on ${CONTEXT}"
+  done
+  sort -u -o "${TMP}/protected" "${TMP}/protected"
+  log "check: ${CONTEXT}: $(grep -c . "${TMP}/protected" || true) protected namespace(s)"
+  if [ -n "${POLICY}" ]; then
+    [ -s "${POLICY}" ] || die "${POLICY} is missing or empty"
+    cp "${POLICY}" "${policy_file}"; source="${POLICY}"
+  else
+    kc -n kube-system get configmap audit-policy -o jsonpath='{.data.audit-policy\.yaml}' >"${policy_file}" 2>/dev/null || true
+    source="kube-system/audit-policy on ${CONTEXT}"
+    if [ ! -s "${policy_file}" ]; then
+      [ -s "${TMP}/protected" ] && die "no installed audit policy (${source}); run install"
+      ok "no protected namespaces and no installed audit policy: nothing to cover"; return 0
+    fi
+  fi
+  python3 - "${policy_file}" "${TMP}/protected" "${source}" <<'PY'
+import sys, yaml
+policy, protected, source = sys.argv[1:4]
+pol = yaml.safe_load(open(policy)) or {}
+writes = {"create", "update", "patch", "delete", "deletecollection"}
+covered = set()
+everything = False
+# A rule covers a namespace's writes when it records at RequestResponse, names the namespace, and does not narrow the verbs
+# below the writes or the resources at all (the rendered policy's protected-namespace rule is exactly that).
+for r in pol.get("rules") or []:
+    if r.get("level") != "RequestResponse" or r.get("resources") or r.get("nonResourceURLs") or r.get("users") or r.get("userGroups"):
+        continue
+    verbs = set(r.get("verbs") or [])
+    if verbs and not writes <= verbs:
+        continue
+    ns = r.get("namespaces") or []
+    if not ns:
+        everything = True
+    covered.update(ns)
+want = [l.strip() for l in open(protected) if l.strip()]
+missing = [n for n in want if not everything and n not in covered]
+if missing:
+    for n in missing:
+        print(f"  \033[1;31mnot covered\033[0m {n}", file=sys.stderr)
+    sys.exit(f"error: {len(missing)} protected namespace(s) are not covered by {source}: {', '.join(missing)}")
+print(f"  \033[1;32mok\033[0m all {len(want)} protected namespace(s) are covered by {source}")
+PY
+}
+
 # --- rollback -------------------------------------------------------------------------------------------------------
 cmd_rollback() {
   need CONTEXT context; need NODE_EXEC node-exec; require kubectl; python_yaml
@@ -385,6 +446,7 @@ case "${CMD}" in
   secret) cmd_secret ;;
   install) cmd_install ;;
   verify) cmd_verify ;;
+  check) cmd_check ;;
   rollback) cmd_rollback ;;
   *) die "unknown command ${CMD}" ;;
 esac
