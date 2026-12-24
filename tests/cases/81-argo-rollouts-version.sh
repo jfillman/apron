@@ -39,3 +39,11 @@ if python3 -I -c "
 import sys; sys.path.insert(0, 'hack')
 import check
 sys.exit(1 if check.rollouts_digest_problems() else 0)"; then ok "the vendored manifests pass the digest check"; else bad "the vendored manifests fail the digest check"; fi
+# A supported version whose manifest is missing is refused (not exempted like the legacy tag-only one).
+mkdir -p "${TMP}/ro-missing"
+cp "templates/${AR}/install.yaml" "${TMP}/ro-missing/install.yaml"
+if python3 -I -c "
+import sys; sys.path.insert(0, 'hack')
+import check
+p = check.rollouts_digest_problems(sys.argv[1])
+sys.exit(0 if any('missing' in x and 'v1.11.0' in x for x in p) else 1)" "${TMP}/ro-missing"; then ok "a missing v1.11.0 manifest is refused"; else bad "a missing v1.11.0 manifest passes the check"; fi

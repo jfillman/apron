@@ -27,8 +27,13 @@ v1.11.0, the upstream asset's sha256 is `8ba1b15e22b4d1a38b12893af295fa803a925ac
 3. Pin the controller image to the tag plus the multi-arch index digest (`@sha256:...`, linux/amd64 and
    linux/arm64): `curl -sI -H 'Accept: application/vnd.oci.image.index.v1+json' ...` against the registry, or
    `skopeo inspect --raw`. A tag alone can be re-pointed without a commit.
-4. Add the version to `ROLLOUTS_VERSIONS` and `ROLLOUTS_FILES` in `hack/check.py`, add a `MANIFEST` rule, and
-   record the upstream sha256 in the `application.yaml` header.
+4. Add the version to `ROLLOUTS_VERSIONS` and `ROLLOUTS_FILES` in `hack/check.py`, add a `MANIFEST` directory rule
+   for `<tag>/`, and record the upstream sha256 in the `application.yaml` header. Then update the selectors that
+   name versions, or the new version renders wrongly: in `templates/MANIFEST`, the legacy `install.yaml` rule
+   excludes every version that has its own directory (add the new one to its `!=` conditions); in
+   `application.yaml`, the `recurse: true` condition (and the header conditions) must be true for every
+   directory-based version. The new version's render must hold only `<tag>/install.yaml` (no top-level
+   `install.yaml`) and `recurse: true`.
 5. Prove it: `diff` the patched file against the upstream asset (only the local patches below may differ), and
    render a cluster on the old and on the new version (the old one must not change).
 6. Roll out dev first (set the version in that cluster's `cluster.yaml`, render, PR, sync when no release is

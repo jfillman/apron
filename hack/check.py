@@ -189,7 +189,10 @@ def rollouts_digest_problems(root=ROLLOUTS_DIR):
     out = []
     for ver in ROLLOUTS_VERSIONS:
         path = os.path.join(root, ROLLOUTS_FILES[ver])
-        if ver in ROLLOUTS_TAG_ONLY or not os.path.exists(path):
+        if not os.path.exists(path):
+            out.append(f"argo-rollouts/{ROLLOUTS_FILES[ver]}: the vendored manifest for supported version {ver} is missing")
+            continue
+        if ver in ROLLOUTS_TAG_ONLY:
             continue
         with open(path) as f:
             images = _ROLLOUTS_IMAGE.findall(f.read())
@@ -202,7 +205,7 @@ def rollouts_digest_problems(root=ROLLOUTS_DIR):
     return out
 
 
-def violations(v, fleet=None):
+def violations(v, fleet=None, apron_root=None):
     out = []
     add = out.append
     name = v.get("name") or ""
@@ -972,7 +975,8 @@ def violations(v, fleet=None):
         if ver not in ROLLOUTS_VERSIONS:
             add(f"components.argoRollouts.version must be one of {', '.join(ROLLOUTS_VERSIONS)} (got {ver!r}): "
                 "each is a vendored manifest under templates/10-crds-operators/argo-rollouts/")
-    out.extend(rollouts_digest_problems())
+    out.extend(rollouts_digest_problems(
+        os.path.join(apron_root, "templates", "10-crds-operators", "argo-rollouts") if apron_root else ROLLOUTS_DIR))
 
     if fleet is not None:
         out.extend(fleet_violations(fleet, v))
@@ -1073,7 +1077,7 @@ def main():
     except (ApronError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
-    bad = violations(v, fleet)
+    bad = violations(v, fleet, a.apron_root)
     for b in bad:
         print(f"error: {b}", file=sys.stderr)
     if not bad:
