@@ -393,22 +393,24 @@ import sys, yaml
 policy, protected, source = sys.argv[1:4]
 pol = yaml.safe_load(open(policy)) or {}
 writes = {"create", "update", "patch", "delete", "deletecollection"}
-covered = set()
-everything = False
-# A rule covers a namespace's writes when it records at RequestResponse, names the namespace, and does not narrow the verbs
-# below the writes or the resources at all (the rendered policy's protected-namespace rule is exactly that).
-for r in pol.get("rules") or []:
-    if r.get("level") != "RequestResponse" or r.get("resources") or r.get("nonResourceURLs") or r.get("users") or r.get("userGroups"):
-        continue
+want = [l.strip() for l in open(protected) if l.strip()]
+# The first rule that matches a request decides its level, so order matters. A rule that names resources, users, groups or
+# URLs only carves an exception out of a namespace (the rendered policy's Secret, status and control-plane rules do); the
+# first rule that matches every write in the namespace decides: RequestResponse covers it, anything else does not.
+def decides(r, n):
+    if r.get("resources") or r.get("nonResourceURLs") or r.get("users") or r.get("userGroups"):
+        return False
     verbs = set(r.get("verbs") or [])
     if verbs and not writes <= verbs:
-        continue
+        return False
     ns = r.get("namespaces") or []
-    if not ns:
-        everything = True
-    covered.update(ns)
-want = [l.strip() for l in open(protected) if l.strip()]
-missing = [n for n in want if not everything and n not in covered]
+    return not ns or n in ns
+def covers(n):
+    for r in pol.get("rules") or []:
+        if decides(r, n):
+            return r.get("level") == "RequestResponse"
+    return False
+missing = [n for n in want if not covers(n)]
 if missing:
     for n in missing:
         print(f"  \033[1;31mnot covered\033[0m {n}", file=sys.stderr)

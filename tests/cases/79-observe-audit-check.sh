@@ -46,6 +46,11 @@ oa79 "--policy: a render that omits a namespace fails" 1 "app-b-prod$" --policy 
 # A rule that is not a write rule for the namespace does not count: Metadata does not carry the body; a read-only rule does not either.
 printf 'apiVersion: audit.k8s.io/v1\nkind: Policy\nrules:\n  - level: Metadata\n    namespaces: [app-a-prod, app-b-prod]\n  - level: RequestResponse\n    verbs: [get]\n    namespaces: [app-a-prod, app-b-prod]\n' >"${OA79}/state/policy"
 oa79 "Metadata and read-only rules do not cover" 1 "app-a-prod, app-b-prod$"
+# First match wins: a write rule for everything, or a None rule for the namespace, before the RequestResponse rule shadows it.
+printf 'apiVersion: audit.k8s.io/v1\nkind: Policy\nrules:\n  - level: Metadata\n    verbs: [create, update, patch, delete, deletecollection]\n  - level: RequestResponse\n    verbs: [create, update, patch, delete, deletecollection]\n    namespaces: [app-a-prod, app-b-prod]\n' >"${OA79}/state/policy"
+oa79 "an earlier catch-all Metadata write rule shadows the RequestResponse rule" 1 "app-a-prod, app-b-prod$"
+printf 'apiVersion: audit.k8s.io/v1\nkind: Policy\nrules:\n  - level: None\n    namespaces: [app-a-prod]\n  - level: RequestResponse\n    namespaces: [app-a-prod, app-b-prod]\n' >"${OA79}/state/policy"
+oa79 "an earlier None rule for one namespace shadows only that namespace" 1 "not covered by .*: app-a-prod$"
 rm "${OA79}/state/policy"
 oa79 "protected namespaces and no installed policy fails" 1 "no installed audit policy"
 : >"${OA79}/state/ns-clearance.hangar.io_protected"; : >"${OA79}/state/ns-clearancehq.dev_protected"
