@@ -171,7 +171,41 @@ def certmanager_dns01_problems(v):
     return out
 
 
-def violations(v, fleet=None):
+# The vendored Argo Rollouts versions (templates/10-crds-operators/argo-rollouts/, see ROLLOUTS_FILES). v1.9.1 is
+# the legacy one (hangar-prod's default until RO-4) and keeps its upstream tag; every later one pins by digest.
+ROLLOUTS_VERSIONS = ("v1.9.1", "v1.11.0")
+ROLLOUTS_DEFAULT_VERSION = "v1.9.1"
+ROLLOUTS_TAG_ONLY = ("v1.9.1",)
+# v1.9.1 stays where it was (so hangar-prod's rendered path does not move); later versions get their own directory.
+ROLLOUTS_FILES = {"v1.9.1": "install.yaml", "v1.11.0": "v1.11.0/install.yaml"}
+ROLLOUTS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                            "templates", "10-crds-operators", "argo-rollouts")
+_ROLLOUTS_IMAGE = re.compile(r"^\s*-?\s*image:\s*(\S*argo-rollouts:\S+)\s*$", re.M)
+_DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
+
+
+def rollouts_digest_problems(root=ROLLOUTS_DIR):
+    """Every vendored Rollouts version except the legacy ones names the controller image with a sha256 digest."""
+    out = []
+    for ver in ROLLOUTS_VERSIONS:
+        path = os.path.join(root, ROLLOUTS_FILES[ver])
+        if not os.path.exists(path):
+            out.append(f"argo-rollouts/{ROLLOUTS_FILES[ver]}: the vendored manifest for supported version {ver} is missing")
+            continue
+        if ver in ROLLOUTS_TAG_ONLY:
+            continue
+        with open(path) as f:
+            images = _ROLLOUTS_IMAGE.findall(f.read())
+        if not images:
+            out.append(f"argo-rollouts/{ROLLOUTS_FILES[ver]}: no controller image (quay.io/argoproj/argo-rollouts) found")
+        for img in images:
+            if not _DIGEST.search(img):
+                out.append(f"argo-rollouts/{ROLLOUTS_FILES[ver]}: the controller image {img} must be pinned by digest "
+                           "(@sha256:<64 hex>, the multi-arch index digest)")
+    return out
+
+
+def violations(v, fleet=None, apron_root=None):
     out = []
     add = out.append
     name = v.get("name") or ""
@@ -934,6 +968,16 @@ def violations(v, fleet=None):
     if get(v, "runtime.type") == "kiac" and get(v, "runtime.kiac.gateway"):
         add("runtime.kiac.gateway must stay off: Traefik in 10-crds-operators/traefik is the cluster's one gateway")
 
+    # argo-rollouts: the per-cluster version picks a vendored directory; every version but the legacy one pins the
+    # controller image by digest (docs/argo-rollouts.md)
+    if get(v, "components.argoRollouts"):
+        ver = get(v, "components.argoRollouts.version", ROLLOUTS_DEFAULT_VERSION)
+        if ver not in ROLLOUTS_VERSIONS:
+            add(f"components.argoRollouts.version must be one of {', '.join(ROLLOUTS_VERSIONS)} (got {ver!r}): "
+                "each is a vendored manifest under templates/10-crds-operators/argo-rollouts/")
+    out.extend(rollouts_digest_problems(
+        os.path.join(apron_root, "templates", "10-crds-operators", "argo-rollouts") if apron_root else ROLLOUTS_DIR))
+
     if fleet is not None:
         out.extend(fleet_violations(fleet, v))
     return out
@@ -1033,7 +1077,7 @@ def main():
     except (ApronError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
-    bad = violations(v, fleet)
+    bad = violations(v, fleet, a.apron_root)
     for b in bad:
         print(f"error: {b}", file=sys.stderr)
     if not bad:

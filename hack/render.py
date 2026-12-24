@@ -2062,7 +2062,7 @@ def main():
             return 0
         if not a.no_check:
             from check import violations
-            bad = violations(v)
+            bad = violations(v, apron_root=a.apron_root)
             if bad:
                 for b in bad:
                     print(f"error: {b}", file=sys.stderr)

@@ -16,7 +16,8 @@ components:
   cloudTargets: false
   certManager: true
   externalSecrets: true
-  argoRollouts: true            # Tower's own release is a Rollout like any Airframe app
+  argoRollouts:                 # Tower's own release is a Rollout like any Airframe app
+    version: v1.9.1
   sloth: true
   cloudnativePg: true           # Tower's PostgreSQL XR
   mongodb: false

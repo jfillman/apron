@@ -16,7 +16,8 @@ components:
                                 # role hangar-crossplane-<name> trusting this cluster's issuer: turn on after creating it
   certManager: true
   externalSecrets: true
-  argoRollouts: true
+  argoRollouts:
+    version: v1.9.1
   sloth: true
   cloudnativePg: true
   mongodb: true
