@@ -355,9 +355,11 @@ pod_up_with_flags() {
   local comp="$1" since="$2" f="--leader-elect-lease-duration=${LEASE}" c=""
   has_lease "${comp}" || f=""
   [ "${CPU_ON}" = false ] || c="$(cpu_want "${comp}")"
+  # The API server returns CPU quantities in canonical form (1000m comes back as 1), so compare millicores, not text.
   pod_json "${comp}" | jq -e --arg f "${f}" --arg c "${c}" --arg s "${since}" '
+    def milli: tostring | if endswith("m") then rtrimstr("m") | tonumber else tonumber * 1000 end;
     ($f == "" or (.spec.containers[0].command | index($f)) != null)
-    and ($c == "" or ((.spec.containers[0].resources.requests.cpu // "") | tostring) == $c)
+    and ($c == "" or ((.spec.containers[0].resources.requests.cpu // 0) | milli) == ($c | milli))
     and ((.status.conditions // []) | any(.type == "Ready" and .status == "True"))
     and ((.status.containerStatuses[0].state.running.startedAt // "") >= $s)' >/dev/null 2>&1
 }
