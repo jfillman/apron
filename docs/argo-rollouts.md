@@ -1,0 +1,55 @@
+# Argo Rollouts
+
+The component lives in `templates/10-crds-operators/argo-rollouts/`; this page is not rendered into cluster repos.
+The Argo Rollouts controller and its CRDs are vendored from the upstream release asset (a raw-manifest install, not a
+Helm chart). The Argo CD Application is `application.yaml`; sync is manual (`hangar.io/sync-manual-reason`): sync it
+when no release is mid-rollout.
+
+## Version per cluster
+
+`components.argoRollouts.version` in `cluster.yaml` picks the vendored manifest. The profiles default it to `v1.9.1`.
+
+| Version | File | Controller image |
+|---|---|---|
+| `v1.9.1` (default) | `install.yaml` | `quay.io/argoproj/argo-rollouts:v1.9.1` (tag only; the legacy pin) |
+| `v1.11.0` | `v1.11.0/install.yaml` | `quay.io/argoproj/argo-rollouts:v1.11.0@sha256:33929dffd2f74bb328e16b0575c821a5afcee0c032465145b6ffd2ba491212fb` (multi-arch index digest) |
+
+A cluster that sets `components.argoRollouts: true` and no version gets v1.9.1. `apron check` refuses any other
+version and refuses a vendored version (other than v1.9.1) whose controller image has no `@sha256:` digest. For
+v1.11.0, the upstream asset's sha256 is `8ba1b15e22b4d1a38b12893af295fa803a925ac456aac8dda97f7149fdddcffc`.
+
+## Upgrading (a new version)
+
+1. Download the release asset: `curl -fsSL -o up.yaml https://github.com/argoproj/argo-rollouts/releases/download/<tag>/install.yaml`
+   into an empty scratch directory, and compare its sha256 with the one recorded by the upgrade survey
+   before you touch it. Stop if it differs.
+2. Copy it to `<tag>/install.yaml` here and re-apply the local patches below, nothing else.
+3. Pin the controller image to the tag plus the multi-arch index digest (`@sha256:...`, linux/amd64 and
+   linux/arm64): `curl -sI -H 'Accept: application/vnd.oci.image.index.v1+json' ...` against the registry, or
+   `skopeo inspect --raw`. A tag alone can be re-pointed without a commit.
+4. Add the version to `ROLLOUTS_VERSIONS` and `ROLLOUTS_FILES` in `hack/check.py`, add a `MANIFEST` rule, and
+   record the upstream sha256 in the `application.yaml` header.
+5. Prove it: `diff` the patched file against the upstream asset (only the local patches below may differ), and
+   render a cluster on the old and on the new version (the old one must not change).
+6. Roll out dev first (set the version in that cluster's `cluster.yaml`, render, PR, sync when no release is
+   mid-rollout), then prod. Remove the old version once no cluster uses it.
+
+## Local patches to the vendored file
+
+Exactly two, both applied to every vendored version:
+
+1. The notification Secret `argo-rollouts-notification-secret` is wrapped in `#@if isControlPlane` ... `#@end`, with a
+   comment above it. Upstream ships it empty; where notifications are on (not the control plane), the ExternalSecret
+   in `notifications-external-secret.yaml` owns it, and two owners made Argo CD and External Secrets fight over it.
+2. The controller container gets `resources.requests` `cpu: 100m`, `memory: 128Mi` (upstream sets only an
+   ephemeral-storage limit).
+
+v1.11.0 additionally rewrites the controller image line to add the digest (it is the pin, not a behavior patch).
+
+## The notifications ConfigMap is Hangar's
+
+`argo-rollouts-notification-configmap` (triggers, templates and the relay service) lives in
+`notifications-configmap.yaml`, with `notifications-external-secret.yaml` and `notifications-prune.yaml`: all three are
+Hangar's and are not part of the vendored file. The upstream asset has no such ConfigMap, so a re-vendor neither
+carries nor removes it. Never add it to a vendored `install.yaml`; after an upgrade check that it still works against
+the new controller (a release's facts still arrive once per phase).

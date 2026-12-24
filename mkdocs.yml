@@ -15,6 +15,7 @@ nav:
   - Clearance Slack: clearance-slack.md
   - Clearance Vanta test double: clearance-vanta-mock.md
   - Sync policies (manual apps and the OutOfSync alert): sync-policies.md
+  - Argo Rollouts (per-cluster version, vendoring, local patches): argo-rollouts.md
   - Lab-only networking: lab-networking.md
   - The EKS runtime file (AW-1): eks-runtime.md
   - glidepath-api PipelineRun policies: glidepath-run-policies.md
