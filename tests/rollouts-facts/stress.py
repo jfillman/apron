@@ -96,10 +96,11 @@ def settle(rnd):
     end = time.time() + 60
     while (left := unfinished()) and time.time() < end:
         time.sleep(1)
-    if not left and not looping(5, 40):
+    time.sleep(3)
+    if not left and not looping(3, 10):  # low on purpose: a loop that has just begun is a suspect, and the 20 s below decide
         return set(), set()
     time.sleep(20)
-    stuck = looping(20, 50)
+    stuck, left = looping(20, 50), unfinished()  # before the annotations below free anything
     for name in sorted(stuck):
         print(f"round {rnd}: {name} STUCK; its last versions in the API: {history.get(name, [])[-5:]}")
         kubectl("-n", NS, "annotate", "rollout", name, f"facts-test/nudge={rnd}", "--overwrite")  # any write frees it
