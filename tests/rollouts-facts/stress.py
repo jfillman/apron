@@ -150,7 +150,41 @@ def verdict(parts, new, control, enough=ENOUGH):
     return why
 
 
+def simulated(loop_from=None, healthy_at=0.0):
+    """settle() against a made-up controller and clock: s1 is Healthy from healthy_at on, and from loop_from on the
+    controller logs it 10 times a second until something writes to it."""
+    now, freed = [0.0], []
+
+    def fake_kubectl(*args):
+        if "logs" in args:
+            since = now[0] - int(args[-1].removeprefix("--since=").removesuffix("s"))
+            end = freed[0] if freed else now[0]
+            lines = int(10 * max(0.0, end - max(since, loop_from))) if loop_from is not None else 0
+            return f'msg="requeuing rollout due to stale cache" key=\\"{NS}/s1\\"\n' * lines
+        if "annotate" in args:
+            freed.append(now[0])
+            return ""
+        phase = "Healthy" if now[0] >= healthy_at else "Progressing"
+        return json.dumps({"items": [{"metadata": {"name": "s1", "generation": 1}, "status": {"phase": phase, "observedGeneration": "1"}}]})
+
+    class FakeTime:
+        time = staticmethod(lambda: now[0])
+        sleep = staticmethod(lambda s: now.__setitem__(0, now[0] + s))
+
+    real = globals()["kubectl"], globals()["time"]
+    globals().update(kubectl=fake_kubectl, time=FakeTime)
+    try:
+        return settle(0)
+    finally:
+        globals().update(kubectl=real[0], time=real[1])
+
+
 def selftest():
+    assert simulated() == (set(), set())
+    for start in (0.0, 1.0, 2.0):  # it looks Healthy all along; the loop starts with the change or up to 2 seconds later
+        assert simulated(loop_from=start) == ({"s1"}, set()), start
+    assert simulated(healthy_at=70.0) == (set(), set())
+    assert simulated(healthy_at=1e9) == (set(), {"s1"})
     good = {"version": "new", "changes": ENOUGH, "stuck": 0, "slow": 0, "notifications": ENOUGH}
     ctrl = {**good, "version": "old", "stuck": 8}
     assert not verdict([good, ctrl], "new", "old")
