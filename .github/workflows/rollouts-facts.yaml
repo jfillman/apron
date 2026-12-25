@@ -30,6 +30,20 @@ jobs:
           - {name: "same facts on 1.9.1 and 1.11.0", broken: "", expect: ""}
           - {name: "negative: a fact is missing", broken: missing, expect: "FAIL v1.11.0 pause: fact-healthy x1, fact-progressing x1"}
           - {name: "negative: facts arrive twice", broken: doubled, expect: "FAIL v1.11.0 pause: fact-healthy x2, fact-paused x2, fact-progressing x2"}
+          - {name: "TEMPORARY repeat 1 on v1.9.1", broken: "", expect: "", only: v1.9.1}
+          - {name: "TEMPORARY repeat 2 on v1.9.1", broken: "", expect: "", only: v1.9.1}
+          - {name: "TEMPORARY repeat 3 on v1.9.1", broken: "", expect: "", only: v1.9.1}
+          - {name: "TEMPORARY repeat 4 on v1.9.1", broken: "", expect: "", only: v1.9.1}
+          - {name: "TEMPORARY repeat 5 on v1.9.1", broken: "", expect: "", only: v1.9.1}
+          - {name: "TEMPORARY repeat 6 on v1.9.1", broken: "", expect: "", only: v1.9.1}
+          - {name: "TEMPORARY repeat 7 on v1.9.1", broken: "", expect: "", only: v1.9.1}
+          - {name: "TEMPORARY repeat 1 on v1.11.0", broken: "", expect: "", only: v1.11.0}
+          - {name: "TEMPORARY repeat 2 on v1.11.0", broken: "", expect: "", only: v1.11.0}
+          - {name: "TEMPORARY repeat 3 on v1.11.0", broken: "", expect: "", only: v1.11.0}
+          - {name: "TEMPORARY repeat 4 on v1.11.0", broken: "", expect: "", only: v1.11.0}
+          - {name: "TEMPORARY repeat 5 on v1.11.0", broken: "", expect: "", only: v1.11.0}
+          - {name: "TEMPORARY repeat 6 on v1.11.0", broken: "", expect: "", only: v1.11.0}
+          - {name: "TEMPORARY repeat 7 on v1.11.0", broken: "", expect: "", only: v1.11.0}
     timeout-minutes: 30
     env:
       KIND_VERSION: v0.32.0
@@ -50,7 +64,7 @@ jobs:
           "${RUNNER_TEMP}/bin/kind" create cluster --name facts --wait 120s
       - name: facts on 1.9.1, then 1.11.0
         if: matrix.broken == ''
-        run: python3 tests/rollouts-facts/run.py
+        run: python3 tests/rollouts-facts/run.py ${{ matrix.only }}
       # The ConfigMap is broken on purpose: this job passes only when the test fails and says which fact is wrong.
       - name: the test fails on a broken ConfigMap
         if: matrix.broken != ''

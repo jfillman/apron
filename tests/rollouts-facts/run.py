@@ -233,6 +233,13 @@ def same_bodies(first, v, a, b):
         (bad if differ or not pairs else ok)(f"{case}: {len(pairs) - len(differ)} of {len(pairs)} bodies are the same on {first} and {v}")
 
 
+def explain(case):
+    """What the controller logged about the case's notifications, to tell a second send from a second delivery."""
+    for line in kubectl("-n", CTRL, "logs", "deploy/argo-rollouts", "--timestamps", "--tail=-1").splitlines():
+        if f"{NS}/{case}" in line and re.search(r"Sending notification|Failed to|Patch|conflict", line):
+            print("       " + line[:330], flush=True)
+
+
 def wrong(counts, case):
     """True unless the case's facts are exactly the expected ones, each as often as expected."""
     return counts.get(case, {}) != ONCE[case]
@@ -288,6 +295,8 @@ def releases(version):
         got = counts.get(case, {})
         text = ", ".join(f"{t}{' (abort)' if a else ''} x{n}" for (t, a), n in sorted(got.items())) or "none"
         (bad if wrong(counts, case) else ok)(f"{version} {case}: {text}")
+        if wrong(counts, case):
+            explain(case)
         # One per 15 minutes; two when the window turned during the release.
         (ok if beats[case] <= 2 else bad)(f"{version} {case}: heartbeat x{beats[case]}")
     return counts, {c: sorted(b) for c, b in bodies.items()}
