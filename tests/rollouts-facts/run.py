@@ -82,11 +82,13 @@ def apply(docs, *args):
 
 
 def render(version, out):
-    """Apron's render. A version that is not vendored yet gets the default's ConfigMap and the upstream manifest."""
+    """Apron's render. A version that is not vendored yet gets the default's ConfigMap and the upstream manifest, without
+    its empty notification Secret: Apron leaves that out too, because it would overwrite the relay's token."""
     if version not in MANIFEST:
         component = render("v1.9.1", out)
         with urllib.request.urlopen(UPSTREAM.format(version), timeout=60) as r:
-            (component / "upstream.yaml").write_bytes(r.read())
+            docs = [d for d in yaml.safe_load_all(r.read()) if d and d["metadata"]["name"] != "argo-rollouts-notification-secret"]
+        (component / "upstream.yaml").write_text(yaml.safe_dump_all(docs))
         return component
     out.mkdir(parents=True)
     cmd = [sys.executable, "hack/new_cluster.py", "--profile", "prod", "--name", CLUSTER, "--runtime", "kind",
