@@ -23,17 +23,18 @@ v1.9.3, the upstream asset's sha256 is `b9c9a1f6e022c15bd56e67f87f93e94ce898c63b
 On v1.10.2 and v1.11.0 a Rollout with notifications can stop: the controller logs `requeuing rollout due to stale cache`
 about 10 times a second and does nothing more for it, sometimes while the Rollout looks Healthy
 ([argo-rollouts#5316](https://github.com/argoproj/argo-rollouts/issues/5316), no fix as of 2026-12-25). On kind, with
-Hangar's notifications, v1.11.0 did so 8 times in 12,000 scalings and pod replacements and once in 12,000 releases, and
-never in 12,000 of each with notifications off. Any write to the Rollout, such as an annotation, freed it.
+Hangar's notifications, v1.11.0 did so 30 times in 12,000 scalings and pod replacements, about 1 in 400. An earlier, less
+sensitive count found it in releases too, but less often (1 in 12,000, against 8 in 12,000 scalings and pod replacements),
+and never in 12,000 of each with notifications off. Any write to the Rollout, such as an annotation, freed it.
 
 v1.9.x has no such check. Before Hangar takes a version from 1.10 on, the issue needs a fix in it, and
 `tests/rollouts-facts` has to pass on it. That test runs only a few releases, so it would not show a hang this rare.
 
 The count that would show it is the `rollouts-stress` workflow, run by hand with the new version: 12,000 scalings and pod
 replacements on it and on v1.11.0. It passes when no Rollout got stuck or stayed unhealthy on the new version, and v1.11.0
-did get stuck. Clean means a rate below about 1 in 4,000, not zero. On 2026-12-25 it counted 0 stuck in 12,000 on v1.9.3 and
-15 in 12,000 on v1.11.0. That run could still miss a stuck Rollout that looked Healthy, so both are minimums; the check has
-been corrected since.
+did get stuck. Clean means a rate below about 1 in 4,000 for the hangs it can see, not zero. It can't see a loop that starts
+more than about 4 seconds after a change, on a Rollout that is Healthy by then. On 2026-12-25 it counted 0 stuck in 12,000 on
+v1.9.3 and 30 in 12,000 on v1.11.0 ([run](https://github.com/jfillman/apron/actions/runs/51764191083)).
 
 ## Upgrading (a new version)
 

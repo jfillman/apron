@@ -1,6 +1,6 @@
 # Counts how often an Argo Rollouts version leaves a Rollout stuck (argo-rollouts#5316; tests/rollouts-facts/stress.py says
 # how), next to v1.11.0, which is known to. By hand only: run it before `apron check` allows a version from 1.10 on.
-# 8 jobs, 4 at a time: 36 minutes in all on 2026-12-25 (v1.9.3: 0 stuck in 12,000 changes, v1.11.0: 15).
+# 8 jobs, 4 at a time: 53 minutes in all on 2026-12-25 (v1.9.3: 0 stuck in 12,000 changes, v1.11.0: 30).
 name: rollouts-stress
 on:
   workflow_dispatch:

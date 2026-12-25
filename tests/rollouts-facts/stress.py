@@ -10,9 +10,10 @@ because of a stale cache, whatever its status says: a stuck one can look Healthy
 after about 80 seconds and the log has no such line: another kind of hang, or the same one with a differently worded line.
 Either one on the version to judge refuses it. What stays invisible: a Rollout that looks Healthy while the controller
 loops on it with a differently worded line. So read the new version's stale cache message before trusting a clean count.
+Also a loop that starts more than about 4 seconds into a round, when all 20 are Healthy by then: the next change frees it.
 
-Releases are not counted: v1.11.0 got stuck 8 times in 12,000 of these changes, but only once in 12,000 releases. The runner
-changes 20 Rollouts at once, so the rate on a real cluster may differ.
+Releases are not counted: in an earlier, less sensitive count v1.11.0 got stuck 8 times in 12,000 of these changes, but only
+once in 12,000 releases. The runner changes 20 Rollouts at once, so the rate on a real cluster may differ.
 
 By hand on GitHub Actions only (.github/workflows/rollouts-stress.yaml). It uses run.py's cluster, ConfigMap and recorder.
 """
@@ -31,7 +32,7 @@ from run import CTRL, NS, kubectl
 N = 20
 NOTIFIED = "notified.notifications.argoproj.io"
 NAMES = [f"s{i}" for i in range(N)]
-ENOUGH = 12000  # changes per version: v1.11.0's rate would show none in that many about 1 time in 3,000
+ENOUGH = 12000  # changes per version: even 8 stuck in 12,000, v1.11.0's lowest count, would show as none only 1 time in 3,000
 history = {}
 
 
