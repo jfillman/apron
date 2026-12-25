@@ -13,18 +13,26 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {version: v1.11.0, notify: "on", i: 1}
-          - {version: v1.11.0, notify: "on", i: 2}
-          - {version: v1.11.0, notify: "on", i: 3}
-          - {version: v1.11.0, notify: "on", i: 4}
-          - {version: v1.11.0, notify: "on", i: 5}
           - {version: v1.11.0, notify: "off", i: 1}
           - {version: v1.11.0, notify: "off", i: 2}
           - {version: v1.11.0, notify: "off", i: 3}
           - {version: v1.11.0, notify: "off", i: 4}
-          - {version: v1.9.1, notify: "on", i: 1}
-          - {version: v1.9.1, notify: "on", i: 2}
-    timeout-minutes: 30
+          - {version: v1.11.0, notify: "off", i: 5}
+          - {version: v1.11.0, notify: "off", i: 6}
+          - {version: v1.11.0, notify: "normal", i: 1}
+          - {version: v1.11.0, notify: "normal", i: 2}
+          - {version: v1.11.0, notify: "normal", i: 3}
+          - {version: v1.11.0, notify: "normal", i: 4}
+          - {version: v1.11.0, notify: "normal", i: 5}
+          - {version: v1.11.0, notify: "normal", i: 6}
+          - {version: v1.11.0, notify: "doubled", i: 1}
+          - {version: v1.11.0, notify: "doubled", i: 2}
+          - {version: v1.11.0, notify: "doubled", i: 3}
+          - {version: v1.11.0, notify: "doubled", i: 4}
+          - {version: v1.11.0, notify: "doubled", i: 5}
+          - {version: v1.11.0, notify: "doubled", i: 6}
+          - {version: v1.10.2, notify: "doubled", i: 1}
+    timeout-minutes: 120
     env:
       KIND_VERSION: v0.32.0
       KIND_SHA256: 50030de23cf40a18505f20426f6a8506bedf13c6e509244bd1fa9463721b0f54
@@ -42,4 +50,4 @@ jobs:
           echo "${KIND_SHA256}  ${RUNNER_TEMP}/bin/kind" | sha256sum -c -
           chmod +x "${RUNNER_TEMP}/bin/kind"
           "${RUNNER_TEMP}/bin/kind" create cluster --name facts --wait 120s
-      - run: python3 tests/rollouts-facts/stress.py ${{ matrix.version }} ${{ matrix.notify }} 8
+      - run: python3 tests/rollouts-facts/stress.py ${{ matrix.version }} ${{ matrix.notify }} 150

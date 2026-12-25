@@ -1,19 +1,28 @@
 #!/usr/bin/env python3
-"""TEMPORARY: how often does a Rollout get stuck on "stale cache" (argo-rollouts#5316), with and without notifications?
+"""TEMPORARY: how often does a Rollout get stuck on "stale cache" (argo-rollouts#5316), and does the cause fit?
 
-  stress.py VERSION on|off MINUTES
+  stress.py VERSION off|normal|doubled ROUNDS
+
+Each round releases 20 Rollouts at once. A watch records every version of every Rollout, so a stuck one shows the order in
+which the controller's status patch and the notification's annotation patch reached the API server.
 """
 import json
 import pathlib
 import re
+import subprocess
 import sys
 import tempfile
+import threading
 import time
+import urllib.request
 
 import run
 from run import CTRL, NS, kubectl
 
-N = 12
+N = 20
+NOTIFIED = "notified.notifications.argoproj.io"
+UPSTREAM = "https://github.com/argoproj/argo-rollouts/releases/download/{}/install.yaml"
+history = {}
 
 
 def ro(i, rnd, tracked):
@@ -26,6 +35,27 @@ def ro(i, rnd, tracked):
     d["spec"]["template"]["metadata"]["labels"] = {"app": name}
     d["spec"]["strategy"] = {"canary": {"steps": [{"setWeight": 50}, {"pause": {"duration": "1s"}}, {"setWeight": 100}]}}
     return d
+
+
+def watch():
+    """Every version the API server serves: its resourceVersion and what changed since the one before."""
+    last = {}
+    while True:
+        p = subprocess.Popen(["kubectl", "-n", NS, "get", "rollouts", "-w", "-o", "json"], stdout=subprocess.PIPE, text=True)
+        dec, buf = json.JSONDecoder(), ""
+        for line in p.stdout:
+            buf += line
+            if line != "}\n":
+                continue
+            d, _ = dec.raw_decode(buf)
+            buf = ""
+            name, notes = d["metadata"]["name"], dict(d["metadata"].get("annotations", {}))
+            now = {"notified": notes.pop(NOTIFIED, None), "annotations": notes, "spec": d["spec"], "status": d.get("status")}
+            old = last.get(name, {})
+            what = [k for k in now if now[k] != old.get(k)]
+            last[name] = now
+            history.setdefault(name, []).append((d["metadata"]["resourceVersion"], "+".join(what) or "nothing", (now["status"] or {}).get("phase")))
+        time.sleep(1)
 
 
 def unfinished():
@@ -42,42 +72,54 @@ def stale_lines(name, since):
     return sum(1 for x in log.splitlines() if "stale cache" in x and f'{NS}/{name}\\"' in x)
 
 
+def show(rnd, name, d, lines):
+    print(f"round {rnd}: {name} STUCK, {lines} stale-cache lines in 20 s, resourceVersion in the API {d['metadata']['resourceVersion']}")
+    print("    last versions in the API:", history.get(name, [])[-6:])
+    log = kubectl("-n", CTRL, "logs", "deploy/argo-rollouts", "--since=100s", "--timestamps")
+    mine = [x for x in log.splitlines() if re.search(rf"(rollout={name}$|rollout={name} |{NS}/{name}\b)", x)]
+    worked = [i for i, x in enumerate(mine) if re.search("Started syncing|Patched|Sending notification|Reconciliation completed", x)]
+    onset = worked[-1] if worked else 0
+    print("\n".join("    " + x[:420] for x in mine[max(0, onset - 25):onset + 3]))
+    # Any write to the Rollout should bring the event the controller waits for.
+    kubectl("-n", NS, "annotate", "rollout", name, f"facts-test/nudge={rnd}", "--overwrite")
+    t = time.time()
+    while name in unfinished() and time.time() - t < 40:
+        time.sleep(1)
+    print(f"    after an annotation: {'still stuck' if name in unfinished() else f'Healthy in {time.time() - t:.0f} s'}", flush=True)
+
+
 def main():
-    version, notify, minutes = sys.argv[1], sys.argv[2] == "on", float(sys.argv[3])
+    version, notify, rounds = sys.argv[1], sys.argv[2], int(sys.argv[3])
+    broken = "doubled" if notify == "doubled" else None
     with tempfile.TemporaryDirectory() as tmp:
-        comp = run.render(version, pathlib.Path(tmp) / version)
+        comp = run.render("v1.11.0" if version not in run.MANIFEST else version, pathlib.Path(tmp) / version)
         run.support()
-        run.install(version, comp)
-    end, rnd, releases, stuck, slow = time.time() + minutes * 60, 0, 0, 0, 0
-    while time.time() < end:
-        run.apply([ro(i, rnd, notify) for i in range(N)])
+        if version not in run.MANIFEST:
+            run.MANIFEST[version] = "upstream.yaml"
+            with urllib.request.urlopen(UPSTREAM.format(version), timeout=60) as r:
+                (comp / "upstream.yaml").write_bytes(r.read())
+        run.install(version, comp, broken)
+    threading.Thread(target=watch, daemon=True).start()
+    stuck = slow = 0
+    began = time.time()
+    for rnd in range(rounds):
+        run.apply([ro(i, rnd, notify != "off") for i in range(N)])
         time.sleep(2)
         start = time.time()
         left = unfinished()
         while left and time.time() - start < 60:
             time.sleep(1)
             left = unfinished()
-        releases += N
         for name, d in left.items():
             lines = stale_lines(name, 20)
-            if lines < 50:
+            if lines >= 50:
+                stuck += 1
+                show(rnd, name, d, lines)
+            else:
                 slow += 1
-                print(f"round {rnd}: {name} unfinished after 60 s, only {lines} stale-cache lines in 20 s: {d['status'].get('message')}")
-                continue
-            stuck += 1
-            print(f"round {rnd}: {name} STUCK, {lines} stale-cache lines in 20 s, resourceVersion {d['metadata']['resourceVersion']}", flush=True)
-            log = kubectl("-n", CTRL, "logs", "deploy/argo-rollouts", "--since=100s", "--timestamps")
-            mine = [x for x in log.splitlines() if re.search(rf"(rollout={name}$|rollout={name} |{NS}/{name}\b)", x)]
-            first = next(i for i, x in enumerate(mine) if "stale cache" in x and all("stale cache" in y for y in mine[i:i + 40]))
-            print("\n".join("    " + x[:420] for x in mine[max(0, first - 14):first + 2]))
-            # Any write to the Rollout should bring the event the controller waits for.
-            kubectl("-n", NS, "annotate", "rollout", name, f"facts-test/nudge={rnd}", "--overwrite")
-            t = time.time()
-            while name in unfinished() and time.time() - t < 40:
-                time.sleep(1)
-            print(f"    after an annotation: {'still stuck' if name in unfinished() else f'Healthy in {time.time() - t:.0f} s'}", flush=True)
-        rnd += 1
-    print(f"== RESULT {version} notifications={sys.argv[2]}: {releases} releases, {stuck} stuck, {slow} otherwise slow")
+                print(f"round {rnd}: {name} unfinished after 60 s, only {lines} stale-cache lines in 20 s: {d.get('status', {}).get('message')}")
+    sent = len(run.facts())
+    print(f"== RESULT {version} {notify}: {rounds * N} releases, {stuck} stuck, {slow} otherwise slow, {sent} notifications logged, {time.time() - began:.0f} s")
 
 
 if __name__ == "__main__":
