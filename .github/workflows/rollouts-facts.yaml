@@ -1,0 +1,44 @@
+# The release facts Argo Rollouts sends to glidepath-relay, on 1.9.1 and 1.11.0 (tests/rollouts-facts/run.py says how).
+# Runs when the Rollouts component, the renderer or the test itself changes, and by hand.
+name: rollouts-facts
+on:
+  pull_request:
+    paths: &paths
+      - templates/10-crds-operators/argo-rollouts/**
+      - hack/render.py
+      - hack/apronlib.py
+      - hack/new_cluster.py
+      - tests/rollouts-facts/**
+      - .github/workflows/rollouts-facts.yaml
+  push:
+    branches: [main, ro4-rollouts-facts-test]
+    paths: *paths
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: rollouts-facts-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  facts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      KIND_VERSION: v0.32.0
+      KIND_SHA256: 50030de23cf40a18505f20426f6a8506bedf13c6e509244bd1fa9463721b0f54
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install pyyaml
+      - name: kind (pinned, checksummed)
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/bin"
+          curl -fsSL -o "${RUNNER_TEMP}/bin/kind" "https://github.com/kubernetes-sigs/kind/releases/download/${KIND_VERSION}/kind-linux-amd64"
+          echo "${KIND_SHA256}  ${RUNNER_TEMP}/bin/kind" | sha256sum -c -
+          chmod +x "${RUNNER_TEMP}/bin/kind"
+          "${RUNNER_TEMP}/bin/kind" create cluster --name facts --wait 120s
+      - name: facts on 1.9.1, then 1.11.0
+        run: python3 tests/rollouts-facts/run.py

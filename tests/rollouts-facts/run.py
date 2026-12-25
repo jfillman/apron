@@ -1,0 +1,284 @@
+#!/usr/bin/env python3
+"""The release facts Argo Rollouts sends, on 1.9.1 and then 1.11.0, on one kind cluster.
+
+Hangar's notifications ConfigMap (rendered by Apron for a cluster that is not the control plane) tells the controller to
+POST a fact to glidepath-relay at each phase of a release. This test installs the rendered controller and ConfigMap with a
+recorder in the relay's place, runs four releases, upgrades the controller in place, runs them again, and compares:
+
+  success   setWeight 50, a 5 s pause, setWeight 100
+  pause     a pause with no end, promoted by hand
+  abort     aborted by hand at its pause
+  failure   an AnalysisRun that fails, so the controller aborts by itself
+
+Each fact must arrive once per release and phase, and both versions must send the same facts.
+
+GitHub Actions only (.github/workflows/rollouts-facts.yaml): it needs a cluster it may break. KUBECONFIG names it.
+"""
+import argparse
+import collections
+import json
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+import yaml
+
+HERE = pathlib.Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+COMPONENT = "10-crds-operators/argo-rollouts"
+MANIFEST = {"v1.9.1": "install.yaml", "v1.11.0": "v1.11.0/install.yaml"}
+CLUSTER = "facts-test"
+NS = "facts"
+CTRL = "argo-rollouts"
+PYTHON = "python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e"
+PAUSE = "registry.k8s.io/pause:3.10@sha256:ee6521f290b2168b6e0935a181d4cff9be1ac3f505666ef0e3c98fae8199917a"
+
+# What each release must send, whatever the version: (trigger, abort) -> times. The heartbeat is judged apart.
+ONCE = {
+    "success": {("fact-progressing", False): 1, ("fact-paused", False): 1, ("fact-healthy", False): 1},
+    "pause": {("fact-progressing", False): 1, ("fact-paused", False): 1, ("fact-healthy", False): 1},
+    "abort": {("fact-progressing", False): 1, ("fact-paused", False): 1, ("fact-degraded", True): 1},
+    "failure": {("fact-progressing", False): 1, ("fact-degraded", True): 1},
+}
+COMPLETION = {"success": "Promoted", "pause": "Promoted", "abort": "Aborted", "failure": "Aborted"}
+problems = []
+
+
+def bad(msg):
+    problems.append(msg)
+    print(f"  FAIL {msg}", flush=True)
+
+
+def ok(msg):
+    print(f"  ok   {msg}", flush=True)
+
+
+def kubectl(*args, stdin=None, check=True):
+    p = subprocess.run(["kubectl", "--request-timeout=60s", *args], input=stdin, capture_output=True, text=True)
+    if check and p.returncode:
+        raise SystemExit(f"kubectl {' '.join(args)}: {p.stderr.strip()}")
+    return p.stdout
+
+
+def apply(docs, *args):
+    kubectl("apply", *args, "-f", "-", stdin=yaml.safe_dump_all(docs, sort_keys=False))
+
+
+def render(version, out):
+    out.mkdir(parents=True)
+    cmd = [sys.executable, "hack/new_cluster.py", "--profile", "prod", "--name", CLUSTER, "--runtime", "kind",
+           "--repo-url", f"https://github.com/acme/gitops-{CLUSTER}", "--scm-owner", "acme", "--tower-cluster", "tower",
+           "--set", "clearance.productDomain=clearance.hangar.io", "--set", "fleet.hub=tower",
+           "--set", "fleet.repoURL=https://github.com/acme/gitops-tower", "--set", f"components.argoRollouts.version={version}"]
+    (out / "cluster.yaml").write_text(subprocess.run(cmd, cwd=ROOT, check=True, capture_output=True, text=True).stdout)
+    p = subprocess.run([sys.executable, "hack/render.py", "--cluster", out / "cluster.yaml", "--out", out], cwd=ROOT,
+                       capture_output=True, text=True)
+    if p.returncode:
+        raise SystemExit(f"render {version}: {p.stdout[-2000:]}{p.stderr[-2000:]}")
+    return out / COMPONENT
+
+
+def for_recorder(path):
+    """Hangar's ConfigMap with two changes: the relay's address, and the trigger's name in the URL's query.
+
+    A heartbeat's body is the same as a phase fact's, so without the name the two cannot be told apart. Conditions, oncePer
+    keys, bodies and subscriptions stay as rendered.
+    """
+    cm = yaml.safe_load(path.read_text())
+    data = cm["data"]
+    data["service.webhook.glidepath-relay"], n = re.subn(
+        r"(?m)^url: .*$", f"url: http://recorder.{CTRL}.svc:8080", data["service.webhook.glidepath-relay"])
+    fact = data["template.fact"]
+    names = [k.removeprefix("trigger.") for k in data if k.startswith("trigger.")]
+    if n != 1 or fact.count(f"path: /facts/{CLUSTER}") != 1 or len(names) != 5:
+        raise SystemExit(f"the rendered ConfigMap is not the one this test knows: url {n}, triggers {names}")
+    for name in names:
+        send = data[f"trigger.{name}"]
+        if send.count("send: [fact]") != 1:
+            raise SystemExit(f"trigger {name} does not send the fact template once")
+        data[f"trigger.{name}"] = send.replace("send: [fact]", f"send: [{name}]")
+        data[f"template.{name}"] = fact.replace(f"path: /facts/{CLUSTER}", f"path: /facts/{CLUSTER}?trigger={name}")
+    return cm
+
+
+def install(version, component):
+    print(f"== install {version}", flush=True)
+    kubectl("apply", "--server-side", "--force-conflicts", "-n", CTRL, "-f", str(component / MANIFEST[version]))
+    apply([for_recorder(component / "notifications-configmap.yaml")], "-n", CTRL)
+    kubectl("-n", CTRL, "rollout", "restart", "deploy/argo-rollouts")
+    kubectl("-n", CTRL, "rollout", "status", "deploy/argo-rollouts", "--timeout=50s", check=False)
+    wait(f"{version} controller", 240, lambda: controller_ready(version))
+
+
+def controller_ready(version):
+    pods = [p for p in json.loads(kubectl("-n", CTRL, "get", "pods", "-l", "app.kubernetes.io/name=argo-rollouts", "-o", "json"))["items"]
+            if not p["metadata"].get("deletionTimestamp")]
+    return (len(pods) == 1 and f"argo-rollouts:{version}" in pods[0]["spec"]["containers"][0]["image"]
+            and all(c["ready"] for c in pods[0]["status"].get("containerStatuses", [{"ready": False}])))
+
+
+def wait(what, seconds, fn):
+    end = time.time() + seconds
+    while time.time() < end:
+        value = fn()
+        if value:
+            return value
+        time.sleep(1)
+    print(kubectl("-n", NS, "get", "rollouts,analysisruns,pods", "-o", "wide", check=False))
+    print(kubectl("-n", CTRL, "logs", "deploy/argo-rollouts", "--tail=60", check=False))
+    raise SystemExit(f"timed out after {seconds}s: {what}")
+
+
+def support():
+    kubectl("create", "namespace", CTRL, check=False)
+    kubectl("create", "namespace", NS, check=False)
+    labels = {"app": "recorder"}
+    apply([
+        {"apiVersion": "v1", "kind": "Secret", "metadata": {"name": "argo-rollouts-notification-secret", "namespace": CTRL},
+         "stringData": {"relay-token": "facts-test"}},
+        {"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "recorder", "namespace": CTRL},
+         "data": {"recorder.py": (HERE / "recorder.py").read_text()}},
+        {"apiVersion": "v1", "kind": "Service", "metadata": {"name": "recorder", "namespace": CTRL},
+         "spec": {"selector": labels, "ports": [{"port": 8080}]}},
+        {"apiVersion": "v1", "kind": "Pod", "metadata": {"name": "recorder", "namespace": CTRL, "labels": labels},
+         "spec": {"containers": [{"name": "recorder", "image": PYTHON, "command": ["python3", "/app/recorder.py"],
+                                  "readinessProbe": {"tcpSocket": {"port": 8080}},
+                                  "volumeMounts": [{"name": "app", "mountPath": "/app"}]}],
+                  "volumes": [{"name": "app", "configMap": {"name": "recorder"}}]}},
+    ])
+    kubectl("-n", CTRL, "wait", "--for=condition=Ready", "pod/recorder", "--timeout=50s", check=False)
+    wait("the recorder", 120, lambda: "True" in kubectl(
+        "-n", CTRL, "get", "pod", "recorder", "-o", 'jsonpath={.status.conditions[?(@.type=="Ready")].status}'))
+
+
+STEPS = {
+    "success": [{"setWeight": 50}, {"pause": {"duration": "5s"}}, {"setWeight": 100}],
+    "pause": [{"setWeight": 50}, {"pause": {}}, {"setWeight": 100}],
+    "abort": [{"setWeight": 50}, {"pause": {}}, {"setWeight": 100}],
+    "failure": [{"setWeight": 50}, {"analysis": {"templates": [{"templateName": "always-fails"}]}}, {"setWeight": 100}],
+}
+FAILS = {
+    "apiVersion": "argoproj.io/v1alpha1", "kind": "AnalysisTemplate", "metadata": {"name": "always-fails", "namespace": NS},
+    "spec": {"metrics": [{"name": "exit-1", "provider": {"job": {"spec": {"backoffLimit": 0, "template": {"spec": {
+        "restartPolicy": "Never", "containers": [{"name": "exit-1", "image": PYTHON, "command": ["false"]}]}}}}}}]},
+}
+
+
+def rollout(case, release):
+    """The Rollout as Airframe labels a tracked one: the label the subscription selects, and the release-id."""
+    return {
+        "apiVersion": "argoproj.io/v1alpha1", "kind": "Rollout",
+        "metadata": {"name": case, "namespace": NS, "labels": {"hangar.io/release-tracked": "true"},
+                     "annotations": {"hangar.io/release-id": release, "hangar.io/app-namespace": NS}},
+        "spec": {"replicas": 2, "selector": {"matchLabels": {"app": case}},
+                 "template": {"metadata": {"labels": {"app": case}, "annotations": {"release": release}},
+                              "spec": {"terminationGracePeriodSeconds": 0, "containers": [{"name": "app", "image": PAUSE}]}},
+                 "strategy": {"canary": {"steps": STEPS[case]}}},
+    }
+
+
+def status(case):
+    d = json.loads(kubectl("-n", NS, "get", "rollout", case, "-o", "json"))
+    st = d.get("status", {})
+    return st if st.get("observedGeneration") == str(d["metadata"]["generation"]) else {}
+
+
+def patch_status(case, patch):
+    kubectl("-n", NS, "patch", "rollout", case, "--subresource=status", "--type=merge", "-p", json.dumps({"status": patch}))
+
+
+def facts():
+    out = []
+    for line in kubectl("-n", CTRL, "logs", "pod/recorder", "--tail=-1").splitlines():
+        if line.startswith("{"):
+            out.append(json.loads(line))
+    return out
+
+
+def releases(version):
+    """Runs the four releases side by side and returns {case: {(trigger, abort): times}}."""
+    print(f"== first deploys on {version}", flush=True)
+    kubectl("-n", NS, "delete", "rollouts,analysisruns,jobs", "--all", "--wait=true", "--timeout=50s")
+    apply([FAILS, *(rollout(c, f"{version}-{c}-0") for c in STEPS)])
+    for case in STEPS:
+        wait(f"{case} first deploy Healthy", 180, lambda c=case: status(c).get("phase") == "Healthy")
+    print(f"== four releases on {version}", flush=True)
+    apply([rollout(c, f"{version}-{c}-1") for c in STEPS])
+    for case in ("pause", "abort"):
+        wait(f"{case} Paused", 180, lambda c=case: status(c).get("phase") == "Paused")
+    time.sleep(5)  # the pause's fact goes out before the next change
+    patch_status("pause", {"pauseConditions": None})
+    patch_status("abort", {"abort": True})
+    for case in STEPS:
+        want = "Healthy" if COMPLETION[case] == "Promoted" else "Degraded"
+        wait(f"{case} {want}", 240, lambda c=case, w=want: status(c).get("phase") == w)
+    time.sleep(20)  # long enough for a repeat to show
+    counts = {}
+    beats = collections.Counter()
+    for f in facts():
+        release = f["body"].get("annotations", {}).get("hangar.io/release-id", "?")
+        for case in STEPS:
+            if release != f"{version}-{case}-1":
+                continue
+            if f["path"] != f"/facts/{CLUSTER}" or not f["auth"]:
+                bad(f"{release}: a fact went to {f['path']} with a wrong token or path")
+            if f["trigger"] == "fact-heartbeat":
+                beats[case] += 1
+                continue
+            key = (f["trigger"], bool(f["body"]["status"]["abort"]))
+            counts.setdefault(case, collections.Counter())[key] += 1
+    for case, want in ONCE.items():
+        got = dict(counts.get(case, {}))
+        text = ", ".join(f"{t}{' (abort)' if a else ''} x{n}" for (t, a), n in sorted(got.items())) or "none"
+        (ok if got == want else bad)(f"{version} {case}: {text}")
+        # One per 15 minutes; two when the window turned during the release.
+        (ok if beats[case] <= 2 else bad)(f"{version} {case}: heartbeat x{beats[case]}")
+    return {c: dict(v) for c, v in counts.items()}
+
+
+def durations(version):
+    for case, want in COMPLETION.items():
+        d = status(case).get("duration") or {}
+        if version == "v1.9.1":
+            (ok if not d else bad)(f"{version} {case}: no status.duration")
+            continue
+        good = d.get("completionStatus") == want and d.get("rolloutStartedAt") and d.get("finishedAt")
+        (ok if good else bad)(f"{version} {case}: status.duration {json.dumps(d)}")
+    if version != "v1.9.1" and "completionStatus" not in kubectl("explain", "rollout.status.duration", check=False):
+        bad("kubectl explain does not show rollout.status.duration")
+
+
+def counters(version):
+    """Not judged: shows whether the controller's own counters could replace the recorder on a live cluster."""
+    raw = kubectl("get", "--raw", f"/api/v1/namespaces/{CTRL}/services/argo-rollouts-metrics:8090/proxy/metrics", check=False)
+    lines = [x for x in raw.splitlines() if re.match(r"notification_send_(success|error|count)", x)]
+    print(f"== {version}: the controller's notification counters\n" + ("\n".join(lines) or "none"))
+    notes = json.loads(kubectl("-n", NS, "get", "rollout", "pause", "-o", "json"))["metadata"]["annotations"]
+    print("notified annotation on pause:", notes.get("notified.notifications.argoproj.io", "none"), flush=True)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("versions", nargs="*", default=["v1.9.1", "v1.11.0"])
+    args = ap.parse_args()
+    results = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        rendered = {v: render(v, pathlib.Path(tmp) / v) for v in args.versions}
+        support()
+        for v in args.versions:
+            install(v, rendered[v])
+            results[v] = releases(v)
+            durations(v)
+            counters(v)
+    first, *rest = args.versions
+    for v in rest:
+        (ok if results[v] == results[first] else bad)(f"{v} sends the same facts as {first}")
+    print(f"== {len(problems)} problem(s)")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
