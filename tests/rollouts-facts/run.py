@@ -10,12 +10,21 @@ recorder in the relay's place, runs four releases, upgrades the controller in pl
   abort     aborted by hand at its pause
   failure   an AnalysisRun that fails, so the controller aborts by itself
 
-Each fact must arrive once per release and phase, and both versions must send the same facts.
+Each fact must arrive once per release and phase, and both versions must send the same facts, with the same bodies once
+the Rollout's uid, pod hashes and version prefix are masked.
+
+What it does not show:
+- The heartbeat. It goes out once per 15 minutes and the first deploy uses it up, so none is due in the measured releases;
+  the test only refuses more than two. A live cluster has to show it (RO-4).
+- The rendered ConfigMap untouched: the relay's address is replaced by the recorder's, and the trigger's name is added to
+  the URL (for_recorder).
+- The relay itself, its token, and the ExternalSecret that holds it.
 
 GitHub Actions only (.github/workflows/rollouts-facts.yaml): it needs a cluster it may break. KUBECONFIG names it.
 """
 import argparse
 import collections
+import itertools
 import json
 import pathlib
 import re
@@ -206,6 +215,24 @@ def facts():
     return out
 
 
+def masked(body, version):
+    """The body as text, without what differs between any two releases: uid, pod hash, the version in the release-id."""
+    text = json.dumps(body, sort_keys=True).replace(version, "VERSION")
+    for value, name in ((body["uid"], "UID"), (body["status"]["currentPodHash"], "HASH")):
+        if value:
+            text = text.replace(value, name)
+    return text
+
+
+def same_bodies(first, v, a, b):
+    for case in STEPS:
+        pairs = list(itertools.zip_longest(a.get(case, []), b.get(case, [])))
+        differ = [(x, y) for x, y in pairs if x != y]
+        for x, y in differ:
+            print(f"       {first}: {x}\n       {v}: {y}")
+        (bad if differ or not pairs else ok)(f"{case}: {len(pairs) - len(differ)} of {len(pairs)} bodies are the same on {first} and {v}")
+
+
 def wrong(counts, case):
     """True unless the case's facts are exactly the expected ones, each as often as expected."""
     return counts.get(case, {}) != ONCE[case]
@@ -224,7 +251,7 @@ def selftest():
 
 
 def releases(version):
-    """Runs the four releases side by side and returns {case: {(trigger, abort): times}}."""
+    """Runs the four releases side by side. Returns {case: {(trigger, abort): times}} and {case: [(trigger, masked body)]}."""
     print(f"== first deploys on {version}", flush=True)
     kubectl("-n", NS, "delete", "rollouts,analysisruns,jobs", "--all", "--wait=true", "--timeout=50s")
     apply([FAILS, *(rollout(c, f"{version}-{c}-0") for c in STEPS)])
@@ -241,7 +268,7 @@ def releases(version):
         want = "Healthy" if COMPLETION[case] == "Promoted" else "Degraded"
         wait(f"{case} {want}", 240, lambda c=case, w=want: status(c).get("phase") == w)
     time.sleep(20)  # long enough for a repeat to show
-    counts = {}
+    counts, bodies = {}, {}
     beats = collections.Counter()
     for f in facts():
         release = f["body"].get("annotations", {}).get("hangar.io/release-id", "?")
@@ -255,6 +282,7 @@ def releases(version):
                 continue
             key = (f["trigger"], bool(f["body"]["status"]["abort"]))
             counts.setdefault(case, collections.Counter())[key] += 1
+            bodies.setdefault(case, []).append((f["trigger"], masked(f["body"], version)))
     counts = {c: dict(v) for c, v in counts.items()}
     for case in ONCE:
         got = counts.get(case, {})
@@ -262,7 +290,7 @@ def releases(version):
         (bad if wrong(counts, case) else ok)(f"{version} {case}: {text}")
         # One per 15 minutes; two when the window turned during the release.
         (ok if beats[case] <= 2 else bad)(f"{version} {case}: heartbeat x{beats[case]}")
-    return counts
+    return counts, {c: sorted(b) for c, b in bodies.items()}
 
 
 def durations(version):
@@ -293,18 +321,19 @@ def main():
                     help="break the ConfigMap on purpose; the test must then fail (the workflow's negative jobs)")
     args = ap.parse_args()
     selftest()
-    results = {}
+    results, bodies = {}, {}
     with tempfile.TemporaryDirectory() as tmp:
         rendered = {v: render(v, pathlib.Path(tmp) / v) for v in args.versions}
         support()
         for v in args.versions:
             install(v, rendered[v], args.broken)
-            results[v] = releases(v)
+            results[v], bodies[v] = releases(v)
             durations(v)
             counters(v)
     first, *rest = args.versions
     for v in rest:
         (ok if results[v] == results[first] else bad)(f"{v} sends the same facts as {first}")
+        same_bodies(first, v, bodies[first], bodies[v])
     print(f"== {len(problems)} problem(s)")
     return 1 if problems else 0
 
