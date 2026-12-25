@@ -32,9 +32,9 @@ v1.9.x has no such check. Before Hangar takes a version from 1.10 on, the issue 
 
 The count that would show it is the `rollouts-stress` workflow, run by hand with the new version: 12,000 scalings and pod
 replacements on it and on v1.11.0. It passes when no Rollout got stuck or stayed unhealthy on the new version, and v1.11.0
-did get stuck. Clean means a rate below about 1 in 4,000, not zero. On 2026-12-25 it counted 0 stuck in 12,000 on v1.9.3 and
-30 in 12,000 on v1.11.0 ([run](https://github.com/jfillman/apron/actions/runs/51764191083)). It can still miss a loop that
-starts more than about 4 seconds after a change, on a Rollout that is Healthy by then.
+did get stuck. Clean means a rate below about 1 in 4,000 for the hangs it can see, not zero. It can't see a loop that starts
+more than about 4 seconds after a change, on a Rollout that is Healthy by then. On 2026-12-25 it counted 0 stuck in 12,000 on
+v1.9.3 and 30 in 12,000 on v1.11.0 ([run](https://github.com/jfillman/apron/actions/runs/51764191083)).
 
 ## Upgrading (a new version)
 
