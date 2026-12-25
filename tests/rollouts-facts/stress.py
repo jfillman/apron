@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """TEMPORARY: how often does a Rollout get stuck on "stale cache" (argo-rollouts#5316), and does the cause fit?
 
-  stress.py VERSION off|normal|doubled ROUNDS [churn]
+  stress.py VERSION off|normal|doubled ROUNDS [churn|heal]
+
+`heal` is churn until the first stuck Rollout, which is then left alone for up to 40 minutes: does the heartbeat free it?
 
 Each round releases 20 Rollouts at once. With `churn` nothing is released after the first round: a round scales every
 Rollout (2 to 3 replicas and back) or deletes one of its pods, the ordinary status changes outside a release. A watch records every version of every Rollout, so a stuck one shows the order in
@@ -115,7 +117,7 @@ def churn(rnd):
 
 def main():
     version, notify, rounds = sys.argv[1], sys.argv[2], int(sys.argv[3])
-    churning = sys.argv[4:] == ["churn"]
+    churning, heal = sys.argv[4:] in (["churn"], ["heal"]), sys.argv[4:] == ["heal"]
     broken = "doubled" if notify == "doubled" else None
     with tempfile.TemporaryDirectory() as tmp:
         comp = run.render("v1.11.0" if version not in run.MANIFEST else version, pathlib.Path(tmp) / version)
@@ -144,6 +146,14 @@ def main():
             left = {n: json.loads(kubectl("-n", NS, "get", "rollout", n, "-o", "json")) for n in looping()}
         for name, d in left.items():
             lines = stale_lines(name, 20)
+            if lines >= 50 and heal:
+                print(f"round {rnd}: {name} STUCK, left alone. Last versions: {history.get(name, [])[-4:]}", flush=True)
+                t = time.time()
+                while name in looping() and time.time() - t < 2400:
+                    time.sleep(5)
+                state = "STILL STUCK" if name in looping() else "free again"
+                print(f"== HEAL {name}: {state} after {time.time() - t:.0f} s. Versions since: {history.get(name, [])[-8:]}")
+                return
             if lines >= 50:
                 stuck += 1
                 show(rnd, name, d, lines)
