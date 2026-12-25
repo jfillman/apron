@@ -29,6 +29,10 @@ never in 12,000 of each with notifications off. Any write to the Rollout, such a
 v1.9.x has no such check. Before Hangar takes a version from 1.10 on, the issue needs a fix in it, and
 `tests/rollouts-facts` has to pass on it. That test runs only a few releases, so it would not show a hang this rare.
 
+The count that would show it is the `rollouts-stress` workflow, run by hand with the new version: 12,000 scalings and pod
+replacements on it and on v1.11.0. It passes when the new version never got stuck and v1.11.0 did. Clean means a rate
+below about 1 in 4,000, not zero.
+
 ## Upgrading (a new version)
 
 1. Download the release asset: `curl -fsSL -o up.yaml https://github.com/argoproj/argo-rollouts/releases/download/<tag>/install.yaml`
