@@ -1,0 +1,66 @@
+# The release facts Argo Rollouts sends to glidepath-relay, on 1.9.1 and 1.9.3 (tests/rollouts-facts/run.py says how).
+# Runs when the Rollouts component, the renderer or the test itself changes, and by hand.
+name: rollouts-facts
+on:
+  pull_request:
+    paths: &paths
+      - templates/10-crds-operators/argo-rollouts/**
+      - hack/render.py
+      - hack/apronlib.py
+      - hack/new_cluster.py
+      - tests/rollouts-facts/**
+      - .github/workflows/rollouts-facts.yaml
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: rollouts-facts-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  facts:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: "same facts on 1.9.1 and 1.9.3", broken: "", expect: ""}
+          - {name: "negative: a fact is missing", broken: missing, expect: "FAIL v1[.]9[.]3 pause: fact-healthy x[0-9]+, fact-progressing x[0-9]+$"}
+          - {name: "negative: facts arrive twice", broken: doubled, expect: "FAIL v1[.]9[.]3 facts sent more than once: (1[1-9]|[2-9][0-9]) "}
+    timeout-minutes: 30
+    env:
+      KIND_VERSION: v0.32.0
+      KIND_SHA256: 50030de23cf40a18505f20426f6a8506bedf13c6e509244bd1fa9463721b0f54
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install pyyaml
+      - name: kind (pinned, checksummed)
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/bin"
+          curl -fsSL -o "${RUNNER_TEMP}/bin/kind" "https://github.com/kubernetes-sigs/kind/releases/download/${KIND_VERSION}/kind-linux-amd64"
+          echo "${KIND_SHA256}  ${RUNNER_TEMP}/bin/kind" | sha256sum -c -
+          chmod +x "${RUNNER_TEMP}/bin/kind"
+          "${RUNNER_TEMP}/bin/kind" create cluster --name facts --wait 120s
+      - name: facts on 1.9.1, then 1.9.3
+        if: matrix.broken == ''
+        run: python3 tests/rollouts-facts/run.py
+      # The ConfigMap is broken on purpose: this job passes only when the test fails and says which fact is wrong. The
+      # expected line is a pattern, because the controller may send any fact once more by itself.
+      - name: the test fails on a broken ConfigMap
+        if: matrix.broken != ''
+        env:
+          BROKEN: ${{ matrix.broken }}
+          EXPECT: ${{ matrix.expect }}
+        run: |
+          set -uo pipefail
+          rc=0
+          python3 tests/rollouts-facts/run.py --break "${BROKEN}" v1.9.3 2>&1 | tee "${RUNNER_TEMP}/out" || rc=$?
+          if [ "${rc}" -eq 0 ]; then echo "::error::the test passed with a broken ConfigMap (${BROKEN})"; exit 1; fi
+          grep -qE -- "${EXPECT}" "${RUNNER_TEMP}/out" || { echo "::error::the test failed, but not with: ${EXPECT}"; exit 1; }
