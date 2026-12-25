@@ -130,6 +130,11 @@ echo "$!" >"${WORK}/git-http.pid"
 for _ in 1 2 3 4 5 6 7 8 9 10; do GIT_SSL_NO_VERIFY=1 git ls-remote "${REPO_URL}" >/dev/null 2>&1 && break; sleep 1; done
 GIT_SSL_NO_VERIFY=1 git ls-remote "${REPO_URL}" refs/heads/main
 
+# The runner, not the render: some GitHub runners have a listener of their own on 127.0.0.2:443, and kind's default (every
+# address) cannot publish 443 beside it (runs 51780280099 and 51831590639). This test reaches the cluster at 127.0.0.1 only.
+yq -i '(.nodes[].extraPortMappings[] | .listenAddress) = "127.0.0.1"' "${REPO}/hack/kind-config.yaml"
+publish "kind ports on 127.0.0.1 only (CI runner)"
+
 # Capacity, not the render: the dev profile requests about 11 CPUs (one 11-CPU lab node ran at 99%), and a GitHub runner has
 # 4. Each kind node reports the runner's CPUs, so FRESH_WORKERS worker nodes (default 3) let the scheduler place what the
 # render asks for. Only the kind config's node list changes; nothing Argo CD syncs does.
