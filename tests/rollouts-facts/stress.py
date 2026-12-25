@@ -98,7 +98,7 @@ def show(rnd, name, d, lines):
     print(f"    after an annotation: {'still stuck' if name in unfinished() else f'Healthy in {time.time() - t:.0f} s'}", flush=True)
 
 
-def churn(rnd):
+def churn(rnd, tracked):
     names = [f"s{i}" for i in range(N)]
     if rnd % 2:
         pods = json.loads(kubectl("-n", NS, "get", "pods", "-o", "json"))["items"]
@@ -109,7 +109,7 @@ def churn(rnd):
         kubectl("-n", NS, "delete", "pod", "--wait=false", *(first[n] for n in names if n in first))
         return
     replicas = 3 if rnd % 4 else 2
-    apply = [ro(i, 0, True) for i in range(N)]
+    apply = [ro(i, 0, tracked) for i in range(N)]
     for d in apply:
         d["spec"]["replicas"] = replicas
     run.apply(apply)
@@ -132,7 +132,7 @@ def main():
     began = time.time()
     for rnd in range(rounds):
         if churning and rnd:
-            churn(rnd)
+            churn(rnd, notify != "off")
         else:
             run.apply([ro(i, rnd, notify != "off") for i in range(N)])
         time.sleep(2)
