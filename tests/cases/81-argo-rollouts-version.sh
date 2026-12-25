@@ -30,7 +30,7 @@ for V in v1.10.2 v1.11.0; do
   new "${TMP}/ro-${V}" dev hangar-dev kiac --repo-url https://github.com/acme/gitops-cluster-hangar-dev --scm-owner acme --tower-cluster hangar-prod \
     --set components.argoRollouts.version=${V}
   if OUT="$(python3 hack/check.py --cluster "${TMP}/ro-${V}/cluster.yaml" 2>&1)"; then bad "${V} passes check"
-  elif grep -q "argoRollouts.version must be one of" <<<"${OUT}"; then ok "${V} is refused"; else bad "${V} is refused for another reason"; fi
+  elif grep -q "argoRollouts.version must be one of.*argo-rollouts/issues/5316" <<<"${OUT}"; then ok "${V} is refused, with the reason"; else bad "${V} is refused for another reason"; fi
 done
 # The digest check: a vendored manifest whose controller image has only a tag is refused.
 mkdir -p "${TMP}/ro-tag/v1.9.3"

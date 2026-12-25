@@ -174,10 +174,12 @@ def certmanager_dns01_problems(v):
 
 # The vendored Argo Rollouts versions (templates/10-crds-operators/argo-rollouts/, see ROLLOUTS_FILES). v1.9.1 is
 # the legacy one (hangar-prod's default until RO-4) and keeps its upstream tag; every later one pins by digest.
-# v1.10.x and v1.11.0 are left out on purpose: they can leave a Rollout stuck (argo-rollouts#5316, docs/argo-rollouts.md).
 ROLLOUTS_VERSIONS = ("v1.9.1", "v1.9.3")
 ROLLOUTS_DEFAULT_VERSION = "v1.9.1"
 ROLLOUTS_TAG_ONLY = ("v1.9.1",)
+# Refused with a reason, not only as unknown. To take a version from 1.10 on: it must contain a fix for #5316, and
+# tests/rollouts-facts must pass on it (docs/argo-rollouts.md).
+ROLLOUTS_HANGS = ("v1.10.", "v1.11.0")
 # v1.9.1 stays where it was (so hangar-prod's rendered path does not move); later versions get their own directory.
 ROLLOUTS_FILES = {"v1.9.1": "install.yaml", "v1.9.3": "v1.9.3/install.yaml"}
 ROLLOUTS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -990,7 +992,10 @@ def violations(v, fleet=None, apron_root=None):
         ver = get(v, "components.argoRollouts.version", ROLLOUTS_DEFAULT_VERSION)
         if ver not in ROLLOUTS_VERSIONS:
             add(f"components.argoRollouts.version must be one of {', '.join(ROLLOUTS_VERSIONS)} (got {ver!r}): "
-                "each is a vendored manifest under templates/10-crds-operators/argo-rollouts/")
+                "each is a vendored manifest under templates/10-crds-operators/argo-rollouts/"
+                + ("; this one can leave a Rollout with notifications stuck, so wait for a version that fixes "
+                   "https://github.com/argoproj/argo-rollouts/issues/5316 (docs/argo-rollouts.md)"
+                   if str(ver).startswith(ROLLOUTS_HANGS) else ""))
     out.extend(rollouts_digest_problems(
         os.path.join(apron_root, "templates", "10-crds-operators", "argo-rollouts") if apron_root else ROLLOUTS_DIR))
 
