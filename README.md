@@ -537,7 +537,7 @@ wait Job runs in the tenant's namespace and is not a Flight image.
 On the cluster that runs the core (`hangar-dev`), `clearance.foreignServiceAccounts`, `clearance.extraProviders`,
 `clearance.verifiers` and `clearance.feedReaders` admit the protected cluster's agent, repo-server and wait Job;
 `feedReaders` also opens the plugin's and wait Job's `POST /v1/clearances`, `GET /v1/clearances/<id>` and `GET /v1/clearances/<id>/wait`, the agent's `/v1/records` and `/v1/breakglass` routes, and its protection calls (`GET /v1/protection`,
-`PUT /v1/protection/<cluster>`, the annotation opt-in): the core takes a report only from the principal a provider's `protection`
+`PUT /v1/protection/<cluster>`, the annotation opt-in) and grant reports (`PUT /v1/grant-reports/<cluster>`, Clearance 0.76.0: they let a wait Job finish as soon as its change is granted): the core takes a report only from the principal a provider's `protection`
 entry pairs with that exact cluster.
 
 On a cluster that runs the core and holds the fleet's `clusters.yaml` (the hub), the trusted clusters need no hand-written list: each fleet record with `clearance: {gate: true}` renders a `foreignClusters` entry (Clearance 0.58.0+, `CLEARANCE_FOREIGN_CLUSTERS`) with its issuer, key set and the repo-server, agent and wait Job accounts, and Tower's cluster joins the list ([the fleet file](docs/clusters-file.md)). The hand-written `foreignServiceAccounts` still feeds Tower's entry (or the single `foreignCluster` where no record has the flag, the lab).

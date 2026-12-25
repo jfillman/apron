@@ -133,6 +133,14 @@ assert sorted(m) == [("Exact", "/v1/protection", "GET"), ("RegularExpression", "
 rx = re.compile(m[0][1] if m[0][0] == "RegularExpression" else m[1][1])
 assert rx.match("/v1/protection/hangar-prod") and not rx.match("/v1/protection/") and not rx.match("/v1/protection/a/b") and not rx.match("/v1/protection/Hangar")
 PY
+python3 - "${FR}" <<'PY' && ok "feedReaders: the gate route sends the agent's PUT /v1/grant-reports/<cluster> (a name) to the core, no other method" || bad "feedReaders: the grant-reports match is missing or wrong"
+import re, sys, yaml
+route = next(d for d in yaml.safe_load_all(open(sys.argv[1])) if d and d["metadata"]["name"] == "clearance-gate")
+m = [(x["path"]["type"], x["path"]["value"], x.get("method"), [b["name"] for b in r["backendRefs"]]) for r in route["spec"]["rules"] for x in r["matches"] if "grant-reports" in x["path"]["value"]]
+assert m == [("RegularExpression", "^/v1/grant-reports/[a-z0-9][a-z0-9-]*$", "PUT", ["clearance-core"])], m
+rx = re.compile(m[0][1])
+assert rx.match("/v1/grant-reports/hangar-prod") and not rx.match("/v1/grant-reports/") and not rx.match("/v1/grant-reports/a/b") and not rx.match("/v1/grant-reports/Hangar")
+PY
 python3 - "${FR}" <<'PY' && ok "feedReaders: the gate route sends the plugin's POST /v1/clearances (Exact) and GET /v1/clearances/<id>[/wait] to the core, no other method" || bad "feedReaders: the register/read/wait matches are missing or wrong"
 import re, sys, yaml
 route = next(d for d in yaml.safe_load_all(open(sys.argv[1])) if d and d["metadata"]["name"] == "clearance-gate")
@@ -143,6 +151,7 @@ assert rx.match("/v1/clearances/abc-1") and rx.match("/v1/clearances/abc-1/wait"
 PY
 if grep -q 'value: /v1/clearances}' "${LAB}/dev/55-clearance/clearance-config/routes.yaml"; then bad "no feedReaders: the gate route carries POST /v1/clearances"; else ok "no feedReaders: no register route on the gate host"; fi
 if grep -q '/v1/protection' "${LAB}/dev/55-clearance/clearance-config/routes.yaml"; then bad "no feedReaders: the gate route carries /v1/protection"; else ok "no feedReaders: no /v1/protection route (the render is as before)"; fi
+if grep -q '/v1/grant-reports' "${LAB}/dev/55-clearance/clearance-config/routes.yaml"; then bad "no feedReaders: the gate route carries /v1/grant-reports"; else ok "no feedReaders: no /v1/grant-reports route"; fi
 has "${TC}" '"name": "targets-hangar-dev", "version": "[0-9.]+", "principals": \["clearance-system/clearance-targets"\], "kinds": \[\], "targets": \["hangar-dev"\]' "targets (dev): the core registers its own publisher with the right to publish its own source only"
 has "${TC}" '"name": "targets-hangar-prod", "version": "[0-9.]+", "principals": \["hangar-prod/clearance-system/clearance-targets"\], "kinds": \[\], "targets": \["hangar-prod"\]' "targets (dev): and the remote publisher, for its source only"
 has "${TC}" 'serviceAccounts: \[.*"clearance-system/clearance-targets"\]' "targets (dev): the remote publisher's account is a foreign service account of the Tower cluster"
