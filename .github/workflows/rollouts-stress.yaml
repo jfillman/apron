@@ -1,0 +1,63 @@
+# Counts how often an Argo Rollouts version leaves a Rollout stuck (argo-rollouts#5316; tests/rollouts-facts/stress.py says
+# how), next to v1.11.0, which is known to. By hand only: run it before `apron check` allows a version from 1.10 on.
+# 8 jobs, 4 at a time: 36 minutes in all on 2026-12-25 (v1.9.3: 0 stuck in 12,000 changes, v1.11.0: 15).
+name: rollouts-stress
+on:
+  workflow_dispatch:
+    inputs:
+      version: {description: "the version to judge, such as v1.11.1", required: true}
+      control: {description: "a version that is known to hang", default: v1.11.0}
+      rounds: {description: "rounds of 20 changes per job (4 jobs per version)", default: "150"}
+permissions:
+  contents: read
+jobs:
+  count:
+    name: ${{ matrix.role }} ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 4  # leave the account's other runners to everyone else's CI
+      matrix:
+        role: [version, control]
+        part: [1, 2, 3, 4]
+    timeout-minutes: 60
+    env:
+      KIND_VERSION: v0.32.0
+      KIND_SHA256: 50030de23cf40a18505f20426f6a8506bedf13c6e509244bd1fa9463721b0f54
+      VERSION: ${{ matrix.role == 'version' && inputs.version || inputs.control }}
+      ROUNDS: ${{ inputs.rounds }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install pyyaml
+      - name: kind (pinned, checksummed)
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/bin"
+          curl -fsSL -o "${RUNNER_TEMP}/bin/kind" "https://github.com/kubernetes-sigs/kind/releases/download/${KIND_VERSION}/kind-linux-amd64"
+          echo "${KIND_SHA256}  ${RUNNER_TEMP}/bin/kind" | sha256sum -c -
+          chmod +x "${RUNNER_TEMP}/bin/kind"
+          "${RUNNER_TEMP}/bin/kind" create cluster --name facts --wait 120s
+      - run: python3 tests/rollouts-facts/stress.py "${VERSION}" "${ROUNDS}" "${RUNNER_TEMP}/count.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: count-${{ matrix.role }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/count.json
+  judge:
+    needs: count
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install pyyaml
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/counts
+      - env:
+          NEW: ${{ inputs.version }}
+          CONTROL: ${{ inputs.control }}
+        run: python3 tests/rollouts-facts/stress.py judge "${RUNNER_TEMP}/counts" "${NEW}" "${CONTROL}" 12000
