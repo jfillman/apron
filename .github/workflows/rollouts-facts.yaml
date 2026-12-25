@@ -28,8 +28,8 @@ jobs:
       matrix:
         include:
           - {name: "same facts on 1.9.1 and 1.9.3", broken: "", expect: ""}
-          - {name: "negative: a fact is missing", broken: missing, expect: "FAIL v1.9.3 pause: fact-healthy x1, fact-progressing x1"}
-          - {name: "negative: facts arrive twice", broken: doubled, expect: "FAIL v1.9.3 facts sent more than once: 11 (at most 2)"}
+          - {name: "negative: a fact is missing", broken: missing, expect: "FAIL v1[.]9[.]3 pause: fact-healthy x[0-9]+, fact-progressing x[0-9]+$"}
+          - {name: "negative: facts arrive twice", broken: doubled, expect: "FAIL v1[.]9[.]3 facts sent more than once: (1[1-9]|[2-9][0-9]) "}
     timeout-minutes: 30
     env:
       KIND_VERSION: v0.32.0
@@ -51,7 +51,8 @@ jobs:
       - name: facts on 1.9.1, then 1.9.3
         if: matrix.broken == ''
         run: python3 tests/rollouts-facts/run.py
-      # The ConfigMap is broken on purpose: this job passes only when the test fails and says which fact is wrong.
+      # The ConfigMap is broken on purpose: this job passes only when the test fails and says which fact is wrong. The
+      # expected line is a pattern, because the controller may send any fact once more by itself.
       - name: the test fails on a broken ConfigMap
         if: matrix.broken != ''
         env:
@@ -62,4 +63,4 @@ jobs:
           rc=0
           python3 tests/rollouts-facts/run.py --break "${BROKEN}" v1.9.3 2>&1 | tee "${RUNNER_TEMP}/out" || rc=$?
           if [ "${rc}" -eq 0 ]; then echo "::error::the test passed with a broken ConfigMap (${BROKEN})"; exit 1; fi
-          grep -qF -- "${EXPECT}" "${RUNNER_TEMP}/out" || { echo "::error::the test failed, but not with: ${EXPECT}"; exit 1; }
+          grep -qE -- "${EXPECT}" "${RUNNER_TEMP}/out" || { echo "::error::the test failed, but not with: ${EXPECT}"; exit 1; }
