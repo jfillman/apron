@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """TEMPORARY: how often does a Rollout get stuck on "stale cache" (argo-rollouts#5316), and does the cause fit?
 
-  stress.py VERSION off|normal|doubled ROUNDS
+  stress.py VERSION off|normal|doubled ROUNDS [churn]
 
-Each round releases 20 Rollouts at once. A watch records every version of every Rollout, so a stuck one shows the order in
+Each round releases 20 Rollouts at once. With `churn` nothing is released after the first round: a round scales every
+Rollout (2 to 3 replicas and back) or deletes one of its pods, the ordinary status changes outside a release. A watch records every version of every Rollout, so a stuck one shows the order in
 which the controller's status patch and the notification's annotation patch reached the API server.
 """
 import json
@@ -67,6 +68,13 @@ def unfinished():
     return out
 
 
+def looping():
+    """Rollouts the controller only requeues, whatever their status says."""
+    log = kubectl("-n", CTRL, "logs", "deploy/argo-rollouts", "--since=5s")
+    seen = re.findall(rf'stale cache.*?{NS}/(s\d+)\\"', log)
+    return {n for n in set(seen) if seen.count(n) >= 40}
+
+
 def stale_lines(name, since):
     log = kubectl("-n", CTRL, "logs", "deploy/argo-rollouts", f"--since={since}s")
     return sum(1 for x in log.splitlines() if "stale cache" in x and f'{NS}/{name}\\"' in x)
@@ -88,8 +96,26 @@ def show(rnd, name, d, lines):
     print(f"    after an annotation: {'still stuck' if name in unfinished() else f'Healthy in {time.time() - t:.0f} s'}", flush=True)
 
 
+def churn(rnd):
+    names = [f"s{i}" for i in range(N)]
+    if rnd % 2:
+        pods = json.loads(kubectl("-n", NS, "get", "pods", "-o", "json"))["items"]
+        first = {}
+        for p in pods:
+            if not p["metadata"].get("deletionTimestamp"):
+                first.setdefault(p["metadata"]["labels"]["app"], p["metadata"]["name"])
+        kubectl("-n", NS, "delete", "pod", "--wait=false", *(first[n] for n in names if n in first))
+        return
+    replicas = 3 if rnd % 4 else 2
+    apply = [ro(i, 0, True) for i in range(N)]
+    for d in apply:
+        d["spec"]["replicas"] = replicas
+    run.apply(apply)
+
+
 def main():
     version, notify, rounds = sys.argv[1], sys.argv[2], int(sys.argv[3])
+    churning = sys.argv[4:] == ["churn"]
     broken = "doubled" if notify == "doubled" else None
     with tempfile.TemporaryDirectory() as tmp:
         comp = run.render("v1.11.0" if version not in run.MANIFEST else version, pathlib.Path(tmp) / version)
@@ -103,13 +129,19 @@ def main():
     stuck = slow = 0
     began = time.time()
     for rnd in range(rounds):
-        run.apply([ro(i, rnd, notify != "off") for i in range(N)])
+        if churning and rnd:
+            churn(rnd)
+        else:
+            run.apply([ro(i, rnd, notify != "off") for i in range(N)])
         time.sleep(2)
         start = time.time()
         left = unfinished()
         while left and time.time() - start < 60:
             time.sleep(1)
             left = unfinished()
+        if churning and not left and looping():
+            time.sleep(20)
+            left = {n: json.loads(kubectl("-n", NS, "get", "rollout", n, "-o", "json")) for n in looping()}
         for name, d in left.items():
             lines = stale_lines(name, 20)
             if lines >= 50:
@@ -119,7 +151,7 @@ def main():
                 slow += 1
                 print(f"round {rnd}: {name} unfinished after 60 s, only {lines} stale-cache lines in 20 s: {d.get('status', {}).get('message')}")
     sent = len(run.facts())
-    print(f"== RESULT {version} {notify}: {rounds * N} releases, {stuck} stuck, {slow} otherwise slow, {sent} notifications logged, {time.time() - began:.0f} s")
+    print(f"== RESULT {version} {notify}: {rounds * N} {"status changes" if churning else "releases"}, {stuck} stuck, {slow} otherwise slow, {sent} notifications logged, {time.time() - began:.0f} s")
 
 
 if __name__ == "__main__":

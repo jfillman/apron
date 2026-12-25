@@ -7,31 +7,28 @@ permissions:
   contents: read
 jobs:
   stress:
-    name: ${{ matrix.version }} notifications ${{ matrix.notify }} ${{ matrix.i }}
+    name: ${{ matrix.version }} notifications ${{ matrix.notify }} ${{ matrix.mode }} ${{ matrix.i }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
+      max-parallel: 5  # leave the account's other runners to everyone else's CI
       matrix:
         include:
-          - {version: v1.11.0, notify: "off", i: 1}
-          - {version: v1.11.0, notify: "off", i: 2}
-          - {version: v1.11.0, notify: "off", i: 3}
-          - {version: v1.11.0, notify: "off", i: 4}
-          - {version: v1.11.0, notify: "off", i: 5}
-          - {version: v1.11.0, notify: "off", i: 6}
-          - {version: v1.11.0, notify: "normal", i: 1}
-          - {version: v1.11.0, notify: "normal", i: 2}
-          - {version: v1.11.0, notify: "normal", i: 3}
-          - {version: v1.11.0, notify: "normal", i: 4}
-          - {version: v1.11.0, notify: "normal", i: 5}
-          - {version: v1.11.0, notify: "normal", i: 6}
-          - {version: v1.11.0, notify: "doubled", i: 1}
-          - {version: v1.11.0, notify: "doubled", i: 2}
-          - {version: v1.11.0, notify: "doubled", i: 3}
-          - {version: v1.11.0, notify: "doubled", i: 4}
-          - {version: v1.11.0, notify: "doubled", i: 5}
-          - {version: v1.11.0, notify: "doubled", i: 6}
-          - {version: v1.10.2, notify: "doubled", i: 1}
+          - {version: v1.11.0, notify: "normal", i: 1, mode: ""}
+          - {version: v1.11.0, notify: "off", i: 1, mode: ""}
+          - {version: v1.11.0, notify: "doubled", i: 1, mode: ""}
+          - {version: v1.11.0, notify: "normal", i: 1, mode: "churn"}
+          - {version: v1.11.0, notify: "normal", i: 2, mode: ""}
+          - {version: v1.11.0, notify: "off", i: 2, mode: ""}
+          - {version: v1.11.0, notify: "doubled", i: 2, mode: ""}
+          - {version: v1.11.0, notify: "normal", i: 2, mode: "churn"}
+          - {version: v1.11.0, notify: "normal", i: 3, mode: ""}
+          - {version: v1.11.0, notify: "off", i: 3, mode: ""}
+          - {version: v1.11.0, notify: "doubled", i: 3, mode: ""}
+          - {version: v1.11.0, notify: "normal", i: 4, mode: ""}
+          - {version: v1.11.0, notify: "off", i: 4, mode: ""}
+          - {version: v1.11.0, notify: "doubled", i: 4, mode: ""}
+          - {version: v1.10.2, notify: "doubled", i: 1, mode: ""}
     timeout-minutes: 120
     env:
       KIND_VERSION: v0.32.0
@@ -50,4 +47,4 @@ jobs:
           echo "${KIND_SHA256}  ${RUNNER_TEMP}/bin/kind" | sha256sum -c -
           chmod +x "${RUNNER_TEMP}/bin/kind"
           "${RUNNER_TEMP}/bin/kind" create cluster --name facts --wait 120s
-      - run: python3 tests/rollouts-facts/stress.py ${{ matrix.version }} ${{ matrix.notify }} 150
+      - run: python3 tests/rollouts-facts/stress.py ${{ matrix.version }} ${{ matrix.notify }} 150 ${{ matrix.mode }}
