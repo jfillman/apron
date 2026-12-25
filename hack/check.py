@@ -174,11 +174,12 @@ def certmanager_dns01_problems(v):
 
 # The vendored Argo Rollouts versions (templates/10-crds-operators/argo-rollouts/, see ROLLOUTS_FILES). v1.9.1 is
 # the legacy one (hangar-prod's default until RO-4) and keeps its upstream tag; every later one pins by digest.
-ROLLOUTS_VERSIONS = ("v1.9.1", "v1.11.0")
+# v1.10.x and v1.11.0 are left out on purpose: they can leave a Rollout stuck (argo-rollouts#5316, docs/argo-rollouts.md).
+ROLLOUTS_VERSIONS = ("v1.9.1", "v1.9.3")
 ROLLOUTS_DEFAULT_VERSION = "v1.9.1"
 ROLLOUTS_TAG_ONLY = ("v1.9.1",)
 # v1.9.1 stays where it was (so hangar-prod's rendered path does not move); later versions get their own directory.
-ROLLOUTS_FILES = {"v1.9.1": "install.yaml", "v1.11.0": "v1.11.0/install.yaml"}
+ROLLOUTS_FILES = {"v1.9.1": "install.yaml", "v1.9.3": "v1.9.3/install.yaml"}
 ROLLOUTS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                             "templates", "10-crds-operators", "argo-rollouts")
 _ROLLOUTS_IMAGE = re.compile(r"^\s*-?\s*image:\s*(\S*argo-rollouts:\S+)\s*$", re.M)

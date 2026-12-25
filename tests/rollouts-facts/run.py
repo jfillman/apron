@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The release facts Argo Rollouts sends, on 1.9.1 and then 1.11.0, on one kind cluster.
+"""The release facts Argo Rollouts sends, on 1.9.1 and then 1.9.3, on one kind cluster.
 
 Hangar's notifications ConfigMap (rendered by Apron for a cluster that is not the control plane) tells the controller to
 POST a fact to glidepath-relay at each phase of a release. This test installs the rendered controller and ConfigMap with a
@@ -9,6 +9,11 @@ recorder in the relay's place, runs four releases, upgrades the controller in pl
   pause     a pause with no end, promoted by hand
   abort     aborted by hand at its pause
   failure   an AnalysisRun that fails, so the controller aborts by itself
+
+Then two more releases, with the controller's pod deleted while both are under way:
+
+  restart-paused       at its 60 s pause
+  restart-progressing  while its first new pod waits out minReadySeconds
 
 Each expected fact must arrive for its release and phase and no other, and both versions must send the same facts, with the
 same bodies once the Rollout's uid, pod hashes and version prefix are masked. The controller now and then sends a fact twice
@@ -41,7 +46,7 @@ import yaml
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 COMPONENT = "10-crds-operators/argo-rollouts"
-MANIFEST = {"v1.9.1": "install.yaml", "v1.11.0": "v1.11.0/install.yaml"}
+MANIFEST = {"v1.9.1": "install.yaml", "v1.9.3": "v1.9.3/install.yaml"}
 UPSTREAM = "https://github.com/argoproj/argo-rollouts/releases/download/{}/install.yaml"
 CLUSTER = "facts-test"
 NS = "facts"
@@ -55,8 +60,12 @@ ONCE = {
     "pause": {("fact-progressing", False): 1, ("fact-paused", False): 1, ("fact-healthy", False): 1},
     "abort": {("fact-progressing", False): 1, ("fact-paused", False): 1, ("fact-degraded", True): 1},
     "failure": {("fact-progressing", False): 1, ("fact-degraded", True): 1},
+    "restart-paused": {("fact-progressing", False): 1, ("fact-paused", False): 1, ("fact-healthy", False): 1},
+    "restart-progressing": {("fact-progressing", False): 1, ("fact-healthy", False): 1},
 }
-MAX_REPEATS = 2  # of 11 facts per version; a systematic doubling is far above it
+RESTARTS = ("restart-paused", "restart-progressing")
+CASES = tuple(c for c in ONCE if c not in RESTARTS)
+MAX_REPEATS = 2  # of 11 facts per version, and of 5 with the restart; a systematic doubling is far above it
 COMPLETION = {"success": "Promoted", "pause": "Promoted", "abort": "Aborted", "failure": "Aborted"}
 problems = []
 
@@ -143,6 +152,11 @@ def install(version, component, broken=None):
     wait(f"{version} controller", 240, lambda: controller_ready(version))
 
 
+def controller_pod():
+    pods = json.loads(kubectl("-n", CTRL, "get", "pods", "-l", "app.kubernetes.io/name=argo-rollouts", "-o", "json"))["items"]
+    return next((p["metadata"]["name"] for p in pods if not p["metadata"].get("deletionTimestamp")), None)
+
+
 def controller_ready(version):
     pods = [p for p in json.loads(kubectl("-n", CTRL, "get", "pods", "-l", "app.kubernetes.io/name=argo-rollouts", "-o", "json"))["items"]
             if not p["metadata"].get("deletionTimestamp")]
@@ -189,6 +203,8 @@ STEPS = {
     "pause": [{"setWeight": 50}, {"pause": {}}, {"setWeight": 100}],
     "abort": [{"setWeight": 50}, {"pause": {}}, {"setWeight": 100}],
     "failure": [{"setWeight": 50}, {"analysis": {"templates": [{"templateName": "always-fails"}]}}, {"setWeight": 100}],
+    "restart-paused": [{"setWeight": 50}, {"pause": {"duration": "60s"}}, {"setWeight": 100}],
+    "restart-progressing": [{"setWeight": 50}, {"setWeight": 100}],
 }
 FAILS = {
     "apiVersion": "argoproj.io/v1alpha1", "kind": "AnalysisTemplate", "metadata": {"name": "always-fails", "namespace": NS},
@@ -203,7 +219,7 @@ def rollout(case, release):
         "apiVersion": "argoproj.io/v1alpha1", "kind": "Rollout",
         "metadata": {"name": case, "namespace": NS, "labels": {"hangar.io/release-tracked": "true"},
                      "annotations": {"hangar.io/release-id": release, "hangar.io/app-namespace": NS}},
-        "spec": {"replicas": 2, "selector": {"matchLabels": {"app": case}},
+        "spec": {"replicas": 2, "minReadySeconds": 40 if case == "restart-progressing" else 0, "selector": {"matchLabels": {"app": case}},
                  "template": {"metadata": {"labels": {"app": case}, "annotations": {"release": release}},
                               "spec": {"terminationGracePeriodSeconds": 0, "containers": [{"name": "app", "image": PAUSE}]}},
                  "strategy": {"canary": {"steps": STEPS[case]}}},
@@ -238,7 +254,7 @@ def masked(body, version):
 
 
 def same_bodies(first, v, a, b):
-    for case in STEPS:
+    for case in a:
         pairs = list(itertools.zip_longest(a.get(case, []), b.get(case, [])))
         differ = [(x, y) for x, y in pairs if x != y]
         for x, y in differ:
@@ -270,33 +286,57 @@ def selftest():
                 bad(f"the judge accepts {case} without {key[0]}")
         if not wrong({case: {**got, ("fact-unknown", False): 1}}, case):
             bad(f"the judge accepts {case} with a fact it does not expect")
-    if repeats(ONCE) or repeats({c: {k: 2 for k in got} for c, got in ONCE.items()}) <= MAX_REPEATS:
+    if repeats(ONCE) or min(repeats({c: {k: 2 for k in ONCE[c]} for c in g}) for g in (CASES, RESTARTS)) <= MAX_REPEATS:
         bad("the judge accepts every fact twice")
 
 
-def releases(version):
-    """Runs the four releases side by side. Returns {case: {(trigger, abort)}} and {case: [((trigger, abort), masked body)]}, each fact once."""
+def restart_mid_release(version):
+    """Deletes the controller's pod while one release is at its pause and one waits for a new pod, and lets both finish."""
+    print(f"== the controller restarts in the middle of two releases on {version}", flush=True)
+    apply([rollout(c, f"{version}-{c}-1") for c in RESTARTS])
+    wait("restart-paused Paused", 60, lambda: status("restart-paused").get("phase") == "Paused")
+    wait("restart-progressing has a new pod", 30, lambda: status("restart-progressing").get("updatedReplicas"))
+    time.sleep(3)  # the facts for these phases go out before the controller goes
+    old = controller_pod()
+    start = time.time()
+    kubectl("-n", CTRL, "delete", "pod", old, "--wait=true", "--timeout=50s")
+    gone = time.time() - start
+    # The restart proves nothing unless both releases were still under way when the old controller was gone.
+    phases = [status(c).get("phase") for c in RESTARTS]
+    (ok if phases == ["Paused", "Progressing"] else bad)(f"{version} releases under way after the old controller stopped: {phases}")
+    wait(f"{version} new controller", 120, lambda: controller_ready(version) and controller_pod() != old)
+    print(f"       old controller gone after {gone:.0f} s, new one ready after {time.time() - start:.0f} s", flush=True)
+    for case in RESTARTS:
+        wait(f"{case} Healthy after the restart", 240, lambda c=case: status(c).get("phase") == "Healthy")
+        ok(f"{version} {case}: Healthy {time.time() - start:.0f} s after the restart")
+
+
+def releases(version, broken):
+    """Runs the releases. Returns {case: {(trigger, abort)}} and {case: [((trigger, abort), masked body)]}, each fact once."""
+    cases = CASES if broken else (*CASES, *RESTARTS)
     print(f"== first deploys on {version}", flush=True)
     kubectl("-n", NS, "delete", "rollouts,analysisruns,jobs", "--all", "--wait=true", "--timeout=50s")
-    apply([FAILS, *(rollout(c, f"{version}-{c}-0") for c in STEPS)])
-    for case in STEPS:
+    apply([FAILS, *(rollout(c, f"{version}-{c}-0") for c in cases)])
+    for case in cases:
         wait(f"{case} first deploy Healthy", 180, lambda c=case: status(c).get("phase") == "Healthy")
     print(f"== four releases on {version}", flush=True)
-    apply([rollout(c, f"{version}-{c}-1") for c in STEPS])
+    apply([rollout(c, f"{version}-{c}-1") for c in CASES])
     for case in ("pause", "abort"):
         wait(f"{case} Paused", 180, lambda c=case: status(c).get("phase") == "Paused")
     time.sleep(5)  # the pause's fact goes out before the next change
     patch_status("pause", {"pauseConditions": None})
     patch_status("abort", {"abort": True})
-    for case in STEPS:
+    for case in CASES:
         want = "Healthy" if COMPLETION[case] == "Promoted" else "Degraded"
         wait(f"{case} {want}", 240, lambda c=case, w=want: status(c).get("phase") == w)
+    if not broken:
+        restart_mid_release(version)
     time.sleep(20)  # long enough for a repeat to show
     counts, bodies = {}, {}
     beats = collections.Counter()
     for f in facts():
         release = f["body"].get("annotations", {}).get("hangar.io/release-id", "?")
-        for case in STEPS:
+        for case in cases:
             if release != f"{version}-{case}-1":
                 continue
             if f["path"] != f"/facts/{CLUSTER}" or not f["auth"]:
@@ -308,7 +348,7 @@ def releases(version):
             counts.setdefault(case, collections.Counter())[key] += 1
             bodies.setdefault(case, []).append((key, masked(f["body"], version)))
     counts = {c: dict(v) for c, v in counts.items()}
-    for case in ONCE:
+    for case in cases:
         got = counts.get(case, {})
         text = ", ".join(f"{t}{' (abort)' if a else ''} x{n}" for (t, a), n in sorted(got.items())) or "none"
         (bad if wrong(counts, case) else ok)(f"{version} {case}: {text}")
@@ -319,8 +359,9 @@ def releases(version):
                 bad(f"{version} {case}: {key[0]} arrived with different bodies")
         # One per 15 minutes; two when the window turned during the release.
         (ok if beats[case] <= 2 else bad)(f"{version} {case}: heartbeat x{beats[case]}")
-    n = repeats(counts)
-    (ok if n <= MAX_REPEATS else bad)(f"{version} facts sent more than once: {n} (at most {MAX_REPEATS})")
+    for what, group in (("", CASES), (" around the restart", RESTARTS))[:1 if broken else 2]:
+        n = repeats({c: counts.get(c, {}) for c in group})
+        (ok if n <= MAX_REPEATS else bad)(f"{version} facts sent more than once{what}: {n} (at most {MAX_REPEATS})")
     return {c: set(got) for c, got in counts.items()}, {c: sorted(set(b)) for c, b in bodies.items()}
 
 
@@ -347,7 +388,7 @@ def counters(version):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("versions", nargs="*", default=["v1.9.1", "v1.11.0"])
+    ap.add_argument("versions", nargs="*", default=["v1.9.1", "v1.9.3"])
     ap.add_argument("--break", dest="broken", choices=["missing", "doubled"],
                     help="break the ConfigMap on purpose; the test must then fail (the workflow's negative jobs)")
     args = ap.parse_args()
@@ -358,7 +399,7 @@ def main():
         support()
         for v in args.versions:
             install(v, rendered[v], args.broken)
-            results[v], bodies[v] = releases(v)
+            results[v], bodies[v] = releases(v, args.broken)
             durations(v)
             counters(v)
     first, *rest = args.versions

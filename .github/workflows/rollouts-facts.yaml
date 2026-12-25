@@ -1,4 +1,4 @@
-# The release facts Argo Rollouts sends to glidepath-relay, on 1.9.1 and 1.11.0 (tests/rollouts-facts/run.py says how).
+# The release facts Argo Rollouts sends to glidepath-relay, on 1.9.1 and 1.9.3 (tests/rollouts-facts/run.py says how).
 # Runs when the Rollouts component, the renderer or the test itself changes, and by hand.
 name: rollouts-facts
 on:
@@ -11,7 +11,7 @@ on:
       - tests/rollouts-facts/**
       - .github/workflows/rollouts-facts.yaml
   push:
-    branches: [main, rollouts-facts-test]
+    branches: [main]
     paths: *paths
   workflow_dispatch:
 permissions:
@@ -27,12 +27,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: "same facts on 1.9.1 and 1.11.0", broken: "", expect: ""}
-          - {name: "negative: a fact is missing", broken: missing, expect: "FAIL v1.11.0 pause: fact-healthy x1, fact-progressing x1"}
-          - {name: "negative: facts arrive twice", broken: doubled, expect: "FAIL v1.11.0 facts sent more than once: 11 (at most 2)"}
-          - {name: "TEMPORARY 1.9.3 against 1.9.1, 1", broken: "", expect: "", versions: "v1.9.1 v1.9.3"}
-          - {name: "TEMPORARY 1.9.3 against 1.9.1, 2", broken: "", expect: "", versions: "v1.9.1 v1.9.3"}
-          - {name: "TEMPORARY 1.9.3 against 1.9.1, 3", broken: "", expect: "", versions: "v1.9.1 v1.9.3"}
+          - {name: "same facts on 1.9.1 and 1.9.3", broken: "", expect: ""}
+          - {name: "negative: a fact is missing", broken: missing, expect: "FAIL v1.9.3 pause: fact-healthy x1, fact-progressing x1"}
+          - {name: "negative: facts arrive twice", broken: doubled, expect: "FAIL v1.9.3 facts sent more than once: 11 (at most 2)"}
     timeout-minutes: 30
     env:
       KIND_VERSION: v0.32.0
@@ -51,9 +48,9 @@ jobs:
           echo "${KIND_SHA256}  ${RUNNER_TEMP}/bin/kind" | sha256sum -c -
           chmod +x "${RUNNER_TEMP}/bin/kind"
           "${RUNNER_TEMP}/bin/kind" create cluster --name facts --wait 120s
-      - name: facts on 1.9.1, then 1.11.0
+      - name: facts on 1.9.1, then 1.9.3
         if: matrix.broken == ''
-        run: python3 tests/rollouts-facts/run.py ${{ matrix.versions }}
+        run: python3 tests/rollouts-facts/run.py
       # The ConfigMap is broken on purpose: this job passes only when the test fails and says which fact is wrong.
       - name: the test fails on a broken ConfigMap
         if: matrix.broken != ''
@@ -63,6 +60,6 @@ jobs:
         run: |
           set -uo pipefail
           rc=0
-          python3 tests/rollouts-facts/run.py --break "${BROKEN}" v1.11.0 2>&1 | tee "${RUNNER_TEMP}/out" || rc=$?
+          python3 tests/rollouts-facts/run.py --break "${BROKEN}" v1.9.3 2>&1 | tee "${RUNNER_TEMP}/out" || rc=$?
           if [ "${rc}" -eq 0 ]; then echo "::error::the test passed with a broken ConfigMap (${BROKEN})"; exit 1; fi
           grep -qF -- "${EXPECT}" "${RUNNER_TEMP}/out" || { echo "::error::the test failed, but not with: ${EXPECT}"; exit 1; }

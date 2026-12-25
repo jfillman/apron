@@ -4,33 +4,37 @@
 # needs: lab
 echo "== 81. argo-rollouts: components.argoRollouts.version picks the vendored manifest (RO-3)"
 AR=10-crds-operators/argo-rollouts
-DIGEST=sha256:33929dffd2f74bb328e16b0575c821a5afcee0c032465145b6ffd2ba491212fb
-# Default (the lab pair): v1.9.1, in its original place, tag only, no recursion, no v1.11.0 directory.
+DIGEST=sha256:d7babc830430e74443c82d28b2831f91ca2c84c64d849ff66cf0d26932cd4544
+# Default (the lab pair): v1.9.1, in its original place, tag only, no recursion, no v1.9.3 directory.
 for D in "${LAB}/dev" "${LAB}/prod"; do
   has "${D}/${AR}/install.yaml" 'image: quay.io/argoproj/argo-rollouts:v1.9.1$' "default (${D##*/}): v1.9.1 controller"
-  if [ -e "${D}/${AR}/v1.11.0" ] || grep -q 'recurse' "${D}/${AR}/application.yaml"; then bad "default (${D##*/}): v1.11.0 rendered"; else ok "default (${D##*/}): no v1.11.0 directory, no recursion"; fi
+  if [ -e "${D}/${AR}/v1.9.3" ] || grep -q 'recurse' "${D}/${AR}/application.yaml"; then bad "default (${D##*/}): v1.9.3 rendered"; else ok "default (${D##*/}): no v1.9.3 directory, no recursion"; fi
 done
-# v1.11.0: its own directory, the digest, recursion, and the v1.9.1 file gone.
-new "${TMP}/ro111" dev hangar-dev kiac --repo-url https://github.com/acme/gitops-cluster-hangar-dev --scm-owner acme --tower-cluster hangar-prod \
-  --set components.argoRollouts.version=v1.11.0
-render_ok "${TMP}/ro111" "argo-rollouts v1.11.0"
-python3 hack/check.py --cluster "${TMP}/ro111/cluster.yaml" >/dev/null && ok "v1.11.0 passes check" || bad "v1.11.0 fails check"
-has "${TMP}/ro111/${AR}/v1.11.0/install.yaml" "image: quay.io/argoproj/argo-rollouts:v1.11.0@${DIGEST}\$" "v1.11.0: controller pinned by digest"
-has "${TMP}/ro111/${AR}/application.yaml" '^      recurse: true$' "v1.11.0: the Application recurses into the version directory"
-if [ -e "${TMP}/ro111/${AR}/install.yaml" ]; then bad "v1.11.0: v1.9.1 install.yaml also rendered"; else ok "v1.11.0: v1.9.1 install.yaml not rendered"; fi
-has "${TMP}/ro111/${AR}/v1.11.0/install.yaml" 'cpu: 100m' "v1.11.0: controller requests patch kept"
-has "${TMP}/ro111/${AR}/v1.11.0/install.yaml" 'name: argo-rollouts-notification-secret' "v1.11.0 on the control plane: the notification Secret is kept (isControlPlane)"
+# v1.9.3: its own directory, the digest, recursion, and the v1.9.1 file gone.
+new "${TMP}/ro193" dev hangar-dev kiac --repo-url https://github.com/acme/gitops-cluster-hangar-dev --scm-owner acme --tower-cluster hangar-prod \
+  --set components.argoRollouts.version=v1.9.3
+render_ok "${TMP}/ro193" "argo-rollouts v1.9.3"
+python3 hack/check.py --cluster "${TMP}/ro193/cluster.yaml" >/dev/null && ok "v1.9.3 passes check" || bad "v1.9.3 fails check"
+has "${TMP}/ro193/${AR}/v1.9.3/install.yaml" "image: quay.io/argoproj/argo-rollouts:v1.9.3@${DIGEST}\$" "v1.9.3: controller pinned by digest"
+has "${TMP}/ro193/${AR}/application.yaml" '^      recurse: true$' "v1.9.3: the Application recurses into the version directory"
+if [ -e "${TMP}/ro193/${AR}/install.yaml" ]; then bad "v1.9.3: v1.9.1 install.yaml also rendered"; else ok "v1.9.3: v1.9.1 install.yaml not rendered"; fi
+has "${TMP}/ro193/${AR}/v1.9.3/install.yaml" 'cpu: 100m' "v1.9.3: controller requests patch kept"
+has "${TMP}/ro193/${AR}/v1.9.3/install.yaml" 'name: argo-rollouts-notification-secret' "v1.9.3 on the control plane: the notification Secret is kept (isControlPlane)"
 # A cluster.yaml that still says `argoRollouts: true` keeps v1.9.1; an unknown version is refused.
 new "${TMP}/ro-bool" dev hangar-dev kiac --repo-url https://github.com/acme/gitops-cluster-hangar-dev --scm-owner acme --tower-cluster hangar-prod \
   --set components.argoRollouts=true
 render_ok "${TMP}/ro-bool" "argoRollouts: true"
 has "${TMP}/ro-bool/${AR}/install.yaml" 'image: quay.io/argoproj/argo-rollouts:v1.9.1$' "argoRollouts: true: v1.9.1"
-new "${TMP}/ro-bad" dev hangar-dev kiac --repo-url https://github.com/acme/gitops-cluster-hangar-dev --scm-owner acme --tower-cluster hangar-prod \
-  --set components.argoRollouts.version=v1.10.2
-if python3 hack/check.py --cluster "${TMP}/ro-bad/cluster.yaml" >/dev/null 2>&1; then bad "an unvendored version passes check"; else ok "an unvendored version is refused"; fi
+# v1.10.2 and v1.11.0 can leave a Rollout stuck (argo-rollouts#5316, docs/argo-rollouts.md), so neither may be chosen.
+for V in v1.10.2 v1.11.0; do
+  new "${TMP}/ro-${V}" dev hangar-dev kiac --repo-url https://github.com/acme/gitops-cluster-hangar-dev --scm-owner acme --tower-cluster hangar-prod \
+    --set components.argoRollouts.version=${V}
+  if OUT="$(python3 hack/check.py --cluster "${TMP}/ro-${V}/cluster.yaml" 2>&1)"; then bad "${V} passes check"
+  elif grep -q "argoRollouts.version must be one of" <<<"${OUT}"; then ok "${V} is refused"; else bad "${V} is refused for another reason"; fi
+done
 # The digest check: a vendored manifest whose controller image has only a tag is refused.
-mkdir -p "${TMP}/ro-tag/v1.11.0"
-sed "s#@${DIGEST}##" "templates/${AR}/v1.11.0/install.yaml" > "${TMP}/ro-tag/v1.11.0/install.yaml"
+mkdir -p "${TMP}/ro-tag/v1.9.3"
+sed "s#@${DIGEST}##" "templates/${AR}/v1.9.3/install.yaml" > "${TMP}/ro-tag/v1.9.3/install.yaml"
 if python3 -I -c "
 import sys; sys.path.insert(0, 'hack')
 import check
@@ -46,4 +50,4 @@ if python3 -I -c "
 import sys; sys.path.insert(0, 'hack')
 import check
 p = check.rollouts_digest_problems(sys.argv[1])
-sys.exit(0 if any('missing' in x and 'v1.11.0' in x for x in p) else 1)" "${TMP}/ro-missing"; then ok "a missing v1.11.0 manifest is refused"; else bad "a missing v1.11.0 manifest passes the check"; fi
+sys.exit(0 if any('missing' in x and 'v1.9.3' in x for x in p) else 1)" "${TMP}/ro-missing"; then ok "a missing v1.9.3 manifest is refused"; else bad "a missing v1.9.3 manifest passes the check"; fi

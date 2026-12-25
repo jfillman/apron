@@ -12,11 +12,22 @@ when no release is mid-rollout.
 | Version | File | Controller image |
 |---|---|---|
 | `v1.9.1` (default) | `install.yaml` | `quay.io/argoproj/argo-rollouts:v1.9.1` (tag only; the legacy pin) |
-| `v1.11.0` | `v1.11.0/install.yaml` | `quay.io/argoproj/argo-rollouts:v1.11.0@sha256:33929dffd2f74bb328e16b0575c821a5afcee0c032465145b6ffd2ba491212fb` (multi-arch index digest) |
+| `v1.9.3` | `v1.9.3/install.yaml` | `quay.io/argoproj/argo-rollouts:v1.9.3@sha256:d7babc830430e74443c82d28b2831f91ca2c84c64d849ff66cf0d26932cd4544` (multi-arch index digest) |
 
 A cluster that sets `components.argoRollouts: true` and no version gets v1.9.1. `apron check` refuses any other
 version and refuses a vendored version (other than v1.9.1) whose controller image has no `@sha256:` digest. For
-v1.11.0, the upstream asset's sha256 is `8ba1b15e22b4d1a38b12893af295fa803a925ac456aac8dda97f7149fdddcffc`.
+v1.9.3, the upstream asset's sha256 is `b9c9a1f6e022c15bd56e67f87f93e94ce898c63b5f759db99455e44bf377f00e`.
+
+## Not v1.10.x or v1.11.0: they can leave a Rollout stuck
+
+On v1.10.2 and v1.11.0 a Rollout with notifications can stop: the controller logs `requeuing rollout due to stale cache`
+about 10 times a second and does nothing more for it, sometimes while the Rollout looks Healthy
+([argo-rollouts#5316](https://github.com/argoproj/argo-rollouts/issues/5316), no fix as of 2026-12-25). On kind, with
+Hangar's notifications, v1.11.0 did so 8 times in 12,000 scalings and pod replacements and once in 12,000 releases, and
+never in 12,000 of each with notifications off. Any write to the Rollout, such as an annotation, freed it.
+
+v1.9.x has no such check. Before Hangar takes a version from 1.10 on, the issue needs a fix in it, and
+`tests/rollouts-facts` has to pass on it. That test runs only a few releases, so it would not show a hang this rare.
 
 ## Upgrading (a new version)
 
@@ -50,12 +61,12 @@ Application object must be updated before its sync can see `<tag>/install.yaml`.
 2. Never sync this Application with prune. In that state a prune deletes the Rollouts CRDs, and with them every Rollout
    on the cluster.
 
-## What 1.9.1 to 1.11.0 changes for operators
+## What 1.9.1 to 1.9.3 changes
 
-- **Controller ClusterRole:** adds `create` and `delete` on `apisixroutes`.
-- **CRDs:** new fields, among them `status.duration` on Rollouts. Nothing Hangar uses is removed.
-- **Web metric provider:** it now evaluates empty and non-JSON response bodies. Check any AnalysisTemplate that uses
-  the `web` provider.
+- **Manifest:** only the controller image. The CRDs and roles are the same as in v1.9.1.
+- **Controller:** a change to how its workers shut down, a dashboard fix, and Go and dependency updates.
+- **Facts:** the same facts with the same bodies, also when the controller restarts in the middle of a release
+  (`tests/rollouts-facts/run.py`).
 
 ## Local patches to the vendored file
 
@@ -67,7 +78,7 @@ Exactly two, both applied to every vendored version:
 2. The controller container gets `resources.requests` `cpu: 100m`, `memory: 128Mi` (upstream sets only an
    ephemeral-storage limit).
 
-v1.11.0 additionally rewrites the controller image line to add the digest (it is the pin, not a behavior patch).
+v1.9.3 additionally rewrites the controller image line to add the digest (it is the pin, not a behavior patch).
 
 ## The notifications ConfigMap is Hangar's
 
