@@ -81,7 +81,7 @@ def render(version, out):
     return out / COMPONENT
 
 
-def for_recorder(path):
+def for_recorder(path, broken=None):
     """Hangar's ConfigMap with two changes: the relay's address, and the trigger's name in the URL's query.
 
     A heartbeat's body is the same as a phase fact's, so without the name the two cannot be told apart. Conditions, oncePer
@@ -101,13 +101,21 @@ def for_recorder(path):
             raise SystemExit(f"trigger {name} does not send the fact template once")
         data[f"trigger.{name}"] = send.replace("send: [fact]", f"send: [{name}]")
         data[f"template.{name}"] = fact.replace(f"path: /facts/{CLUSTER}", f"path: /facts/{CLUSTER}?trigger={name}")
+    if broken:
+        subs = yaml.safe_load(data["subscriptions"])
+        for sub in subs:
+            if broken == "missing":  # nobody gets fact-paused
+                sub["triggers"].remove("fact-paused")
+            else:  # every fact goes out twice, to two recipients of the one relay
+                sub["recipients"].append(sub["recipients"][0] + "again")
+        data["subscriptions"] = yaml.safe_dump(subs)
     return cm
 
 
-def install(version, component):
+def install(version, component, broken=None):
     print(f"== install {version}", flush=True)
     kubectl("apply", "--server-side", "--force-conflicts", "-n", CTRL, "-f", str(component / MANIFEST[version]))
-    apply([for_recorder(component / "notifications-configmap.yaml")], "-n", CTRL)
+    apply([for_recorder(component / "notifications-configmap.yaml", broken)], "-n", CTRL)
     kubectl("-n", CTRL, "rollout", "restart", "deploy/argo-rollouts")
     kubectl("-n", CTRL, "rollout", "status", "deploy/argo-rollouts", "--timeout=50s", check=False)
     wait(f"{version} controller", 240, lambda: controller_ready(version))
@@ -198,6 +206,23 @@ def facts():
     return out
 
 
+def wrong(counts, case):
+    """True unless the case's facts are exactly the expected ones, each as often as expected."""
+    return counts.get(case, {}) != ONCE[case]
+
+
+def selftest():
+    """The judge must refuse the expected facts with any one of them missing, doubled, or one too many."""
+    for case, got in ONCE.items():
+        for key in got:
+            for n in (0, got[key] + 1):
+                changed = {k: v for k, v in {**got, key: n}.items() if v}
+                if not wrong({case: changed}, case):
+                    bad(f"the judge accepts {case} with {key[0]} x{n}")
+        if not wrong({case: {**got, ("fact-unknown", False): 1}}, case):
+            bad(f"the judge accepts {case} with a fact it does not expect")
+
+
 def releases(version):
     """Runs the four releases side by side and returns {case: {(trigger, abort): times}}."""
     print(f"== first deploys on {version}", flush=True)
@@ -230,13 +255,14 @@ def releases(version):
                 continue
             key = (f["trigger"], bool(f["body"]["status"]["abort"]))
             counts.setdefault(case, collections.Counter())[key] += 1
-    for case, want in ONCE.items():
-        got = dict(counts.get(case, {}))
+    counts = {c: dict(v) for c, v in counts.items()}
+    for case in ONCE:
+        got = counts.get(case, {})
         text = ", ".join(f"{t}{' (abort)' if a else ''} x{n}" for (t, a), n in sorted(got.items())) or "none"
-        (ok if got == want else bad)(f"{version} {case}: {text}")
+        (bad if wrong(counts, case) else ok)(f"{version} {case}: {text}")
         # One per 15 minutes; two when the window turned during the release.
         (ok if beats[case] <= 2 else bad)(f"{version} {case}: heartbeat x{beats[case]}")
-    return {c: dict(v) for c, v in counts.items()}
+    return counts
 
 
 def durations(version):
@@ -263,13 +289,16 @@ def counters(version):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("versions", nargs="*", default=["v1.9.1", "v1.11.0"])
+    ap.add_argument("--break", dest="broken", choices=["missing", "doubled"],
+                    help="break the ConfigMap on purpose; the test must then fail (the workflow's negative jobs)")
     args = ap.parse_args()
+    selftest()
     results = {}
     with tempfile.TemporaryDirectory() as tmp:
         rendered = {v: render(v, pathlib.Path(tmp) / v) for v in args.versions}
         support()
         for v in args.versions:
-            install(v, rendered[v])
+            install(v, rendered[v], args.broken)
             results[v] = releases(v)
             durations(v)
             counters(v)
