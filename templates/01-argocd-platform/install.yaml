@@ -31892,6 +31892,10 @@ metadata:
 data:
   reposerver.repo.cache.expiration: 3m
   server.insecure: "true"
+  # Without this a `*` in a git generator's file path also matches `/`: glidepath-tenant-onboarding's
+  # tenants/*/identity.yaml then reads tenants/<app>/<env>/identity.yaml too, as an app without a name, and its error
+  # turns glidepath-control-plane Degraded (seen on hangar-dev, 2026-12-25). argocd-apps-install sets the same option.
+  applicationsetcontroller.enable.new.git.file.globbing: "true"
 #@if argocd.light
   # argocd.light (see argocd-cm): at most 2 manifest builds at once (helm/kustomize), fewer controller workers (stock
   # 20 status / 10 operation), and a longer wait for the repo-server, since builds now queue.

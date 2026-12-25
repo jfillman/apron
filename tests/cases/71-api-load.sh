@@ -21,6 +21,15 @@ for f in "${AI}" "${AA}"; do
     && ok "api-load default (prod ${f##*/}): argocd.light's four values, once each" || bad "api-load default (prod ${f##*/}): argocd.light's values changed"
 done
 
+# A `*` in a git generator's file path stops at `/` on both instances: without the option tenants/*/identity.yaml also reads
+# an environment's tenants/<app>/<env>/identity.yaml.
+for f in "${AI}" "${AA}"; do
+  for d in dev prod; do
+    [ "$(grep -cE '^ *applicationsetcontroller\.enable\.new\.git\.file\.globbing: "true"$' "${LAB}/${d}/${f}")" = 1 ] \
+      && ok "git file globbing (${d} ${f##*/}): on, once" || bad "git file globbing (${d} ${f##*/}): the option is missing or repeated"
+  done
+done
+
 AL="${TMP}/api-load"
 ON=(--set argocd.reconciliationTimeout=15m --set argocd.reconciliationJitter=3m --set argocd.statusProcessors=8 --set argocd.operationProcessors=4
     --set kyverno.backgroundScanInterval=6h --set kyverno.backgroundScanSkipResourceFilters=false --set kyverno.reportsResyncPeriod=1h
