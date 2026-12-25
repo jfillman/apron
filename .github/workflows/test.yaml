@@ -54,7 +54,12 @@ jobs:
           set -euo pipefail
           command -v kubectl jq openssl
           if [ "${ENVTEST}" = true ]; then
-            assets="$("$(go env GOPATH)/bin/setup-envtest" use 1.36.2 -p path)"
+            # The download index is on GitHub and sometimes answers 503 (run 51832288410): retry, and still fail if it stays down.
+            for try in 1 2 3 4 5; do
+              assets="$("$(go env GOPATH)/bin/setup-envtest" use 1.36.2 -p path)" && break
+              assets=""
+              [ "$try" = 5 ] || sleep $((try * 5))
+            done
             test -n "$assets"
             test -x "$assets/kube-apiserver"
             export KUBEBUILDER_ASSETS="$assets"
