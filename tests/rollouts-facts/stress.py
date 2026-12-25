@@ -6,7 +6,10 @@
 
 20 Rollouts with Hangar's notifications run on a kind cluster. Each round scales all of them (2 to 3 replicas and back) or
 deletes one pod of each, and waits until they are Healthy. A Rollout counts as stuck when the controller only requeues it
-because of a stale cache, whatever its status says: a stuck one can look Healthy.
+because of a stale cache, whatever its status says: a stuck one can look Healthy. It counts as slow when it isn't Healthy
+after about 80 seconds and the log has no such line: another kind of hang, or the same one with a differently worded line.
+Either one on the version to judge refuses it. What stays invisible: a Rollout that looks Healthy while the controller
+loops on it with a differently worded line. So read the new version's stale cache message before trusting a clean count.
 
 Releases are not counted: v1.11.0 got stuck 8 times in 12,000 of these changes, but only once in 12,000 releases. The runner
 changes 20 Rollouts at once, so the rate on a real cluster may differ.
@@ -138,6 +141,9 @@ def verdict(parts, new, control, enough=ENOUGH):
             why.append(f"{version}: too few notifications went out, and without them nothing gets stuck")
     if total[new]["stuck"]:
         why.append(f"{new} left {total[new]['stuck']} Rollouts stuck")
+    if total[new]["slow"]:
+        why.append(f"{new} left {total[new]['slow']} Rollouts not Healthy after about 80 seconds, without the stale cache line"
+                   " in the log: maybe another hang, or the line's wording changed")
     if not total[control]["stuck"]:
         why.append(f"the control {control} never got stuck, so a clean count proves nothing")
     return why
@@ -147,6 +153,9 @@ def selftest():
     good = {"version": "new", "changes": ENOUGH, "stuck": 0, "slow": 0, "notifications": ENOUGH}
     ctrl = {**good, "version": "old", "stuck": 8}
     assert not verdict([good, ctrl], "new", "old")
+    assert not verdict([good, {**ctrl, "slow": 1}], "new", "old")  # only the version to judge has to be free of slow ones
+    slow = verdict([{**good, "slow": 1}, ctrl], "new", "old")
+    assert len(slow) == 1 and "not Healthy" in slow[0], slow
     for bad in ([{**good, "stuck": 1}, ctrl], [good, {**ctrl, "stuck": 0}], [{**good, "changes": 100}, ctrl],
                 [{**good, "notifications": 0}, ctrl], [good], [ctrl]):
         assert verdict(bad, "new", "old"), bad

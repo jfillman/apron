@@ -30,8 +30,9 @@ v1.9.x has no such check. Before Hangar takes a version from 1.10 on, the issue 
 `tests/rollouts-facts` has to pass on it. That test runs only a few releases, so it would not show a hang this rare.
 
 The count that would show it is the `rollouts-stress` workflow, run by hand with the new version: 12,000 scalings and pod
-replacements on it and on v1.11.0. It passes when the new version never got stuck and v1.11.0 did. Clean means a rate
-below about 1 in 4,000, not zero.
+replacements on it and on v1.11.0. It passes when no Rollout got stuck or stayed unhealthy on the new version, and v1.11.0
+did get stuck. Clean means a rate below about 1 in 4,000, not zero. On 2026-12-25 it counted 0 stuck in 12,000 on v1.9.3 and
+15 in 12,000 on v1.11.0.
 
 ## Upgrading (a new version)
 
