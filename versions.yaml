@@ -66,8 +66,10 @@ versions:
     recordWriterTasks: {bypass-merge-check: [mark-release-merged, itsm-implement], clearance-gate-check: [join-release], itsm-check: [verify-change, verify-change-advisory], release: [open-release-pr], release-outcome-notify: [itsm-close], release-rollback-notify: [itsm-close-rolled-back]}
     clearanceTasks: {agent-definitions-check: [review], agent-gates-check: [agent-gates], agent-release: [release], clearance-gate-check: [fetch, register, register-advisory, render-check]}
     testRunnerTasks: {test: [run-testworkflow]}
-  argocdChart: 10.3.2 # argo-cd chart for the second instance (argocd-apps); the first instance is the
-  # vendored 01-argocd-platform/install.yaml (Argo CD v3.5.0)
+  argocdChart: 10.3.2 # argo-cd chart for the second instance (argocd-apps); its own appVersion is v3.5.0
+  # Argo CD itself, for the second instance (the chart's global.image.tag). The first instance is the vendored
+  # 01-argocd-platform/install.yaml: move both together. v3.5.13 fixes GHSA-43vj-mr2c-f2gw and GHSA-32j2-vqvw-hj3m.
+  argocdImageTag: v3.5.13
   # trust-manager (components.trustManager, 10-crds-operators/trust-manager; A-19): jetstack's chart and its image index by digest
   # (quay.io/jetstack/trust-manager:<chart>, an OCI index for linux/amd64, arm64, arm, ppc64le and s390x). The image tag is the
   # chart version (the chart's appVersion). Its Bundle API is trust.cert-manager.io/v1alpha1 (the chart's only CRD).

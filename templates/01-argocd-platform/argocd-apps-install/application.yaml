@@ -8,14 +8,9 @@
 # repo's own sync. Standing up argocd-apps fresh via a normal Application carries none of
 # that risk: it's a brand-new instance with zero live workload on it yet.
 #
-# Chart version 10.2.1 (appVersion v3.4.5) deliberately matches the exact version
-# already running on the dev cluster's platform instance (confirmed live via
-# `kubectl get deployment argocd-server -n argocd -o jsonpath='{.spec.template.spec.
-# containers[0].image}'`), not the newer 10.3.2/v3.5.0 bootstrap-upper-cluster.sh uses
-# for the prod cluster's single-instance install - both instances on THIS cluster share the
-# same CRDs (installed once, cluster-wide, by 01-argocd-platform/install.yaml's own
-# v3.4.5-pinned manifest), so keeping both ArgoCD versions identical avoids any
-# controller/CRD-schema skew risk between them.
+# Both instances share the CRDs that 01-argocd-platform/install.yaml installs, so both run the same Argo CD version: the
+# chart comes from versions.argocdChart and the image from versions.argocdImageTag, which must be the version install.yaml
+# is vendored from.
 #
 # crds.install: false - the CRDs are already cluster-wide from 01-argocd-platform's own
 # install.yaml; a second Helm-managed CRD install would fight over ownership of the same
@@ -330,10 +325,15 @@ spec:
                 name: "@@CLEARANCE_GATE_CA_CONFIGMAP@@"
                 items: [{key: ca.crt, path: ca.crt}]
 #@end
-#@if clearance.gate.enabled
-        # The core on another cluster, for the sidecar (it shares the repo-server pod's hosts). The chart has no
-        # repo-server-only key; the other components never use the name.
         global:
+          # Every Argo CD container of this instance (also the init container that hands argocd-cmp-server to the plugin
+          # sidecar). The chart's own appVersion is older: no chart release carries a 3.5 patch after v3.5.7. Keep it equal to
+          # the first instance's 01-argocd-platform/install.yaml (tests/cases/85-argocd-version.sh).
+          image:
+            tag: "@@ARGOCD_IMAGE_TAG@@"
+#@if clearance.gate.enabled
+          # The core on another cluster, for the sidecar (it shares the repo-server pod's hosts). The chart has no
+          # repo-server-only key; the other components never use the name.
           hostAliases: @@CLEARANCE_GATE_HOST_ALIASES@@
           # I-78: the pod's fsGroup, so the token volume's group is the sidecar's (999). Chart 10.3.2 has no repo-server-only
           # key for the pod securityContext (repoServer has no podSecurityContext), so this is global: every Argo CD pod of this
