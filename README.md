@@ -702,6 +702,8 @@ nightly dump (`clearance.backup`) is `pg_dump --format=custom --no-owner` of the
    from a checkpoint you trust.
 4. Start the core and wait for it: the first background pass runs at once after a start from a checkpoint, and `/readyz` must not
    answer `chain-suspect`. With the evidence ledger on, the core also compares the restored chain with the last witnessed checkpoint.
+   From 0.78.0 it asks each witness too, at every start and before its first write: if a witness cosigned records the database lacks,
+   the core starts in chain-suspect (the next section). A witness that does not answer holds up the start by at most 20 seconds.
 
 The nightly dump is a copy on the same cluster's storage, so take one off the cluster before any risky change. Clearance's own
 procedure, including the refusal a mismatched restore gets, is
@@ -1099,6 +1101,7 @@ choice, not a rule: either profile runs on any runtime. Steps 1-6 above with `--
 | `hack/build-trust-root.sh` | the Sigstore trusted root and Fulcio chain from the cluster repo's public `signing-pki/` files ([docs/signing-pki.md](docs/signing-pki.md)) |
 | `tests/run.sh`, `tests/cases/` | offline tests: renders, re-render, every invariant refused; one file per case, run 4-8 at a time (`tests/run.sh --list`; CI runs them as parallel jobs, `run` is the overall result) |
 | `tests/fresh-cluster/`, `.github/workflows/fresh-cluster.yaml` | the fresh-cluster sync test: an empty kind cluster, the dev render from scratch, every Argo CD app Synced and Healthy, the remote gate's routes (CI only; [docs/fresh-cluster.md](docs/fresh-cluster.md)) |
+| `tests/clearance-start/`, `.github/workflows/clearance-start.yaml` | the pinned Clearance core starts with the vendored `hangar` policy bundle, and accepts the rendered observer rules (CI only) |
 | `apron`, `hack/apron_fleet.py`, `tests/cli/` | the CLI (`init`, `render`, `up`, `fleet`, `identity`, `verify`, `resume`, `down`) and its tests |
 | `docs/` | [the fleet file](docs/clusters-file.md), [cluster identity](docs/cluster-identity.md), [control-plane tuning](docs/control-plane-tuning.md), [the CLI](docs/cli.md), [after `apron up`](docs/after-up.md), [Clearance Slack](docs/clearance-slack.md), [sync policies](docs/sync-policies.md) |
 
