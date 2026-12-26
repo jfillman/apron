@@ -31524,8 +31524,10 @@ data:
       # Ignore the annotation of the legacy Leases election
       - '.metadata.annotations."control-plane.alpha.kubernetes.io/leader"'
       # Clearance's k8s observer stamps this annotation every 30s (clearance-observe-heartbeat): 180 refreshes of
-      # clearance-observe-k8s in 90 minutes on hangar-dev (2026-11-15), none of it a change Argo CD manages.
+      # clearance-observe-k8s in 90 minutes on hangar-dev (2026-11-15), none of it a change Argo CD manages. Under both
+      # prefixes: which one it writes follows its product domain's migration step (clearance docs/product-domain.md).
       - '.metadata.annotations."observe-k8s.clearance.hangar.io/beat"'
+      - '.metadata.annotations."observe-k8s.clearancehq.dev/beat"'
   resource.customizations.ignoreResourceUpdates.Endpoints: |
     jsonPointers:
       - /metadata
@@ -31535,6 +31537,7 @@ data:
       # The audit-gap canary Secret (clearance-observe-canary): the observer's own write, every 30s, to prove its watch sees
       # a Secret change. The annotation is not in git, so ignoring it hides no drift.
       - '.metadata.annotations."observe-k8s.clearance.hangar.io/beat"'
+      - '.metadata.annotations."observe-k8s.clearancehq.dev/beat"'
   resource.customizations.ignoreResourceUpdates.all: |
     jsonPointers:
       - /status

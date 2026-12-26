@@ -66,6 +66,10 @@ const (
 	finalizer = "resources-finalizer.argocd.argoproj.io"
 	protect   = "clearance.hangar.io/protect"
 	switched  = "clearance.hangar.io/switched"
+	// The same two keys under Clearance's product domain (clearance docs/product-domain.md, "The labels and annotations"):
+	// the agent writes both prefixes at migration step 2 and only these at step 3.
+	protectDomain  = "clearancehq.dev/protect"
+	switchedDomain = "clearancehq.dev/switched"
 	// parentSource is the annotation the gated set writes on each Application: its intended sources, for the agent to follow
 	// once it has switched the Application (clearance v0.69.1 docs/gate.md, "A switched Application follows its parent: the
 	// parent-source annotation (CF-19)").
@@ -602,7 +606,19 @@ func seed(w *world) {
 	w.apply(w.sets[gatedSet])
 }
 
-// agentSwitch does what the agent does when it switches an Application: one patch of the sources and its marker annotation.
+// optedIn: the opt-in annotation is "true" under both prefixes. notOptedIn: it is there under neither.
+func optedIn(a *argov1alpha1.Application) bool {
+	return a.Annotations[protect] == "true" && a.Annotations[protectDomain] == "true"
+}
+
+func notOptedIn(a *argov1alpha1.Application) bool {
+	_, legacy := a.Annotations[protect]
+	_, domain := a.Annotations[protectDomain]
+	return !legacy && !domain
+}
+
+// agentSwitch does what the agent does when it switches an Application: one patch of the sources and its marker annotation
+// (under both prefixes, as at migration step 2, so the tests see each one preserved).
 // The plugin source's `sources` parameter holds the Application's spec.sources as the API server returned them (clearance
 // v0.69.1 internal/providers/argocd/agent: kubeapi.go reads spec.sources as raw JSON, optin.go desiredSource stores
 // json.Marshal of them), and `switched` the marker's other half.
@@ -610,7 +626,7 @@ func (w *world) agentSwitch(name string) {
 	a := w.app(name)
 	stored := w.liveSources(name)
 	patch := map[string]any{
-		"metadata": map[string]any{"annotations": map[string]string{switched: "sources"}},
+		"metadata": map[string]any{"annotations": map[string]string{switched: "sources", switchedDomain: "sources"}},
 		"spec": map[string]any{"sources": []any{map[string]any{"repoURL": carrier(a.Spec.Sources), "path": carrierPath(a.Spec.Sources),
 			"targetRevision": "main", "plugin": map[string]any{"name": "clearance", "parameters": []any{
 				map[string]any{"name": "sources", "string": string(stored)}, map[string]any{"name": "switched", "string": "sources"}}}}}},
@@ -621,14 +637,14 @@ func (w *world) agentSwitch(name string) {
 	}
 }
 
-// onPlugin: the Application is on the agent's plugin source and keeps the switched marker.
+// onPlugin: the Application is on the agent's plugin source and keeps the switched marker under both prefixes.
 func (w *world) onPlugin(name string) func() (bool, string) {
 	return func() (bool, string) {
 		a := w.app(name)
 		if a == nil || len(a.Spec.Sources) != 1 || a.Spec.Sources[0].Plugin == nil {
 			return false, fmt.Sprintf("%s is not on the plugin source", name)
 		}
-		if a.Annotations[switched] != "sources" {
+		if a.Annotations[switched] != "sources" || a.Annotations[switchedDomain] != "sources" {
 			return false, fmt.Sprintf("%s lost the switched marker: %v", name, a.Annotations)
 		}
 		return true, ""
@@ -777,7 +793,7 @@ func handoverInto(t *testing.T, w *world) {
 	w.eventually("shop-dev: parent-source equals its adopted sources", w.parentSourceMatchesSpec("shop-dev"))
 	w.eventually("shop-dev is opted in and lost the resources finalizer", func() (bool, string) {
 		a := w.app("shop-dev")
-		return a.Annotations[protect] == "true" && !has(a.Finalizers, finalizer), fmt.Sprintf("annotations %v finalizers %v", a.Annotations, a.Finalizers)
+		return optedIn(a) && !has(a.Finalizers, finalizer), fmt.Sprintf("annotations %v finalizers %v", a.Annotations, a.Finalizers)
 	})
 	// Close the window: back to the ordinary sets. Nothing is deleted, nothing changes owner.
 	w.apply(w.sets[tenantSet])
@@ -813,12 +829,11 @@ func handoverBack(t *testing.T, w *world) {
 	// Nothing reconciles shop-dev now, so the operator's opt-out sticks: here the annotation is removed and, standing in for
 	// the agent's own restore, the original sources are put back (on a cluster: wait for the agent to do both).
 	a := w.app("shop-dev")
-	if err := w.c.Patch(w.ctx, a, client.RawPatch(types.JSONPatchType, []byte(`[{"op":"remove","path":"/metadata/annotations/clearance.hangar.io~1protect"}]`))); err != nil {
+	if err := w.c.Patch(w.ctx, a, client.RawPatch(types.JSONPatchType, []byte(`[{"op":"remove","path":"/metadata/annotations/clearance.hangar.io~1protect"},{"op":"remove","path":"/metadata/annotations/clearancehq.dev~1protect"}]`))); err != nil {
 		t.Fatal(err)
 	}
 	w.steady("the opt-out annotation removal is not reverted", 2*time.Second, func() (bool, string) {
-		_, ok := w.app("shop-dev").Annotations[protect]
-		return !ok, "the protect annotation came back"
+		return notOptedIn(w.app("shop-dev")), "a protect annotation came back"
 	})
 	a = w.app("shop-dev")
 	var gatedUID types.UID
@@ -837,7 +852,7 @@ func handoverBack(t *testing.T, w *world) {
 	w.observed(gatedSet)
 	w.eventually("shop-dev is back on its Helm sources with the resources finalizer", func() (bool, string) {
 		a := w.app("shop-dev")
-		return len(a.Spec.Sources) == 2 && a.Spec.Sources[0].Plugin == nil && a.Spec.Sources[0].RepoURL == chartRepo && has(a.Finalizers, finalizer) && a.Annotations[switched] == "",
+		return len(a.Spec.Sources) == 2 && a.Spec.Sources[0].Plugin == nil && a.Spec.Sources[0].RepoURL == chartRepo && has(a.Finalizers, finalizer) && a.Annotations[switched] == "" && a.Annotations[switchedDomain] == "",
 			fmt.Sprintf("sources %d finalizers %v annotations %v", len(a.Spec.Sources), a.Finalizers, a.Annotations)
 	})
 	w.apply(w.sets[tenantSet])
@@ -874,10 +889,10 @@ func TestGatedSet(t *testing.T) {
 	t.Run("only the gated set's Applications are opted in, and only they have no resources finalizer", func(t *testing.T) {
 		w.t = t
 		g, d := w.app("shop-prod"), w.app("shop-dev")
-		if g.Annotations[protect] != "true" || has(g.Finalizers, finalizer) {
+		if !optedIn(g) || has(g.Finalizers, finalizer) {
 			t.Fatalf("shop-prod: annotations %v finalizers %v", g.Annotations, g.Finalizers)
 		}
-		if _, ok := d.Annotations[protect]; ok || !has(d.Finalizers, finalizer) {
+		if !notOptedIn(d) || !has(d.Finalizers, finalizer) {
 			t.Fatalf("shop-dev: annotations %v finalizers %v", d.Annotations, d.Finalizers)
 		}
 		if g.Spec.Sources[0].Plugin != nil {
@@ -999,7 +1014,7 @@ func TestGatedSet(t *testing.T) {
 		w.refresh()
 		w.eventually("pay-dev back on its Helm sources, marker gone", func() (bool, string) {
 			a := w.app("pay-dev")
-			if len(a.Spec.Sources) == 2 && a.Spec.Sources[0].Plugin == nil && a.Annotations[switched] == "" {
+			if len(a.Spec.Sources) == 2 && a.Spec.Sources[0].Plugin == nil && a.Annotations[switched] == "" && a.Annotations[switchedDomain] == "" {
 				return true, ""
 			}
 			return false, fmt.Sprintf("sources %d, annotations %v", len(a.Spec.Sources), a.Annotations)
@@ -1291,11 +1306,11 @@ func TestMigrationWindow(t *testing.T) {
 		if len(p.Spec.Sources) != 1 || p.Spec.Sources[0].Plugin == nil || p.Spec.Sources[0].Plugin.Name != "clearance" {
 			t.Fatalf("pay-prod (held): want the static plugin source, got %+v", p.Spec.Sources)
 		}
-		if _, ok := p.Annotations[protect]; ok || !has(p.Finalizers, finalizer) {
+		if !notOptedIn(p) || !has(p.Finalizers, finalizer) {
 			t.Fatalf("pay-prod (held): want tenant-onboarding's Application, annotations %v finalizers %v", p.Annotations, p.Finalizers)
 		}
 		g := w.app("shop-prod")
-		if g.Annotations[protect] != "true" || g.Spec.Sources[0].Ref != "appsrc" || g.Spec.Sources[0].Plugin != nil {
+		if !optedIn(g) || g.Spec.Sources[0].Ref != "appsrc" || g.Spec.Sources[0].Plugin != nil {
 			t.Fatalf("shop-prod (window): want the gated set's Application on Helm sources, appsrc first; annotations %v sources %+v", g.Annotations, g.Spec.Sources)
 		}
 	})

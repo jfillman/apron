@@ -3,6 +3,29 @@
 Apron has no tags; each entry is a change to what a render does when `cluster.yaml` says nothing. A key set in `cluster.yaml`
 always wins over a default, and every default below has the value that restores the old behaviour.
 
+## Clearance's four renamed keys are accepted under both prefixes (CLR-1)
+
+Clearance 0.76.0 moves its remaining keys from `clearance.hangar.io` to the product domain, `clearancehq.dev`, in the domain's three
+migration steps (clearance `docs/product-domain.md`; 0.77.0 and 0.78.0 change none of these keys). Apron used four of them under the
+legacy prefix only, so step 3 would have broken it. A render now has both prefixes, whatever `clearance.productDomain` says. No
+migration step is set, no legacy key is removed, and no pod template changes. The next render shows:
+
+- **Every cluster**, `01-argocd-platform/install.yaml` (ConfigMap `argocd-cm`): `observe-k8s.clearancehq.dev/beat` beside
+  `observe-k8s.clearance.hangar.io/beat` in `ignoreResourceUpdates` for ConfigMaps and for Secrets.
+- **The core and the gate on one cluster** (`components.clearance` and `clearance.gate.enabled`),
+  `55-clearance/clearance/application.yaml`: one more peer in the core's NetworkPolicy, pods labelled `clearancehq.dev/injected: wait`
+  in any namespace. The peer for `clearance.hangar.io/injected: wait` stays.
+- **`clearance.gate.agent.gatedSet: true`**, `02-argocd-apps/tenant-onboarding/chart/applicationset.tmpl.yaml`:
+  `tenant-onboarding-gated` also preserves `clearancehq.dev/switched`, and every Application it generates gains the annotation
+  `clearancehq.dev/protect: "true"`. To opt such an Application out by hand, first stop the set from generating it, because the set
+  puts both `protect` annotations back; then remove both (README, the hand-over back to `tenant-onboarding` and the gate's removal).
+
+Render and sync this on a cluster before moving it to step 3.
+
+| Default now | Restore the old behaviour with |
+|---|---|
+| both prefixes for `beat`, `protect`, `switched` and `injected=wait` | no `cluster.yaml` key; on the legacy names the added keys match nothing |
+
 ## https for every platform host on the Gateway (`gateway.platformHTTPS`, SEC-13)
 
 A new key, off when unset: no default changes and the render stays the same. `gateway: {platformHTTPS: true}` adds one https listener

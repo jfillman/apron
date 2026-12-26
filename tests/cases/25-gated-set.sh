@@ -8,7 +8,11 @@ GSA="${GS}/02-argocd-apps/tenant-onboarding/chart/applicationset.tmpl.yaml"; GSR
 has "${GSA}" '^  name: __SET_NAME__$' "gatedSet: the ApplicationSet's name is the set's"
 has "${GSA}" '^            operator: __SET_SELECTOR_OPERATOR__$' "gatedSet: the generator selects on clearanceGate"
 has "${GSA}" '^  __GATED_SET_ONLY__  - jsonPointers: \[/spec/source, /spec/sources\]$' "gatedSet: the source ignore rule is marked gated-set-only"
-has "${GSA}" '^  __GATED_SET_ONLY__  annotations: \[clearance.hangar.io/switched\]$' "gatedSet: preservedFields keeps the agent's switched marker (gated set only)"
+has "${GSA}" '^  __GATED_SET_ONLY__  annotations: \[clearance.hangar.io/switched, clearancehq.dev/switched\]$' "gatedSet: preservedFields keeps the agent's switched marker under both prefixes (gated set only)"
+for p in clearance.hangar.io clearancehq.dev; do
+  has "${GSA}" "^      __GATED_SET_ONLY__  ${p}/protect: \"true\"$" "gatedSet: the template opts its Applications in with ${p}/protect (gated set only)"
+done
+if grep -E '^[^#]*annotations: \[' "${GSA}" | grep -q '/protect'; then bad "gatedSet: protect is preserved: a hand-set false would stand"; else ok "gatedSet: protect is set by the template, not preserved"; fi
 has "${GSA}" '^      __TENANT_SET_ONLY__  - resources-finalizer.argocd.argoproj.io$' "gatedSet: the resources finalizer is tenant-onboarding's only"
 has "${GSA}" '^    \{\{- if __SET_PARENT_SOURCE__ \}\}$' "gatedSet: the gated set's templatePatch is its own branch (no static plugin source; sources and parent-source from one value)"
 [ "$(grep -c '"__SET_PARENT_SOURCE__" "true"' "${GSR}")" = 1 ] && [ "$(grep -c '"__SET_PARENT_SOURCE__" "false"' "${GSR}")" = 1 ] \

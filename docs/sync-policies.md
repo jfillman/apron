@@ -85,7 +85,7 @@ See the held change:
   `Failed` and the wait Job's message.
 - `argocd app get <app>`: the conditions and the last operation; `argocd app diff <app>` shows what the held revision would change.
 - The revision it tried is `status.operationState.syncResult.revision` (the alert's `revision` label).
-- The wait Job (label `clearance.hangar.io/injected=wait`, namespace of the Application's destination) and its log say what it was waiting for.
+- The wait Job (label `clearance.hangar.io/injected=wait`, or `clearancehq.dev/injected=wait` at the product domain's migration step 3; namespace of the Application's destination) and its log say what it was waiting for.
 
 Retry: approve the change again in Clearance (the same release, or a new one if the old request is closed), then sync the
 Application (`argocd app sync <app>`, or the Argo CD UI). The new operation replaces the failed one and the alert resolves.

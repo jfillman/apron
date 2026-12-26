@@ -196,7 +196,7 @@ Application (clearance `docs/gate.md`, "The Argo CD plugin"). Two things render:
 | `clearance.gate.canary` | optional, off by default: try a new `clearance-cmp` on some apps first. `image` (a digest, `<repo>@sha256:<64 hex>`) and `apps` (a non-empty list, each also in `clearance.gate.apps` when that is set). Renders a second sidecar `clearance-cmp-canary` (same settings and security context as the first, its own `/tmp` volume; it registers the image's `config-canary/plugin.yaml` as plugin `clearance-canary`) and the ApplicationSet gives the listed apps `plugin.name: clearance-canary`, every other app `clearance`. Unset, the render is unchanged. Promote by moving `versions.clearance.cmpImage` to the new digest and deleting the block; roll back an app by removing it from `apps`, or delete the whole `clearance.gate.canary` block when it was the last one (an empty `apps` is refused). Needs a `clearance-cmp` image from the clearance release that ships `config-canary` (clearance `docs/gate.md`, "Rolling out a plugin release") |
 | `clearance.gate.agent` | renders the Argo CD agent (`56-clearance-gate/agent/`): `apiURL` (clearance-api), `projects`, `protectedNamespaces` (with `rule` set, either may be left out and is derived from the rule's literal values: see "The platform's gate rule" below); needs `versions.clearance.argocdAgentImage` and `argocdAgentChart` |
 | `clearance.gate.agent.coreURL` | unset by default: the agent's `coreURL` is `clearance.gate.url`, as before. A URL (`https://...:8443`) for the agent's core calls alone, so the agent can move to https while `clearance.gate.url` (the plugin, the wait Job's `waitJob.url` and the admission policy's pin) stays http until the wait Jobs move. The agent trusts the CA of `clearance.gate.caConfigMap`. Unset it to go back (SEC-3a step 4) |
-| `clearance.gate.agent.optIn` | default off. `true` turns on the agent's annotation opt-in (clearance `docs/gate.md`, "Annotation opt-in", G-ARGO-10c; chart `optIn.enabled`): an Application annotated `clearance.hangar.io/protect: "true"` in one of `projects` and targeting one of `protectedNamespaces` is switched to the plugin and its namespace labelled protected once its merged grant is active. Needs `versions.clearance.argocdAgentChart` 0.49.0 or later, and, on the cluster that runs the core, a `clearance.extraProviders` entry whose `protection` lists the agent's principal and this cluster (`["clearance-system/clearance-argocd-agent=<cluster>"]`) and whose own `principals` list that principal (`render` refuses without both): without them the core refuses the agent's reports. Order: the CRD (rendered with the gate, schema revision 2), then the agent, then `optIn`. **Tenant Applications only through the gated set** (`gatedSet` below): tenant-onboarding itself sets neither `ignoreApplicationDifferences` (`/spec/source`, `/spec/sources`) nor `preservedFields.annotations` (`clearance.hangar.io/switched`), so the agent blocks an Application it generated ("does not ignore /spec/source"); `projects` should name only the projects of Applications whose own ApplicationSet or app-of-apps says what clearance `docs/gate.md` "What the parent must say" asks |
+| `clearance.gate.agent.optIn` | default off. `true` turns on the agent's annotation opt-in (clearance `docs/gate.md`, "Annotation opt-in", G-ARGO-10c; chart `optIn.enabled`): an Application annotated `clearance.hangar.io/protect: "true"` in one of `projects` and targeting one of `protectedNamespaces` is switched to the plugin and its namespace labelled protected once its merged grant is active. Needs `versions.clearance.argocdAgentChart` 0.49.0 or later, and, on the cluster that runs the core, a `clearance.extraProviders` entry whose `protection` lists the agent's principal and this cluster (`["clearance-system/clearance-argocd-agent=<cluster>"]`) and whose own `principals` list that principal (`render` refuses without both): without them the core refuses the agent's reports. Order: the CRD (rendered with the gate, schema revision 2), then the agent, then `optIn`. **Tenant Applications only through the gated set** (`gatedSet` below): tenant-onboarding itself sets neither `ignoreApplicationDifferences` (`/spec/source`, `/spec/sources`) nor `preservedFields.annotations` (the agent's `switched` marker), so the agent blocks an Application it generated ("does not ignore /spec/source"); `projects` should name only the projects of Applications whose own ApplicationSet or app-of-apps says what clearance `docs/gate.md` "What the parent must say" asks |
 | `clearance.gate.agent.gatedSet` | default off (W-43). `true` (needs the gate, the agent and `optIn` on this cluster: `zone: upper` or `lowerZone`; and `clearance.gate.tenantPlugin: false`, or the migration window, `clearance.gate.migration`, below) renders a second ApplicationSet, `tenant-onboarding-gated`, for the environments whose identity.yaml says `clearanceGate: true` (Airframe `ApplicationEnvironment` `spec.clearanceGate`), and tenant-onboarding stops generating them. Only the gated set carries the agent's parent entries, the opt-in annotation and the `clearance.hangar.io/parent-source` annotation (CF-19). Off, the tenant-onboarding chart is byte-for-byte what it was. See "Gated environments" below: an existing environment changes sets only through a handover |
 | `clearance.gate.agent.gatedSetHandover` | default off; needs `gatedSet`. The handover window: both sets render `syncPolicy.applicationsSync: create-update`, so neither deletes an Application it stops generating. Turn it on only for a handover and off again after |
 | `clearance.gate.agent.rule` | unset by default: nothing renders (byte for byte as without it; an empty mapping is the same). The platform's gate rule (W-42; clearance `docs/gate.md`, "The gate rule"), passed through verbatim as the agent chart's `gateRule`: `version: 1`, `select` entries `{name, projects, namespaces, labels}`, `exempt` entries `{application, reason, expires, ref}`. An Application it selects is gated as if it carried the opt-in annotation, and a team cannot opt out of it. Needs `optIn: true` and `versions.clearance.argocdAgentChart` 0.56.0+. `apron check` refuses a bad shape (unknown keys too: the agent reads the file strictly), and holds the rule to the agent's ceiling: `projects` and `protectedNamespaces` are derived from the rule's literal values when unset and checked against it when set. See "The platform's gate rule" below |
@@ -217,7 +217,8 @@ Application (clearance `docs/gate.md`, "The Argo CD plugin"). Two things render:
 ### Gated environments (`clearance.gate.agent.gatedSet`, W-43)
 
 The agent can switch an ApplicationSet-made Application to the plugin only when that ApplicationSet ignores `/spec/source`
-and `/spec/sources` and preserves `clearance.hangar.io/switched` (clearance `docs/gate.md`, "What the parent must say").
+and `/spec/sources` and preserves `clearance.hangar.io/switched` (`clearancehq.dev/switched` at the domain migration's step 3;
+clearance `docs/gate.md`, "What the parent must say").
 Argo CD scopes `ignoreApplicationDifferences` to a whole ApplicationSet (or one Application by exact name), so the
 environments that want the gate get their own set:
 
@@ -225,7 +226,8 @@ environments that want the gate get their own set:
   `clearanceGate NotIn ["true"]`); it is otherwise unchanged and still updates its Applications' sources.
 - `tenant-onboarding-gated` generates exactly those that do (`clearanceGate In ["true"]`), from the same template, plus:
   `ignoreApplicationDifferences` on `/spec/source` and `/spec/sources` (for every Application of the set; none of them is
-  ungated), `preservedFields.annotations: [clearance.hangar.io/switched]`, the annotation `clearance.hangar.io/protect: "true"`,
+  ungated), `preservedFields.annotations: [clearance.hangar.io/switched, clearancehq.dev/switched]`, the annotations
+  `clearance.hangar.io/protect: "true"` and `clearancehq.dev/protect: "true"` (both prefixes: "Clearance's product domain" below),
   no static plugin source (the agent switches them), and **no resources finalizer** (with `preserveResourcesOnDeletion`
   the controller adds none): deleting a gated Application never deletes its workload. Decommissioning a gated environment
   therefore leaves its workload running: hand it back first, or delete the workload on purpose.
@@ -329,12 +331,13 @@ flip outside the window deletes the workload (tests/appset records it), unless t
 
 Back to tenant-onboarding: open the window (and wait for the reconcile, as in step 1); remove `spec.clearanceGate`, and
 once tenant-onboarding reports `already owned`, wait out the revision cache from the push of that commit and then on the gated set only (as in step 2); the gated set keeps the Application (nothing
-reconciles it now), so remove its `clearance.hangar.io/protect` annotation by hand and wait for the agent's opt-out to
+reconciles it now), so remove its `clearance.hangar.io/protect` and `clearancehq.dev/protect` annotations by hand, both in one
+change (either one can keep it opted in), and wait for the agent's opt-out to
 finish (sources restored, `switched` gone, namespace unlabelled); then remove the gated set's owner reference the same
 way (no move: tenant-onboarding rewrites the sources); tenant-onboarding adopts it; as in step 4, wait step 2's time from
 the patch and once more on both sets, then check, failing closed with the window open,
 that its controller is `tenant-onboarding` (a stale gated-set reconcile would take it back), the chart source is first and `ref: appsrc` second (tenant-onboarding's
-order), the resources finalizer is back, no `clearance.hangar.io/*` annotation is left and neither set reports an
+order), the resources finalizer is back, no `clearance.hangar.io/*` or `clearancehq.dev/*` annotation is left and neither set reports an
 error; close the window. Closing the window with an
 Application still owned by a set that no longer generates it deletes that Application: step 4 is the check.
 
@@ -384,7 +387,7 @@ agent compares projects exactly (`"*"` alone means every project) and holds one 
   checked: its Applications must be inside the listed ceiling.
 
 **ApplicationSet-made Applications.** For a ruled Application the agent's parent check asks the ApplicationSet to ignore
-`/spec/source` and `/spec/sources` and to preserve `clearance.hangar.io/switched`. `tenant-onboarding-gated` (above) has both,
+`/spec/source` and `/spec/sources` and to preserve the `switched` marker. `tenant-onboarding-gated` (above) has both,
 unconditionally, so a ruled environment in the gated set is switched; the rule does not change the tenant-onboarding chart.
 A ruled Application that `tenant-onboarding` generates has neither and is `blocked` by the agent (its pair is still reported):
 put tenant environments under the rule through the gated set. On a cluster with the static plugin (`tenantPlugin`, the default),
@@ -637,6 +640,20 @@ and the plugin sidecars' `CLEARANCE_PRODUCT_DOMAIN`. No migration step is passed
 without a domain, so `apron check` refuses `clearance.productDomain` unset wherever Clearance runs (`components.clearance`,
 `clearance.gate.enabled` or `clearance.observe.enabled`); the profiles carry `clearance.hangar.io`, the domain existing
 clusters run. The gate's admission policies are the agent chart's own (`admission.enabled`).
+
+From Clearance 0.76.0 the gate's remaining keys follow the domain's migration steps (clearance `docs/product-domain.md`, "The
+labels and annotations"): the legacy prefix through step 1, both at step 2, the domain's alone at step 3. Apron sets no step.
+Where a render matches or sets one of these four keys it has both prefixes, on every cluster and whatever `productDomain` says,
+so that a later step breaks nothing here:
+
+| Key | Legacy | With `clearancehq.dev` | Where |
+|---|---|---|---|
+| the observer's heartbeat | `observe-k8s.clearance.hangar.io/beat` | `observe-k8s.clearancehq.dev/beat` | platform Argo CD's `ignoreResourceUpdates` for ConfigMaps and Secrets |
+| the opt-in | `clearance.hangar.io/protect` | `clearancehq.dev/protect` | set by `tenant-onboarding-gated` on its Applications |
+| the agent's marker | `clearance.hangar.io/switched` | `clearancehq.dev/switched` | preserved by `tenant-onboarding-gated` |
+| the wait Job's label | `clearance.hangar.io/injected=wait` | `clearancehq.dev/injected=wait` | the core's NetworkPolicy, one peer per label |
+
+A product domain other than these two is not covered: its keys would need adding in the same places.
 
 ## Where Clearance runs (`clearance.namespace`) and its nightly dump (`clearance.backup`)
 
@@ -927,7 +944,7 @@ the agent: `apron check` refuses `clearance.gate.enabled` without `clearance.gat
 unless `enforce`. `clearance-protected-writes` lets Argo CD's application controller write to a namespace labelled
 `clearance.hangar.io/protected=true` only if the object carries the CMP's `clearance.hangar.io/rendered` stamp and the
 namespace's one active, valid grant lists it at that hash; `clearance-grant-writer` lets only the grant-sync agent write
-grants. Both match one service account, so no other writer is touched. The policy also exempts the plugin's injected `clearance.hangar.io/injected: wait` PreSync Job, but only the Job exactly
+grants. Both match one service account, so no other writer is touched. The policy also exempts the plugin's injected `clearance.hangar.io/injected: wait` PreSync Job (`clearancehq.dev/injected: wait` at the domain migration's step 3), but only the Job exactly
 as the plugin builds it: the image **exactly** `versions.clearance.waitImage` (required with `clearance.gate.enabled`),
 args `--change <id> --timeout <d>` only, `CLEARANCE_URL` pinned to `clearance.gate.url`, `hostAliases` pinned to
 `clearance.gate.hostAlias`, no command, `envFrom`, host namespace, privileged container or volume besides the
@@ -961,12 +978,12 @@ prune everything). So remove it by hand, in this order:
    and sync before step 4, so the webhook is `failurePolicy: Ignore` while its pods go.
 2. If `clearance.gate.agent.optIn` is on, opt out every Application that carries the opt-in annotation before anything
    else is removed, switched or not (an annotated Application the agent blocked was never switched, but its pair can
-   still be reported to the core): remove its `clearance.hangar.io/protect` annotation (for an Application generated by
+   still be reported to the core): remove its `clearance.hangar.io/protect` and `clearancehq.dev/protect` annotations (for an Application generated by
    an ApplicationSet or an app-of-apps, remove it from the parent's template, per the Clearance gate docs), then wait until
-   a switched one shows its original source again and the `clearance.hangar.io/switched` annotation is gone. The agent
+   a switched one shows its original source again and the `switched` annotation is gone under both prefixes. The agent
    removes only the namespace labels it set (`clearance.hangar.io/protected-by=optin`); a `protected` label an operator
    set by hand stays, and is removed by hand once enforcement is off (step 1). Continue only when all three are empty:
-   - `kubectl get applications -A -o json | jq -r '.items[] | select(.metadata.annotations["clearance.hangar.io/protect"] or .metadata.annotations["clearance.hangar.io/switched"]) | .metadata.name'`
+   - `kubectl get applications -A -o json | jq -r '.items[] | select(.metadata.annotations | (."clearance.hangar.io/protect" or ."clearancehq.dev/protect" or ."clearance.hangar.io/switched" or ."clearancehq.dev/switched")) | .metadata.name'`
    - `kubectl -n clearance-system get cm clearance-argocd-agent-state -o jsonpath='{.data.optin\.json}'` (the agent's
      status entries)
    - the core's protected pairs for this cluster, read directly (not from the agent's log, which has no line when nothing

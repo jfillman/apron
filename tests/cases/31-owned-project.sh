@@ -10,19 +10,22 @@ if [ "${HAVE_YAML}" = true ]; then
 import sys, yaml
 app = next(d for d in yaml.safe_load_all(open(sys.argv[1])) if d and d.get("kind") == "Application")
 peers = app["spec"]["source"]["helm"]["valuesObject"]["networkPolicy"]["core"]["from"]
-want = {"namespaceSelector": {}, "podSelector": {"matchLabels": {"clearance.hangar.io/injected": "wait"}}}
-n = sum(1 for p in peers if p == want)
-if n != 1:
-    print(f"want exactly one peer {want}, found {n}")
-    sys.exit(1)
+# One peer per prefix (CLR-1): peers are ORed, so a Job with either label is admitted; both labels in one selector would be ANDed.
+for key in ("clearance.hangar.io/injected", "clearancehq.dev/injected"):
+    want = {"namespaceSelector": {}, "podSelector": {"matchLabels": {key: "wait"}}}
+    n = sum(1 for p in peers if p == want)
+    if n != 1:
+        print(f"want exactly one peer {want}, found {n}")
+        sys.exit(1)
 PY
   )"; then
-    ok "gate with the core here: the core admits the injected wait Job from any namespace (one peer, empty namespaceSelector)"
+    ok "gate with the core here: the core admits the injected wait Job from any namespace under either prefix (one peer each, empty namespaceSelector)"
   else
     bad "gate with the core here: ${out}"
   fi
 else
-  [ "$(grep -c 'clearance.hangar.io/injected: wait' "${OC}")" = 1 ] && ok "gate with the core here: the core admits the injected wait Job (text check, no PyYAML)" || bad "gate with the core here: the wait Job rule is missing or doubled"
+  [ "$(grep -cxF '                podSelector: {matchLabels: {clearance.hangar.io/injected: wait}}' "${OC}")" = 1 ] \
+    && [ "$(grep -cxF '                podSelector: {matchLabels: {clearancehq.dev/injected: wait}}' "${OC}")" = 1 ] && ok "gate with the core here: the core admits the injected wait Job (text check, no PyYAML)" || bad "gate with the core here: the wait Job rule is missing or doubled"
 fi
 has "${TMP}/gate-opt/56-clearance-gate/agent/application.yaml" '^        admission:$' "gate.lowerZone: the agent chart's admission policy is on"
 if grep -q '^        gate:$' "${TMP}/gate-opt/56-clearance-gate/agent/application.yaml"; then bad "gate.lowerZone: gate.enforce rendered (the policy is not Warn)"; else ok "gate.lowerZone: no gate.enforce, so the chart's policy warns"; fi
