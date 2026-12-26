@@ -86,7 +86,7 @@ jobs:
       ARGOCD_VERSION: v3.5.0
       ARGOCD_SHA256: 82f2ffe3f3df32baed1229963f0866e9a8a3c74e136e9e5f36646d9004332cc5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
       - name: does this run need the negative
@@ -110,7 +110,7 @@ jobs:
             fi
           fi
           echo "run=${run}" >>"${GITHUB_OUTPUT}"
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         if: steps.need.outputs.run == 'true'
         with:
           python-version: "3.13"
@@ -122,7 +122,7 @@ jobs:
           df -h /
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
           df -h /
-      - name: host ports 80 and 443 are free (kind publishes them)
+      - name: ports 80 and 443 are free on 127.0.0.1 (kind publishes them there)
         if: steps.need.outputs.run == 'true'
         run: |
           set -uo pipefail
@@ -130,9 +130,11 @@ jobs:
           for svc in apache2 nginx haproxy; do
             if systemctl is-active --quiet "${svc}" 2>/dev/null; then echo "stopping the runner's ${svc}"; sudo systemctl stop "${svc}"; fi
           done
-          if [ -n "$(sudo ss -ltnH 'sport = :80 or sport = :443')" ]; then
+          # A listener on another loopback address (GitHub's own outbound-proxy on 127.0.0.2:443) does not conflict.
+          taken="$(sudo ss -ltnpH 'sport = :80 or sport = :443' | awk '$4 !~ /^127\./ || $4 ~ /^127\.0\.0\.1:/')"
+          if [ -n "${taken}" ]; then
             echo "::error::something other than a known runner service (apache2, nginx, haproxy) listens on port 80 or 443; kind cannot publish them:"
-            sudo ss -ltnp 'sport = :80 or sport = :443'
+            echo "${taken}"
             exit 1
           fi
       - name: kind, argocd (pinned, checksummed)

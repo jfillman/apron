@@ -158,6 +158,13 @@ spec:
                           revision: [status, operationState, syncResult, revision]
                           target_revision: [spec, source, targetRevision]
                           # A multi-source Application (spec.sources) has no spec.source: KSM skips the label and the alert omits it.
+        # node-exporter's chart-default probes (timeoutSeconds: 1) fail under CPU contention on small clusters and
+        # restart it in a loop; allow 5s. Other probe fields stay at the chart defaults.
+        prometheus-node-exporter:
+          livenessProbe:
+            timeoutSeconds: 5
+          readinessProbe:
+            timeoutSeconds: 5
         grafana:
 #@if not observability.full
           enabled: false

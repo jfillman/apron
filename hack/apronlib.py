@@ -716,6 +716,12 @@ def derive(v):
 CLUSTER_CA_CONFIGMAP = "hangar-cluster-ca"
 
 
+# The Go gateway's own principal: the ServiceAccount autopilot-system/autopilot-gateway (gateway-go.yaml serviceAccountName; the
+# Clearance provider's principal).
+AUTOPILOT_GATEWAY_PRINCIPAL = "autopilot-system/autopilot-gateway"
+SESSION_READERS_MIN_CHART = (0, 76, 0)   # the first clearance chart with api.sessionReaders (GW-6, clearance v0.76.0)
+
+
 def _chart_tuple(s):
     m = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", str(s or ""))
     return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
@@ -1134,6 +1140,16 @@ def argocd_webhook_problems(v):
     if get(v, "components.gatewayRoutes") is not True:
         add(f"{k}.enabled needs components.gatewayRoutes: GitHub reaches both instances through the Gateway")
     return out
+
+
+def argocd_exclude_runs_problems(v):
+    """What is wrong with argocd.excludePipelineRuns in the resolved values `v` (docs/control-plane-tuning.md, "Pipeline runs"),
+    as messages ([] when unset or fine). Used by `apron check` and by the renderer: the templates only ask whether the value is
+    true-ish, so a text such as "no" would otherwise turn the exclusion on."""
+    x = get(v, "argocd.excludePipelineRuns")
+    if x is None or isinstance(x, bool):
+        return []
+    return [f"argocd.excludePipelineRuns is {x!r}: true or false, or unset for false"]
 
 
 def clearance_slack_problems(v):

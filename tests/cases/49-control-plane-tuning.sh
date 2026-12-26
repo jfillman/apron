@@ -67,6 +67,26 @@ cpt() { # cpt DIR ARGS...: run the script against world DIR
     "${CPT}" "$@" --cluster fakectx --node-exec "${CPF}/fake-node"
 }
 MAN=etc/kubernetes/manifests
+cpt_world_cpu() { # cpt_world_cpu DIR: the world above plus etcd and the API server, a quiet node (load 0.5, 4 CPUs), /readyz ok
+  local d="$1"
+  cpt_world "${d}"
+  cp "${CPF}/etcd.yaml" "${CPF}/kube-apiserver.yaml" "${d}/root/etc/kubernetes/manifests/"
+  mkdir -p "${d}/root/proc"; echo "0.50 0.40 0.30 1/200 123" >"${d}/root/proc/loadavg"
+  echo ok >"${d}/state/readyz"
+  cpt_pods_cpu "${d}"
+}
+cpt_pods_cpu() { # the pods as the fake kubectl reports them once every component runs with the new values
+  local d="$1" c cpu cmd now
+  now="$(date -u +%Y-%m-%dT%H:%M:%S.000000Z)"
+  for c in scheduler:100m controller-manager:200m etcd:500m apiserver:1; do   # 1, not 1000m: the API canonicalises it
+    cpu="${c#*:}"; c="${c%%:*}"
+    case "${c}" in etcd) cmd='["etcd"]'; n=etcd ;; apiserver) cmd='["kube-apiserver"]'; n=kube-apiserver ;;
+      *) cmd='["kube-'"${c}"'","--leader-elect=true","--leader-elect-lease-duration=60s"]'; n="kube-${c}" ;; esac
+    echo '{"spec":{"containers":[{"command":'"${cmd}"',"resources":{"requests":{"cpu":"'"${cpu}"'"}}}]},"status":{"conditions":[{"type":"Ready","status":"True"}],"containerStatuses":[{"restartCount":3,"state":{"running":{"startedAt":"2999-01-01T00:00:00Z"}}}]}}' \
+      >"${d}/state/pod-${n}-fake-cp.json"
+  done
+}
+cpt_sum() { cat "$1/root/${MAN}"/*.yaml | shasum; }
 if python3 -c 'import yaml' 2>/dev/null && command -v jq >/dev/null; then
   W="${TMP}/cpt"
   cpt_world "${W}"
@@ -150,6 +170,107 @@ PY
                "'"${CPT}"'" apply --yes --cluster fakectx --node-exec "'"${CPF}"'/fake-node" 2>&1' )" \
     && bad "apply succeeded although the scheduler restarted during the hold" \
     || { grep -q 'restarted during the hold' <<<"${out}" && grep -q 'rolled back' <<<"${out}" && ok "a restart during the hold restores the backup" || bad "hold failure text: ${out}"; }
+  # --- CPU requests (--cpu-requests): etcd and the API server join; the defaults are 1000m / 500m / 200m / 100m
+  CPUF="--cpu-requests"
+  out="$("${CPT}" render --cpu-requests 2>&1)"
+  for want in 'cpu: 1000m' 'cpu: 500m' 'cpu: 200m' 'cpu: 100m' '+strategic.yaml'; do
+    grep -qF -- "${want}" <<<"${out}" && ok "render --cpu-requests prints '${want}'" || bad "render --cpu-requests lacks '${want}'"
+  done
+  out="$("${CPT}" render)"; grep -q 'cpu:' <<<"${out}" && bad "render without --cpu-requests prints CPU requests" || ok "render without --cpu-requests prints no CPU requests"
+  for badv in 0 1.5 1000mi m abc -1; do
+    "${CPT}" render --cpu-requests --etcd-cpu "${badv}" >/dev/null 2>&1 && bad "render accepted --etcd-cpu ${badv}" || ok "render refuses --etcd-cpu ${badv}"
+  done
+  out="$("${CPT}" render --cpu-requests --apiserver-cpu 2 --etcd-cpu 750m)"; grep -q 'cpu: 2$' <<<"${out}" && ok "render accepts N and Nm" || bad "render --apiserver-cpu 2"
+  "${CPT}" render --etcd-cpu 500m >/dev/null 2>&1 && bad "an --etcd-cpu without --cpu-requests was silently ignored" || ok "the CPU flags need --cpu-requests"
+  if "${HAVE_YAML}"; then
+    python3 - "${APRON}/templates/hack/kubeadm-patches" <<'PY' && ok "kind kubeadm patches: etcd 500m and kube-apiserver 1000m, strategic-merge shaped" || bad "kind kubeadm patches for the CPU requests malformed"
+import sys, yaml
+d = sys.argv[1]
+for f, name, cpu in (("etcd+strategic.yaml", "etcd", "500m"), ("kube-apiserver1+strategic.yaml", "kube-apiserver", "1000m")):
+    c = yaml.safe_load(open(f"{d}/{f}"))["spec"]["containers"]
+    assert c == [{"name": name, "resources": {"requests": {"cpu": cpu}}}], (f, c)
+PY
+  fi
+
+  # plan: the diff of all four manifests, only requests.cpu on etcd and the API server, nothing written
+  cpt_world_cpu "${W}"; before="$(cpt_sum "${W}")"
+  out="$(cpt "${W}" plan ${CPUF} 2>&1)"; rc=$?
+  [ ${rc} -eq 0 ] && ok "plan --cpu-requests exits 0" || bad "plan --cpu-requests failed: ${out}"
+  grep -qxF -- '-        cpu: 250m' <<<"${out}" && grep -qxF -- '+        cpu: 1000m' <<<"${out}" && ok "plan: apiserver 250m -> 1000m" || bad "plan lacks the apiserver change: ${out}"
+  grep -qxF -- '-        cpu: 100m' <<<"${out}" && grep -qxF -- '+        cpu: 500m' <<<"${out}" && ok "plan: etcd 100m -> 500m" || bad "plan lacks the etcd change"
+  [ "$(grep -c '^[-+]  *cpu:' <<<"${out}")" = 4 ] && ok "plan changes exactly the two cpu lines (controller manager and scheduler already match)" || bad "plan: unexpected cpu lines"
+  grep -q 'memory\|limits' <<<"$(grep '^[-+] ' <<<"${out}")" && bad "plan touches memory or limits" || ok "plan leaves memory and limits alone"
+  [ "${before}" = "$(cpt_sum "${W}")" ] && [ ! -e "${W}/root/etc/kubernetes/hangar-backup" ] && ok "plan --cpu-requests writes nothing" || bad "plan --cpu-requests changed the node"
+
+  # apply: all four manifests, in the order scheduler, controller-manager, etcd, apiserver
+  cpt_world_cpu "${W}"
+  orig_e="$(cat "${W}/root/${MAN}/etcd.yaml")"; orig_a="$(cat "${W}/root/${MAN}/kube-apiserver.yaml")"
+  out="$(cpt "${W}" apply ${CPUF} --yes 2>&1)"; rc=$?
+  [ ${rc} -eq 0 ] && ok "apply --cpu-requests --yes succeeds when every pod comes back with its request and /readyz is ok" || bad "apply --cpu-requests failed: ${out}"
+  python3 - "${W}/root/${MAN}" "${CPF}" <<'PY' && ok "the four manifests carry 100m / 200m / 500m / 1000m; memory, limits and the rest are unchanged" || bad "manifests after apply --cpu-requests are wrong"
+import sys, yaml
+d, f = sys.argv[1:3]
+for n, cpu in (("kube-scheduler", "100m"), ("kube-controller-manager", "200m"), ("etcd", "500m"), ("kube-apiserver", "1000m")):
+    new, old = (yaml.safe_load(open(p)) for p in (f"{d}/{n}.yaml", f"{f}/{n}.yaml"))
+    r = new["spec"]["containers"][0]["resources"]
+    assert r["requests"]["cpu"] == cpu and "limits" not in r, (n, r)
+    if "memory" in old["spec"]["containers"][0]["resources"]["requests"]:
+        assert r["requests"]["memory"] == "100Mi", (n, r)
+    new["spec"]["containers"][0]["resources"]["requests"]["cpu"] = old["spec"]["containers"][0]["resources"]["requests"]["cpu"]
+    if n in ("kube-scheduler", "kube-controller-manager"):
+        new["spec"]["containers"][0]["command"] = old["spec"]["containers"][0]["command"]
+    assert new == old, n
+PY
+  for c in etcd kube-apiserver; do
+    [ "$(ls "${W}/root/etc/kubernetes/hangar-backup" | grep -c "^${c}\.yaml\.[0-9]\{8\}T[0-9]\{6\}Z$")" = 1 ] && ok "${c}: one timestamped backup" || bad "${c}: backup missing"
+  done
+  ord="$(grep -o '==> [a-z-]*: /etc' <<<"${out}" | cut -d' ' -f2 | tr -d ':\n')"
+  [ "${ord}" = "schedulercontroller-manageretcdapiserver" ] && ok "apply order: scheduler, controller-manager, etcd, apiserver last" || bad "apply order was '${ord}'"
+  cmp -s <(printf '%s\n' "${orig_e}") "${W}/root/etc/kubernetes/hangar-backup/$(ls "${W}/root/etc/kubernetes/hangar-backup" | grep '^etcd\.yaml\.[0-9]')" \
+    && ok "the etcd backup is the original manifest" || bad "etcd backup differs from the original"
+  # idempotent
+  nb="$(ls "${W}/root/etc/kubernetes/hangar-backup" | wc -l | tr -d ' ')"; after="$(cpt_sum "${W}")"
+  out="$(cpt "${W}" apply ${CPUF} --yes 2>&1)"
+  grep -q 'already set everywhere' <<<"${out}" && [ "${after}" = "$(cpt_sum "${W}")" ] && [ "${nb}" = "$(ls "${W}/root/etc/kubernetes/hangar-backup" | wc -l | tr -d ' ')" ] \
+    && ok "a second apply --cpu-requests changes nothing and makes no backup" || bad "second apply --cpu-requests: ${out}"
+  cpt "${W}" verify ${CPUF} >/dev/null 2>&1 && ok "verify --cpu-requests passes on a tuned node" || bad "verify --cpu-requests failed on a tuned node"
+  # rollback: etcd and the API server
+  out="$(cpt "${W}" rollback ${CPUF} --yes 2>&1)"; rc=$?
+  [ ${rc} -eq 0 ] && [ "${orig_e}" = "$(cat "${W}/root/${MAN}/etcd.yaml")" ] && [ "${orig_a}" = "$(cat "${W}/root/${MAN}/kube-apiserver.yaml")" ] \
+    && ok "rollback --cpu-requests restores the original etcd and kube-apiserver manifests" || bad "rollback --cpu-requests: ${out}"
+  grep -q -- '--leader-elect-lease-duration=60s' "${W}/root/${MAN}/kube-scheduler.yaml" \
+    && ok "rollback --cpu-requests leaves the lease flags of the scheduler alone" || bad "rollback --cpu-requests also undid the lease flags"
+  cpt "${W}" verify ${CPUF} >/dev/null 2>&1 && bad "verify --cpu-requests passed after the rollback" || ok "verify --cpu-requests fails after the rollback"
+
+  # a different existing request is refused unless it is kubeadm's default
+  cpt_world_cpu "${W}"; sed -i.bak 's/cpu: 100m/cpu: 300m/' "${W}/root/${MAN}/etcd.yaml"; rm -f "${W}/root/${MAN}"/*.bak; before="$(cpt_sum "${W}")"
+  out="$(cpt "${W}" apply ${CPUF} --yes 2>&1)" && bad "apply replaced a non-default etcd request" \
+    || { grep -q 'already 300m' <<<"${out}" && ok "refuses an existing non-default cpu request" || bad "non-default refusal text: ${out}"; }
+  [ "${before}" = "$(cpt_sum "${W}")" ] && [ ! -e "${W}/root/etc/kubernetes/hangar-backup" ] && ok "a refused request leaves every manifest untouched" || bad "a refusal still changed a manifest"
+
+  # the load guard
+  cpt_world_cpu "${W}"; echo "9.00 8.00 7.00 1/200 123" >"${W}/root/proc/loadavg"; before="$(cpt_sum "${W}")"
+  out="$(FAKE_NPROC=4 cpt "${W}" apply ${CPUF} --yes 2>&1)" && bad "apply restarted etcd on a node whose load exceeds its CPUs" \
+    || { grep -q 'load average (9.00) exceeds its CPU count (4)' <<<"${out}" && ok "load guard refuses with a clear message" || bad "load guard text: ${out}"; }
+  [ "${before}" = "$(cpt_sum "${W}")" ] && [ ! -e "${W}/root/etc/kubernetes/hangar-backup" ] && ok "the load guard refuses before anything is changed" || bad "the load guard refusal still changed the node"
+  out="$(FAKE_NPROC=16 cpt "${W}" apply ${CPUF} --yes 2>&1)" && ok "the same load passes on a node with enough CPUs" || bad "load guard refused 9.00 on 16 CPUs: ${out}"
+  cpt_world_cpu "${W}"; rm "${W}/root/proc/loadavg"
+  FAKE_NPROC=4 cpt "${W}" apply ${CPUF} --yes >/dev/null 2>&1 && bad "apply ran without a readable load average" || ok "an unreadable load average refuses the restart"
+
+  # etcd that never comes back Ready with its request, or an API server whose /readyz is not ok: the backup is restored
+  cpt_world_cpu "${W}"; rm "${W}/state/readyz"; orig_e="$(cat "${W}/root/${MAN}/etcd.yaml")"; orig_a="$(cat "${W}/root/${MAN}/kube-apiserver.yaml")"
+  out="$(FAKE_NPROC=4 cpt "${W}" apply ${CPUF} --yes 2>&1)" && bad "apply succeeded although /readyz never answered ok" \
+    || { grep -q 'rolled back' <<<"${out}" && [ "${orig_e}" = "$(cat "${W}/root/${MAN}/etcd.yaml")" ] && ok "a failed etcd restart restores etcd's backup" || bad "etcd restore: ${out}"; }
+  [ "${orig_a}" = "$(cat "${W}/root/${MAN}/kube-apiserver.yaml")" ] && ok "the API server is not touched after etcd failed" || bad "the API server was edited after etcd failed"
+
+  # without --cpu-requests nothing about etcd and the API server changes
+  cpt_world_cpu "${W}"; cpt_pods "${W}" up; before_ea="$(cat "${W}/root/${MAN}/etcd.yaml" "${W}/root/${MAN}/kube-apiserver.yaml" | shasum)"
+  out="$(cpt "${W}" plan 2>&1)"; grep -q 'etcd\|kube-apiserver' <<<"${out}" && bad "plan without --cpu-requests mentions etcd or the API server" || ok "plan without --cpu-requests never mentions etcd or the API server"
+  out="$(cpt "${W}" apply --yes 2>&1)"; rc=$?
+  [ ${rc} -eq 0 ] && [ "${before_ea}" = "$(cat "${W}/root/${MAN}/etcd.yaml" "${W}/root/${MAN}/kube-apiserver.yaml" | shasum)" ] \
+    && ! ls "${W}/root/etc/kubernetes/hangar-backup" | grep -q '^etcd\|apiserver' \
+    && ok "apply without --cpu-requests leaves etcd.yaml and kube-apiserver.yaml alone and backs them up never" || bad "apply without --cpu-requests: ${out}"
+  cpt "${W}" apply --component etcd --yes >/dev/null 2>&1 && bad "--component etcd accepted without --cpu-requests" || ok "--component etcd needs --cpu-requests"
 else
   echo "  skip control-plane tuning script tests: need python3 with PyYAML and jq"
 fi

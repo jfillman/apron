@@ -1,8 +1,17 @@
+#@if components.argoRollouts.version == 'v1.9.3'
+# Vendored, pinned manifest (v1.9.3/install.yaml in this directory, the upstream release asset
+# https://github.com/argoproj/argo-rollouts/releases/download/v1.9.3/install.yaml, sha256
+# b9c9a1f6e022c15bd56e67f87f93e94ce898c63b5f759db99455e44bf377f00e, plus Apron's local patches: docs/argo-rollouts.md in the apron repo) -
+# the controller image is pinned by its multi-arch index digest. Directory source, recursive (the version directory),
+# same as crossplane-packages/ (a raw-manifest install, not a Helm chart).
+#@end
+#@if components.argoRollouts.version != 'v1.9.3'
 # Vendored, pinned manifest (install.yaml in this directory,
 # https://github.com/argoproj/argo-rollouts/releases/download/v1.9.1/install.yaml) -
 # the fast-follow this repo's own README already flagged: the "latest" URL the
 # original ai-rollout install script used isn't reproducible/GitOps-safe. Directory
 # source, same as crossplane-packages/ (a raw-manifest install, not a Helm chart).
+#@end
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -20,6 +29,9 @@ spec:
     targetRevision: main
     path: 10-crds-operators/argo-rollouts
     directory:
+#@if components.argoRollouts.version == 'v1.9.3'
+      recurse: true
+#@end
       exclude: "{application.yaml}"
   destination:
     server: https://kubernetes.default.svc

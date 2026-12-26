@@ -56,7 +56,8 @@ spec:
                 - --poll=1h
               resources:
                 requests:
-                  cpu: 250m
+                  # CPU request lowered 250m -> 50m: measured use 3m on a lab node. A request only (reserves scheduling room); memory is unchanged.
+                  cpu: 50m
                   memory: 512Mi
                 limits:
                   memory: 2Gi

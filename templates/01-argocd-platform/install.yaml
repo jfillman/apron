@@ -31646,6 +31646,15 @@ data:
       - ResourceGroup
       - ResourceProviderRegistration
       - Subscription
+    #@if argocd.excludePipelineRuns
+    ### Tekton runs excluded (cluster.yaml argocd.excludePipelineRuns): Tekton copies the Pipeline's tracking annotation onto
+    ### them, so every change of a run re-checked the Application that delivers the Pipeline
+    - apiGroups:
+      - tekton.dev
+      kinds:
+      - PipelineRun
+      - TaskRun
+    #@end
   # Argo Rollouts health check - not bundled with ArgoCD core (separate project), so
   # Rollout/BlueGreen/Canary stalls otherwise show as bare Progressing forever. Vendored
   # verbatim from argo-cd's own resource_customizations/argoproj.io/Rollout/health.lua
@@ -31892,6 +31901,10 @@ metadata:
 data:
   reposerver.repo.cache.expiration: 3m
   server.insecure: "true"
+  # Without this a `*` in a git generator's file path also matches `/`: glidepath-tenant-onboarding's
+  # tenants/*/identity.yaml then reads tenants/<app>/<env>/identity.yaml too, as an app without a name, and its error
+  # turns glidepath-control-plane Degraded (seen on hangar-dev, 2026-12-25). argocd-apps-install sets the same option.
+  applicationsetcontroller.enable.new.git.file.globbing: "true"
 #@if argocd.light
   # argocd.light (see argocd-cm): at most 2 manifest builds at once (helm/kustomize), fewer controller workers (stock
   # 20 status / 10 operation), and a longer wait for the repo-server, since builds now queue.
@@ -33178,7 +33191,8 @@ spec:
         # capping it from bursting higher when the node has room.
         resources:
           requests:
-            cpu: 250m
+            # CPU request lowered 250m -> 100m: measured use 1m on a lab node. A request only (reserves scheduling room).
+            cpu: 100m
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
@@ -34171,7 +34185,8 @@ spec:
           periodSeconds: 10
         resources:
           requests:
-            cpu: 250m
+            # CPU request lowered 250m -> 100m: measured use 9m on a lab node. A request only (reserves scheduling room).
+            cpu: 100m
             memory: 1Gi
           limits:
             memory: 4Gi

@@ -53,6 +53,7 @@ CI_UNSYNCABLE = {
 LEFT_OUT = {
     "kube-prometheus-stack": "the metrics stack (Prometheus, Alertmanager, Grafana)",
     "argocd-sync-alerts": "alert rules for kube-prometheus-stack",
+    "argo-rollouts-metrics": "ServiceMonitor for the Argo Rollouts controller",
     "loki": "log storage",
     "tempo": "trace storage",
     "thanos": "long-term metrics",

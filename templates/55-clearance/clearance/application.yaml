@@ -356,6 +356,11 @@ spec:
           coverageCacheSeconds: @@CLEARANCE_API_COVERAGE_CACHE_SECONDS@@
 #@end
           auditors: @@CLEARANCE_AUDITORS_LIST@@
+#@if _autopilotSessionReader
+          # The Autopilot gateway reads the evidence of the tasks it opened, for a Preflight score, and nothing else
+          # (clearance 0.76.0+, CLEARANCE_API_SESSION_READERS; autopilot.gateway.go.preflight.clearanceSessionReader).
+          sessionReaders: @@CLEARANCE_SESSION_READERS_LIST@@
+#@end
           notifiers: @@CLEARANCE_NOTIFIERS_LIST@@
           observationReaders: @@CLEARANCE_OBSERVATION_READERS_LIST@@
 #@if clearance.feedReaders

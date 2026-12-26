@@ -102,6 +102,11 @@ spec:
           method: GET
         - path: {type: RegularExpression, value: "^/v1/protection/[a-z0-9][a-z0-9-]*$"}
           method: PUT
+        # The changes its active grants list (clearance 0.76.0), under the same `protection` right and for its own cluster
+        # only. The core answers a cleared change as `granted` from this; without it every remote wait Job runs to its
+        # --granted-timeout (2m) before the sync goes on.
+        - path: {type: RegularExpression, value: "^/v1/grant-reports/[a-z0-9][a-z0-9-]*$"}
+          method: PUT
       backendRefs:
         - name: clearance-core
           port: @@CLEARANCE_BACKEND_PORT@@

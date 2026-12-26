@@ -110,6 +110,10 @@ spec:
         infisical:
           replicaCount: 1
           kubeSecretRef: infisical-secrets
+          # CPU request lowered 350m -> 100m: measured use 27m on a lab node. A request only (reserves scheduling room); the memory limit is the chart's.
+          resources:
+            requests:
+              cpu: 100m
           extraEnv:
             # Required for infisical-secretstore-operator's Kubernetes Auth config
             # (main.py's configure_kubernetes_auth()) to work at all - confirmed

@@ -48,7 +48,23 @@ else bad "clearanceAuditor: the gateway is not among Clearance's auditors ($(gre
 n="$(diff -r -x cluster.yaml -x '.apron*' "${K}/pfon" "${K}/pfaud" | grep -c '^[<>]')"
 [ "${n}" = 2 ] && ok "clearanceAuditor changes only the auditors line" || bad "clearanceAuditor changed ${n} lines"
 
+# clearanceSessionReader (clearance chart 0.76.0+): the gateway is a session reader and not an auditor. rdbase/ is on/ with that chart.
+mkdir -p "${K}/rdbase" "${K}/pfrd"
+python3 tests/merge_yaml.py "${K}/pfon/cluster.yaml" 'versions: {clearance: {chart: 0.76.0}}' >"${K}/rdbase/cluster.yaml"
+python3 tests/merge_yaml.py "${K}/rdbase/cluster.yaml" "$(pfcfg 'clearanceSessionReader: true')" >"${K}/pfrd/cluster.yaml"
+render_ok "${K}/rdbase" "go, preflight on with chart 0.76.0"
+render_ok "${K}/pfrd" "go, preflight on with clearanceSessionReader"
+if grep -q 'sessionReaders' "${K}/pfon/${CC}" "${K}/pfaud/${CC}" "${K}/rdbase/${CC}"; then bad "without clearanceSessionReader: sessionReaders rendered"
+else ok "without clearanceSessionReader: no sessionReaders key, at either chart version"; fi
+has "${K}/pfrd/${CC}" '^ +sessionReaders: \["autopilot-system/autopilot-gateway"\]$' "clearanceSessionReader: the gateway is a Clearance session reader"
+if grep -E '^ *auditors:' "${K}/pfrd/${CC}" | grep -q 'autopilot-system/autopilot-gateway'; then bad "clearanceSessionReader: the gateway is a Clearance auditor too"
+else ok "clearanceSessionReader: the gateway is not a Clearance auditor"; fi
+
 # The refusals
+refuse "clearanceSessionReader with a chart before 0.76.0" "${K}/go" 'versions: {clearance: {chart: 0.75.0}}' "$(pfcfg "${PFON}, clearanceSessionReader: true")"
+refuse "clearanceSessionReader with clearanceAuditor" "${K}/rdbase" "$(pfcfg 'clearanceSessionReader: true, clearanceAuditor: true')"
+refuse "clearanceSessionReader with the gateway among extraAuditors" "${K}/rdbase" "$(pfcfg 'clearanceSessionReader: true')" 'clearance: {extraAuditors: ["autopilot-system/*"]}'
+refuse "clearanceSessionReader without enabled" "${K}/go" 'versions: {clearance: {chart: 0.76.0}}' "$(pfcfg 'clearanceSessionReader: true')"
 refuse "preflight on without onBehalfOf" "${K}/go" "$(pfcfg 'enabled: true, namespaces: [app-a-cicd]')"
 refuse "preflight on behalf of a service principal" "${K}/go" "$(pfcfg 'enabled: true, onBehalfOf: "app-a-cicd/pipeline-runner", namespaces: [app-a-cicd]')"
 refuse "preflight with no namespaces" "${K}/go" "$(pfcfg 'enabled: true, onBehalfOf: "user:alice", namespaces: []')"

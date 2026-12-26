@@ -27,7 +27,7 @@ The rule is lease > renew > 1.2 x retry; the script refuses values that break it
 Not changed, on purpose: `--kube-api-qps`/`--kube-api-burst` (defaults 20/30 are already low; lowering them would slow the
 garbage collector and namespace controller, whose discovery over ~1,000 resource types is the heavy part, while the fix
 for the re-list storm is to stop the restarts) and the `--concurrent-*-syncs` flags (the cost is the lists, not the workers).
-The API server and etcd are not touched either; see "Next, not done here".
+The API server and etcd are not touched either, unless you ask for the CPU requests below (`--cpu-requests`); see also "Next, not done here".
 
 ## Running cluster
 
@@ -62,7 +62,7 @@ out of memory or CPU: check `container ls` first (kiac sizes the control plane w
 the new file beside it and `mv`s it into place (atomic, mode 0600), then waits for the static pod to restart Ready with the
 new flags, waits for the new lease (`spec.leaseDurationSeconds` equals the new value, held by this node), and holds for
 `HOLD_MINUTES` (5): no restart, no lost lease, renewTime fresh. Any failure restores that component's backup
-by itself and exits non-zero. It never touches `kube-apiserver.yaml` or `etcd.yaml`.
+by itself and exits non-zero. Without `--cpu-requests` it never touches `kube-apiserver.yaml` or `etcd.yaml`.
 Timeouts: `WAIT_SECONDS` 300, `ACQUIRE_SECONDS` 240, `POLL_SECONDS` 15.
 
 **Verify.** `verify` checks the flags in both manifests, the pods Ready, and each lease's duration, holder and age, and prints the
@@ -74,6 +74,66 @@ component (`--backup STAMP` picks one, `--component` one component) after saving
 /etc/kubernetes/manifests/kube-scheduler.yaml`. Never leave a copy in `manifests/`: the kubelet would run it as a second pod.
 
 The node's filesystem survives node restarts. A recreated cluster does not keep the edit.
+
+## CPU requests for the control plane (`--cpu-requests`)
+
+**Why.** On a single node the kernel shares CPU between cgroups by weight, and the weight follows the pod's CPU request. kubeadm
+gives the static pods small requests (kube-apiserver 250m, etcd 100m, kube-controller-manager 200m, kube-scheduler 100m: 650m
+in all). hangar-dev has 11 allocatable CPUs; its pods request about 9.2 and use about 1.2 when quiet. In a CPU spiral the
+API server got under 3% of the node while needing about 2.5 cores, timed out, and the controllers lost their leases and
+restarted. A larger request gives the control plane priority when the node is contended, and costs nothing when it is idle (a
+request is a weight and a scheduling reservation, not a cap). No CPU limit is added.
+
+| Component | kubeadm default | `--cpu-requests` default | Flag |
+|---|---|---|---|
+| kube-apiserver | 250m | 1000m | `--apiserver-cpu` |
+| etcd | 100m | 500m | `--etcd-cpu` |
+| kube-controller-manager | 200m | 200m | `--controller-manager-cpu` |
+| kube-scheduler | 100m | 100m | `--scheduler-cpu` |
+
+Values are `N` or `Nm`. Only `resources.requests.cpu` of the one container changes; memory requests and limits stay.
+
+```
+hack/control-plane-tuning.sh plan     --cluster <context> --cpu-requests              # read-only
+hack/control-plane-tuning.sh apply    --cluster <context> --cpu-requests --yes
+hack/control-plane-tuning.sh verify   --cluster <context> --cpu-requests
+hack/control-plane-tuning.sh rollback --cluster <context> --cpu-requests --yes        # etcd and the API server
+```
+
+**What apply does.** With `--cpu-requests`, `plan`, `apply`, `verify` and `rollback` also cover `etcd.yaml` and
+`kube-apiserver.yaml` (the only case in which the script touches them). `apply` goes scheduler, controller manager, etcd, then
+the API server last; the scheduler and the controller manager also get the lease flags above in the same edit if they lack them,
+so each restarts once. Each component uses the same machinery as above: backup to `/etc/kubernetes/hangar-backup`, new file
+beside it, atomic `mv`, wait for the pod Ready with the new value, hold for `HOLD_MINUTES`, and on failure restore that
+component's backup. For etcd and the API server there is no lease: readiness is the pod Ready with the new request plus
+`kubectl get --raw /readyz` returning `ok`, and the API server may be unreachable for up to `WAIT_SECONDS` while it restarts.
+
+**Read this before applying.** Applying restarts etcd and the API server. On a single node that is a short outage of the whole
+cluster API (kubectl, every controller and operator, Argo CD) while each comes back: expect it to last from some seconds to a few
+minutes. Workloads that are already running keep running. Choose a quiet moment. As a guard, before each etcd or API server
+restart `apply` reads the node's 1-minute load average (`/proc/loadavg`) and CPU count (`nproc`) through `--node-exec` and
+refuses when the load exceeds the CPU count, or when it cannot read either, so as not to restart them on a node that is
+already struggling. Wait for the load to fall and run it again; nothing has been changed when it refuses. `rollback` does not
+use the guard (it is the way back).
+
+**Idempotent and cautious.** A request already at the wanted value is left alone (a second run says "already set everywhere" and
+makes no backup). A request that differs is refused unless it is kubeadm's default for that component, in which case it is replaced;
+roll back or edit by hand to override a value somebody chose. The refusal happens for every component before anything is changed.
+
+**Rollback.** `rollback --cpu-requests` (without `--yes`: the diff only) puts back the newest `etcd.yaml.<stamp>` and
+`kube-apiserver.yaml.<stamp>` backups; `--component etcd|apiserver|scheduler|controller-manager` and `--backup STAMP` narrow it.
+By default it leaves the scheduler and the controller manager alone, because their CPU requests already match kubeadm's, so
+their backup holds the lease edit, not a CPU change. Rolling back restarts etcd or the API server again.
+
+**New clusters.**
+
+- **kind:** `templates/hack/kubeadm-patches/etcd+strategic.yaml` and `kube-apiserver1+strategic.yaml` (rendered into the
+  cluster's `hack/kubeadm-patches/`, which `hack/kind-config.yaml` mounts into the node at `/kind/kubeadm-patches` and kubeadm reads as
+  static-pod patches) give a new cluster etcd 500m and the API server 1000m. The controller manager and scheduler need none (their
+  kubeadm defaults are the same values). `hack/control-plane-tuning.sh render --cpu-requests` prints all four patches for other values.
+- **kiac:** no kubeadm hook, so run `hack/control-plane-tuning.sh apply --cluster <context> --cpu-requests --yes` after `apron up`.
+- **A recreated cluster needs it again:** the edit lives in the node's `/etc/kubernetes/manifests`, which a deleted and recreated
+  cluster does not keep (a node restart does).
 
 ## New clusters
 
@@ -151,6 +211,51 @@ Refresh in the UI, `argocd app get --refresh` or a webhook starts a check at onc
 evaluates every create and update, and `Enforce` policies are not touched by any of these keys). `backgroundScanSkipResourceFilters:
 false` stops reporting on the kinds Kyverno's `resourceFilters` list (ReplicaSet, Node, Event, ...). `admissionReports: false` removes
 the report a resource gets the moment it is admitted until the next scan.
+
+### Pipeline runs (`argocd.excludePipelineRuns`)
+
+Tekton copies a Pipeline's annotations onto every PipelineRun and TaskRun it starts, Argo CD's tracking annotation
+(`argocd.argoproj.io/tracking-id`) included. Argo CD then counts the runs as part of the Application that delivers the Pipeline
+(`glidepath-catalog`) and re-checks that Application again and again while a run and its pods change. On a one-node lab cluster one
+release's gate run caused 100 re-checks of it in two minutes, and the controller used 0.9 of a core instead of 0.2.
+
+```yaml
+argocd:
+  excludePipelineRuns: true
+```
+
+| `cluster.yaml` key | Sets | Default (unset) |
+|---|---|---|
+| `argocd.excludePipelineRuns` | adds `PipelineRun` and `TaskRun` of `tekton.dev` to `resource.exclusions` in both instances' `argocd-cm`; every other entry stays | `false`: both instances render what they did before |
+
+It applies to both instances: each has its own `argocd-cm` and its own watch on every kind in the cluster, and either can deliver a
+Pipeline. Argo CD then neither watches nor syncs the two kinds
+([Resource Exclusion](https://argo-cd.readthedocs.io/en/release-3.5/operator-manual/declarative-setup/#resource-exclusioninclusion)).
+The pods and volume claims of a run no longer count either: Argo CD links them to an Application through the run that owns them.
+Pipelines, Tasks and every other Tekton kind stay managed.
+
+What is lost:
+
+- Runs and their pods no longer show in Argo CD's pages, and runs no longer in an Application's `status.resources`. Use Tekton's
+  own tools, `kubectl` or Tower, which read the Kubernetes API.
+- An Application that delivers a PipelineRun or a TaskRun from Git no longer syncs it, and gets an `ExcludedResourceWarning`
+  condition. Leave the key off on a cluster that has one. A run in a TriggerTemplate, or in a `.tekton/` directory that Pipelines
+  as Code reads, is not such a case: Argo CD does not apply those.
+
+Why not `resource.customizations.ignoreResourceUpdates`: it is on already, with `/status` ignored for every kind, and it covers only
+updates. The creation and the deletion of a run, a change of an object's health, and the changes of dependent objects without the
+annotation still cause a re-check
+([Reconcile Optimization](https://argo-cd.readthedocs.io/en/release-3.5/operator-manual/reconcile/)).
+
+To turn it on, set the key, `apron render` and merge the cluster repo's pull request. The `argocd-apps` instance follows by itself.
+Nothing syncs the platform instance's `01-argocd-platform/install.yaml`, so apply it with the `kubectl apply --server-side` command
+that `apron render` prints. The controllers read the new list without a restart; if runs still show, restart them, as Argo CD's
+documentation advises for objects already in the cache:
+`kubectl -n argocd rollout restart sts/argocd-application-controller` and
+`kubectl -n argocd-apps rollout restart sts/argocd-apps-application-controller`.
+
+To undo it, remove the key (or set `false`), render, merge, and apply `install.yaml` again. Argo CD lists the runs again and the
+re-checks come back; no run is changed or deleted either way.
 
 ### GitHub webhook (`argocd.webhook`)
 

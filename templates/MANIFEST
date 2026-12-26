@@ -21,6 +21,9 @@
 
 # 10 crds-operators
 10-crds-operators/argo-rollouts/        components.argoRollouts
+# the vendored manifest is picked per cluster by components.argoRollouts.version (default v1.9.1; hack/check.py lists the valid ones)
+10-crds-operators/argo-rollouts/install.yaml   components.argoRollouts and components.argoRollouts.version != 'v1.9.3'
+10-crds-operators/argo-rollouts/v1.9.3/   components.argoRollouts and components.argoRollouts.version == 'v1.9.3'
 10-crds-operators/argo-rollouts/notifications-configmap.yaml          components.argoRollouts and not isControlPlane
 10-crds-operators/argo-rollouts/notifications-external-secret.yaml    components.argoRollouts and not isControlPlane
 10-crds-operators/argo-rollouts/notifications-prune.yaml              components.argoRollouts and not isControlPlane
@@ -85,6 +88,7 @@
 # 40 observability: Prometheus everywhere; traces (collector, Tempo unless observability.tempo is false, auto-instrumentation) with observability.full or
 # observability.tracing; the rest of the stack only with observability.full
 40-observability/                       components.observability
+40-observability/argo-rollouts-metrics/  components.observability and components.argoRollouts
 40-observability/loki/                  components.observability and observability.full
 40-observability/minio/                 components.observability and observability.full
 40-observability/otel-collector/        components.observability and (observability.full or observability.tracing)

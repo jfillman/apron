@@ -1,0 +1,62 @@
+# The pinned Clearance core starts with Hangar's own policy bundle, and accepts the observer rules Apron renders
+# (tests/clearance-start/run.py says how). A core that refuses its bundle stays down, and by then the old one is gone.
+# Runs when the pins, the bundle, the observer rules, or what renders and checks them change, and by hand. It is not a required
+# check: one that a path filter skips would leave a pull request waiting for it.
+name: clearance-start
+on:
+  pull_request:
+    paths: &paths
+      - versions.yaml
+      - templates/MANIFEST
+      - templates/cluster-defaults.yaml
+      - templates/55-clearance/**
+      - templates/57-clearance-observe/**
+      - templates/58-clearance-observe-aws/**
+      - profiles/dev.yaml
+      - runtimes/kiac.yaml
+      - hack/*.py
+      - tests/clearance-start/**
+      - .github/workflows/clearance-start.yaml
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: clearance-start-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  start:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: "the core and the observer rules start", broken: "", expect: ""}
+          - {name: "negative: a bundle rule over the cost limit", broken: bundle, expect: "rule EX001: worst-case cost [0-9]+ is over the limit [0-9]+"}
+          - {name: "negative: an observer rule over the cost limit", broken: rules, expect: "ex001-over-the-cost-limit.*worst-case cost [0-9]+ is over the cost limit [0-9]+"}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+      - run: pip install pyyaml
+      # No sign-in: the image and the three charts are public.
+      - name: the core serves with the hangar bundle, and the observer rules load
+        if: matrix.broken == ''
+        run: python3 tests/clearance-start/run.py
+      # A rule over the limit is put in on purpose: this job passes only when the check fails and names that rule.
+      - name: the check fails on a rule over the limit
+        if: matrix.broken != ''
+        env:
+          BROKEN: ${{ matrix.broken }}
+          EXPECT: ${{ matrix.expect }}
+        run: |
+          set -uo pipefail
+          rc=0
+          python3 tests/clearance-start/run.py --break "${BROKEN}" 2>&1 | tee "${RUNNER_TEMP}/out" || rc=$?
+          if [ "${rc}" -eq 0 ]; then echo "::error::the check passed with a rule over the limit (${BROKEN})"; exit 1; fi
+          grep -qE -- "${EXPECT}" "${RUNNER_TEMP}/out" || { echo "::error::the check failed, but not with: ${EXPECT}"; exit 1; }

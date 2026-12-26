@@ -5,6 +5,7 @@
 automated:
   - agent-sandbox
   - analysis-catalog
+  - argo-rollouts-metrics
   - argocd-apps-install
   - argocd-apps-repo-creds
   - argocd-platform-repo-creds
