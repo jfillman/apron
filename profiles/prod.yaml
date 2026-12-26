@@ -46,6 +46,7 @@ aiTriage:
   memoryLimit: 500Mi
 argocd:
   light: true                   # 2026-10-31 load spiral: 10-min app re-checks, 2 manifest builds at once (see 01-argocd-platform)
+  excludePipelineRuns: false    # true: neither Argo CD instance watches Tekton's PipelineRuns and TaskRuns: docs/control-plane-tuning.md
   webhook:                      # GitHub push webhook for both instances: docs/control-plane-tuning.md
     enabled: false              # needs host and secretRef.key (an Infisical secret the OWNER creates); polling stays on
     host: ""

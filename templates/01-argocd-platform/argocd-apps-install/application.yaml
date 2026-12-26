@@ -900,6 +900,15 @@ spec:
                 - ResourceGroup
                 - ResourceProviderRegistration
                 - Subscription
+              #@if argocd.excludePipelineRuns
+              ### Tekton runs excluded (cluster.yaml argocd.excludePipelineRuns): Tekton copies the Pipeline's tracking annotation onto
+              ### them, so every change of a run re-checked the Application that delivers the Pipeline
+              - apiGroups:
+                - tekton.dev
+                kinds:
+                - PipelineRun
+                - TaskRun
+              #@end
             resource.customizations.health.argoproj.io_Rollout: |
               function checkReplicasStatus(obj)
                 local hs = {}

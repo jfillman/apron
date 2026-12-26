@@ -212,6 +212,51 @@ evaluates every create and update, and `Enforce` policies are not touched by any
 false` stops reporting on the kinds Kyverno's `resourceFilters` list (ReplicaSet, Node, Event, ...). `admissionReports: false` removes
 the report a resource gets the moment it is admitted until the next scan.
 
+### Pipeline runs (`argocd.excludePipelineRuns`)
+
+Tekton copies a Pipeline's annotations onto every PipelineRun and TaskRun it starts, Argo CD's tracking annotation
+(`argocd.argoproj.io/tracking-id`) included. Argo CD then counts the runs as part of the Application that delivers the Pipeline
+(`glidepath-catalog`) and re-checks that Application again and again while a run and its pods change. On a one-node lab cluster one
+release's gate run caused 100 re-checks of it in two minutes, and the controller used 0.9 of a core instead of 0.2.
+
+```yaml
+argocd:
+  excludePipelineRuns: true
+```
+
+| `cluster.yaml` key | Sets | Default (unset) |
+|---|---|---|
+| `argocd.excludePipelineRuns` | adds `PipelineRun` and `TaskRun` of `tekton.dev` to `resource.exclusions` in both instances' `argocd-cm`; every other entry stays | `false`: both instances render what they did before |
+
+It applies to both instances: each has its own `argocd-cm` and its own watch on every kind in the cluster, and either can deliver a
+Pipeline. Argo CD then neither watches nor syncs the two kinds
+([Resource Exclusion](https://argo-cd.readthedocs.io/en/release-3.5/operator-manual/declarative-setup/#resource-exclusioninclusion)).
+The pods and volume claims of a run no longer count either: Argo CD links them to an Application through the run that owns them.
+Pipelines, Tasks and every other Tekton kind stay managed.
+
+What is lost:
+
+- Runs and their pods no longer show in Argo CD's pages, and runs no longer in an Application's `status.resources`. Use Tekton's
+  own tools, `kubectl` or Tower, which read the Kubernetes API.
+- An Application that delivers a PipelineRun or a TaskRun from Git no longer syncs it, and gets an `ExcludedResourceWarning`
+  condition. Leave the key off on a cluster that has one. A run in a TriggerTemplate, or in a `.tekton/` directory that Pipelines
+  as Code reads, is not such a case: Argo CD does not apply those.
+
+Why not `resource.customizations.ignoreResourceUpdates`: it is on already, with `/status` ignored for every kind, and it covers only
+updates. The creation and the deletion of a run, a change of an object's health, and the changes of dependent objects without the
+annotation still cause a re-check
+([Reconcile Optimization](https://argo-cd.readthedocs.io/en/release-3.5/operator-manual/reconcile/)).
+
+To turn it on, set the key, `apron render` and merge the cluster repo's pull request. The `argocd-apps` instance follows by itself.
+Nothing syncs the platform instance's `01-argocd-platform/install.yaml`, so apply it with the `kubectl apply --server-side` command
+that `apron render` prints. The controllers read the new list without a restart; if runs still show, restart them, as Argo CD's
+documentation advises for objects already in the cache:
+`kubectl -n argocd rollout restart sts/argocd-application-controller` and
+`kubectl -n argocd-apps rollout restart sts/argocd-apps-application-controller`.
+
+To undo it, remove the key (or set `false`), render, merge, and apply `install.yaml` again. Argo CD lists the runs again and the
+re-checks come back; no run is changed or deleted either way.
+
 ### GitHub webhook (`argocd.webhook`)
 
 A GitHub push webhook makes both Argo CD instances refresh an Application, or an ApplicationSet's Git and pull-request generators,

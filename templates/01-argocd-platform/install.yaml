@@ -31646,6 +31646,15 @@ data:
       - ResourceGroup
       - ResourceProviderRegistration
       - Subscription
+    #@if argocd.excludePipelineRuns
+    ### Tekton runs excluded (cluster.yaml argocd.excludePipelineRuns): Tekton copies the Pipeline's tracking annotation onto
+    ### them, so every change of a run re-checked the Application that delivers the Pipeline
+    - apiGroups:
+      - tekton.dev
+      kinds:
+      - PipelineRun
+      - TaskRun
+    #@end
   # Argo Rollouts health check - not bundled with ArgoCD core (separate project), so
   # Rollout/BlueGreen/Canary stalls otherwise show as bare Progressing forever. Vendored
   # verbatim from argo-cd's own resource_customizations/argoproj.io/Rollout/health.lua
