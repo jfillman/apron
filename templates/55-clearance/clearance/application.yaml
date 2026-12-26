@@ -430,8 +430,12 @@ spec:
               # The PreSync wait Job the plugin injects into a gated app's own namespace (clearance-awaiting-approval-<h>, label
               # clearance.hangar.io/injected=wait, the label clearance-protected-writes pins). It reads its change's state from
               # the core until approved or expired; without this rule every read times out and the hold never reaches its expiry.
+              # One peer per prefix, so either label is enough: at migration step 3 the Job carries only the product domain's
+              # (clearance docs/product-domain.md).
               - namespaceSelector: {}
                 podSelector: {matchLabels: {clearance.hangar.io/injected: wait}}
+              - namespaceSelector: {}
+                podSelector: {matchLabels: {clearancehq.dev/injected: wait}}
 #@end
 #@if clearance.gate.enabled and clearance.gate.agent
               # The gate's agent (56-clearance-gate/agent): outcomes, exceptions and, with the opt-in, its protected-pair reports.

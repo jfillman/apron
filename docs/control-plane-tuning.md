@@ -177,7 +177,8 @@ hangar-dev fell over under load that came in waves on :00/:30. What changed, by 
   a TTL object is deleted up to one interval after its TTL, so a break-glass binding can live up to 5 minutes past its TTL (the trade-off against load).
 - **Argo CD refreshes.** Clearance's k8s observer stamps an annotation on `clearance-observe-heartbeat` (ConfigMap) and
   `clearance-observe-canary` (Secret) every 30 s: 360 refreshes of `clearance-observe-k8s` in 90 minutes. Argo CD's
-  `resource.customizations.ignoreResourceUpdates` (platform instance) ignores that one annotation. `/status` of every kind was already ignored.
+  `resource.customizations.ignoreResourceUpdates` (platform instance) ignores that one annotation, under both of its prefixes
+  (`observe-k8s.clearance.hangar.io/beat`, `observe-k8s.clearancehq.dev/beat`). `/status` of every kind was already ignored.
 
 ## Argo CD and Kyverno API load (2026-12-10)
 

@@ -52,6 +52,6 @@ has "${TMP}/gate-rule-noselect/56-clearance-gate/agent/application.yaml" '^     
 rule gate-rule-set --set "${RULE1}" --set clearance.gate.agent.gatedSet=true
 render_ok "${TMP}/gate-rule-set" "gate rule with the gated set"
 diff -r "${GS}/02-argocd-apps" "${TMP}/gate-rule-set/02-argocd-apps" >/dev/null && ok "rule with gatedSet: the tenant-onboarding chart is the gated set's, unchanged" || bad "rule with gatedSet: the rule changed the tenant-onboarding chart"
-has "${TMP}/gate-rule-set/02-argocd-apps/tenant-onboarding/chart/applicationset.tmpl.yaml" '^  __GATED_SET_ONLY__  annotations: \[clearance.hangar.io/switched\]$' "rule with gatedSet: preservedFields keeps clearance.hangar.io/switched"
+has "${TMP}/gate-rule-set/02-argocd-apps/tenant-onboarding/chart/applicationset.tmpl.yaml" '^  __GATED_SET_ONLY__  annotations: \[clearance.hangar.io/switched, clearancehq.dev/switched\]$' "rule with gatedSet: preservedFields keeps switched under both prefixes"
 has "${TMP}/gate-rule-set/02-argocd-apps/tenant-onboarding/chart/applicationset.tmpl.yaml" '^  __GATED_SET_ONLY__  - jsonPointers: \[/spec/source, /spec/sources\]$' "rule with gatedSet: ignoreApplicationDifferences on /spec/source and /spec/sources"
 diff -r "${TMP}/gate-opt/02-argocd-apps" "${TMP}/gate-rule/02-argocd-apps" >/dev/null && ok "rule without gatedSet: the tenant-onboarding chart is unchanged" || bad "rule without gatedSet: the tenant-onboarding chart changed"
