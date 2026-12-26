@@ -28,7 +28,8 @@ Hangar is an internal developer platform: a Crossplane control plane, Argo CD/Gi
 - CI (`.github/workflows/test.yaml`, every pull request and push to main) runs seven shards of that runner, then one
   `run` job that passes only when all passed. `install-checks.yaml` (multi-arch image pins, the CLI under bash 3.2;
   also nightly) and `fresh-cluster.yaml` (an empty kind cluster gets the dev profile; GitHub Actions only, never run
-  it on a laptop) run on changes to what renders a cluster.
+  it on a laptop) run on changes to what renders a cluster. `clearance-start.yaml` starts the pinned Clearance core with our
+  policy bundle and loads the observer rules (GitHub Actions only) when the pins, the bundle or the rules change.
 
 ## Releases and versioning
 
