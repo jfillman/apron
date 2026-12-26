@@ -17,7 +17,8 @@ migration step is set, no legacy key is removed, and no pod template changes. Th
   in any namespace. The peer for `clearance.hangar.io/injected: wait` stays.
 - **`clearance.gate.agent.gatedSet: true`**, `02-argocd-apps/tenant-onboarding/chart/applicationset.tmpl.yaml`:
   `tenant-onboarding-gated` also preserves `clearancehq.dev/switched`, and every Application it generates gains the annotation
-  `clearancehq.dev/protect: "true"`. To opt such an Application out by hand, remove both `protect` annotations.
+  `clearancehq.dev/protect: "true"`. To opt such an Application out by hand, first stop the set from generating it, because the set
+  puts both `protect` annotations back; then remove both (README, the hand-over back to `tenant-onboarding` and the gate's removal).
 
 Render and sync this on a cluster before moving it to step 3.
 
