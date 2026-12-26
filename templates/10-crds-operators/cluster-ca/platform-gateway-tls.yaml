@@ -1,0 +1,22 @@
+# The Gateway's certificate for the platform's hosts (gateway.platformHTTPS, SEC-13): one wildcard name for the cluster's domain, which
+# the https listener platform-https (10-crds-operators/traefik/gateway.yaml) serves. It is signed by the cluster CA's ClusterIssuer,
+# 90 days, renewed 30 days early; a caller on another cluster trusts that CA through its Bundle (clusterCA.trustedCAs there). The
+# Secret is in the Gateway's namespace, where Traefik reads it. The Certificate is in the cluster CA's Application, not Clearance's,
+# so a cluster without Clearance has it too, and in that Application's last wave: on a new cluster the Gateway's namespace may not
+# exist yet, and the CA and its Bundle do not wait for it (the Application retries).
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: platform-gateway-tls
+  namespace: @@GATEWAY_NAMESPACE@@
+  labels: {hangar.io/component: cluster-config, hangar.io/subcomponent: cluster-ca}
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  secretName: platform-gateway-tls
+  duration: 2160h
+  renewBefore: 720h
+  privateKey: {algorithm: ECDSA, size: 256, rotationPolicy: Always}
+  dnsNames:
+    - "*.@@CLUSTER_DOMAIN@@"
+  issuerRef: {name: hangar-cluster-ca, kind: ClusterIssuer, group: cert-manager.io}

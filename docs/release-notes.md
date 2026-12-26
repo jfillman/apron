@@ -3,6 +3,17 @@
 Apron has no tags; each entry is a change to what a render does when `cluster.yaml` says nothing. A key set in `cluster.yaml`
 always wins over a default, and every default below has the value that restores the old behaviour.
 
+## https for every platform host on the Gateway (`gateway.platformHTTPS`, SEC-13)
+
+A new key, off when unset: no default changes and the render stays the same. `gateway: {platformHTTPS: true}` adds one https listener
+on 443 for `*.<domain>` to the Gateway, with a certificate from the cluster CA, on a cluster with Clearance or without. The http listener
+stays and nothing redirects. It needs `components.clusterCA` and `components.gatewayRoutes`, and `apron check` refuses it with
+`traefik.loadBalancer.certificateArn` (README, "The cluster CA").
+
+| Default now | Restore the old behaviour with |
+|---|---|
+| unchanged: `gateway.platformHTTPS` is off | nothing to restore; after turning it on, remove the key |
+
 ## glidepath-api reads people-dex's keys over https (SEC-2 follow-up)
 
 With `autopilot.people`, `components.gatewayRoutes`, `autopilot.peopleTls`, `autopilot.peopleTlsClusterCA` **and a Glidepath that has glidepath#382**

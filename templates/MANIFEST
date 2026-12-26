@@ -31,6 +31,8 @@
 # trust-manager and the cluster CA it publishes (A-19): off by default; apron check holds each to cert-manager
 10-crds-operators/trust-manager/        components.trustManager
 10-crds-operators/cluster-ca/           components.clusterCA
+# The Gateway's wildcard certificate for the platform's hosts (gateway.platformHTTPS, SEC-13): off by default; its listener is traefik/gateway.yaml's
+10-crds-operators/cluster-ca/platform-gateway-tls.yaml   gateway.platformHTTPS and components.clusterCA and components.gatewayRoutes
 10-crds-operators/cloudnative-pg/       components.cloudnativePg
 10-crds-operators/metrics-server/       components.metricsServer
 10-crds-operators/opentelemetry-operator/   components.observability and (observability.full or observability.tracing) and components.certManager
