@@ -662,6 +662,17 @@ def violations(v, fleet=None, apron_root=None):
     if on("clearance.tls.gatewayHTTPS") and not on("clearance.tls.gatewayBackendTLS"):
         add("clearance.tls.gatewayHTTPS needs clearance.tls.gatewayBackendTLS: it ends TLS at the Gateway for the routes that re-encrypt to 8443 "
             "(and so clearance.tls.enabled, components.clusterCA and components.gatewayRoutes)")
+    # SEC-13: the Gateway's https listener for the wildcard host of the cluster's domain, with or without Clearance.
+    if get(v, "gateway.platformHTTPS") is not None and not isinstance(get(v, "gateway.platformHTTPS"), bool):
+        add("gateway.platformHTTPS is true or false")
+    if on("gateway.platformHTTPS"):
+        if not on("components.clusterCA"):
+            add("gateway.platformHTTPS needs components.clusterCA: the ClusterIssuer hangar-cluster-ca signs the listener's certificate")
+        if not on("components.gatewayRoutes"):
+            add("gateway.platformHTTPS needs components.gatewayRoutes: there is no route for the listener to serve")
+        if get(v, "traefik.loadBalancer.certificateArn"):
+            add("gateway.platformHTTPS cannot work with traefik.loadBalancer.certificateArn: the load balancer ends TLS on 443 with its own "
+                "certificate and the listener is never reached; that cluster's hosts already have https at the load balancer")
     out.extend(trusted_ca_problems(get(v, "clusterCA.trustedCAs")))
     if get(v, "clusterCA.trustedCAs") and not on("components.clusterCA"):
         add("clusterCA.trustedCAs needs components.clusterCA: it adds sources to the cluster CA's Bundle")

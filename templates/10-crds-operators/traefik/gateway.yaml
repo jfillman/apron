@@ -109,3 +109,20 @@ spec:
         namespaces:
           from: All
 #@end
+#@if gateway.platformHTTPS and components.clusterCA and components.gatewayRoutes
+    # gateway.platformHTTPS (SEC-13): https for every host one level under the cluster's domain, with the certificate in
+    # platform-gateway-tls (10-crds-operators/cluster-ca/platform-gateway-tls.yaml, the cluster CA's ClusterIssuer). A route that
+    # names no listener attaches to this one and to `web`. A host with a listener of its own above keeps that listener's
+    # certificate: Traefik picks the exact name before the wildcard.
+    - name: platform-https
+      port: 443
+      protocol: HTTPS
+      hostname: "*.@@CLUSTER_DOMAIN@@"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - {kind: Secret, name: platform-gateway-tls}
+      allowedRoutes:
+        namespaces:
+          from: All
+#@end
