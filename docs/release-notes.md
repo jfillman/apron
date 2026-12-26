@@ -3,6 +3,24 @@
 Apron has no tags; each entry is a change to what a render does when `cluster.yaml` says nothing. A key set in `cluster.yaml`
 always wins over a default, and every default below has the value that restores the old behaviour.
 
+## Argo CD v3.5.13 on both instances (security)
+
+Both Argo CD instances move from v3.5.0 to v3.5.13, the same minor. It fixes GHSA-43vj-mr2c-f2gw and GHSA-32j2-vqvw-hj3m
+(both critical, repo-server), and the advisories fixed on the way in v3.5.4 and v3.5.9. The next render shows, on every cluster:
+
+- `01-argocd-platform/install.yaml`: the `argocd` image, dex v2.45.1, and Bitbucket's new SSH host keys. No CRD, RBAC rule or
+  setting changes. The first instance does not manage itself, so apply this file by hand, as for every change to it.
+- `01-argocd-platform/argocd-apps-install/application.yaml`: `global.image.tag`, from the new `versions.argocdImageTag`. The chart
+  stays at 10.3.2: no chart release carries a 3.5 patch after v3.5.7.
+
+What can refuse something that worked before: a Helm release name (or the Application name, where none is set) that is not
+lowercase letters, digits, `-` and `.` or is longer than 53 characters; an OCI manifest over 4 MiB; `helmGlobals.configHome` in
+a kustomization; a git source that is a bare repository inside another one.
+
+| Default now | Restore the old behaviour with |
+|---|---|
+| `versions.argocdImageTag: v3.5.13` | not recommended; `versions.argocdImageTag` moves the second instance only |
+
 ## Clearance's four renamed keys are accepted under both prefixes (CLR-1)
 
 Clearance 0.76.0 moves its remaining keys from `clearance.hangar.io` to the product domain, `clearancehq.dev`, in the domain's three

@@ -267,6 +267,7 @@ def tokens(v):
         # cert-manager Application; unset, the chart's default (the pod's resolv.conf) applies and nothing renders.
         "CERT_MANAGER_DNS01_RECURSIVE_NAMESERVERS": ",".join(str(x) for x in (g("certManager.dns01RecursiveNameservers") or [])),
         "ARGOCD_CHART_VERSION": g("versions.argocdChart"),
+        "ARGOCD_IMAGE_TAG": g("versions.argocdImageTag"),
         "CNPG_REPLICAS": g("cnpg.replicas"),
         "OBSERVABILITY_FULL": "true" if g("observability.full") else "false",
         "AI_TRIAGE_CPU_REQUEST": g("aiTriage.cpuRequest"),

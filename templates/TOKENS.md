@@ -112,6 +112,7 @@ the render with `file:line`.
 | `@@TRUST_MANAGER_IMAGE_DIGEST@@` | `versions.trustManager.imageDigest`: the trust-manager image index, by digest |
 | `@@TRUST_MANAGER_PACKAGE_IMAGE_DIGEST@@` | `versions.trustManager.packageImageDigest`: the public-CA package image's index, by digest. Read only where the default package is on (`components.clearance` with `autopilot.peopleTls` and `autopilot.peopleTlsClusterCA`, SEC-2) |
 | `@@ARGOCD_CHART_VERSION@@` | `versions.argocdChart` (the second Argo CD instance) |
+| `@@ARGOCD_IMAGE_TAG@@` | `versions.argocdImageTag`: the second Argo CD instance's image tag; the same version as the vendored `01-argocd-platform/install.yaml` |
 | `@@INFISICAL_BOOTSTRAP_IMAGE_TAG@@` | `infisical.bootstrapImageTag` |
 
 ## Profile sizing
