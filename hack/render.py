@@ -21,7 +21,7 @@ import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tower_reads import catalog_rules  # noqa: E402
-from apronlib import (AUTOPILOT_GATEWAY_PRINCIPAL, argocd_webhook_problems, client_setting_problem, FOREIGN_CLUSTERS_MIN_CHART, LAB_ONLY_KEYS, ROOT, ApronError, product_domain_problems, clearance_slack_problems, clearance_slack_url, clearance_vanta_mock_problems, evaluate, gate_agent_ceiling,  # noqa: E402
+from apronlib import (AUTOPILOT_GATEWAY_PRINCIPAL, argocd_exclude_runs_problems, argocd_webhook_problems, client_setting_problem, FOREIGN_CLUSTERS_MIN_CHART, LAB_ONLY_KEYS, ROOT, ApronError, product_domain_problems, clearance_slack_problems, clearance_slack_url, clearance_vanta_mock_problems, evaluate, gate_agent_ceiling,  # noqa: E402
                       gate_migration_window, gate_rule, get, jwks_url, lab_networking, parse_vkey, resolve, tenant_sync_paused, trusted_ca_problems)
 
 TOKEN = re.compile(r"@@([A-Z0-9_]+)@@")
@@ -107,6 +107,9 @@ def tokens(v):
     # Lab-only keys read as unset off a lab runtime (docs/lab-networking.md): no hostAlias or lab address is ever rendered.
     g = lambda k, d=None: (d if (k in LAB_ONLY_KEYS and not lab) else get(v, k, d))  # noqa: E731
     scm_host = g("scm.host")
+    # argocd.excludePipelineRuns has no token: the two argocd-cm templates read it in `#@if`.
+    for problem in argocd_exclude_runs_problems(v):
+        raise ApronError(problem)
     t = {
         "CLUSTER_NAME": v["name"],
         "CLUSTER_DOMAIN": v["domain"],

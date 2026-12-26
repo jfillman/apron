@@ -1142,6 +1142,16 @@ def argocd_webhook_problems(v):
     return out
 
 
+def argocd_exclude_runs_problems(v):
+    """What is wrong with argocd.excludePipelineRuns in the resolved values `v` (docs/control-plane-tuning.md, "Pipeline runs"),
+    as messages ([] when unset or fine). Used by `apron check` and by the renderer: the templates only ask whether the value is
+    true-ish, so a text such as "no" would otherwise turn the exclusion on."""
+    x = get(v, "argocd.excludePipelineRuns")
+    if x is None or isinstance(x, bool):
+        return []
+    return [f"argocd.excludePipelineRuns is {x!r}: true or false, or unset for false"]
+
+
 def clearance_slack_problems(v):
     """Everything wrong with clearance.slack.* in the resolved values `v`, as messages ([] when off or fine). Used by
     `apron check` and by the renderer, so a cluster that does not pass never renders half a Slack service."""
