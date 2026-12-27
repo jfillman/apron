@@ -236,10 +236,22 @@ if [ "${OBSERVABILITY}" != true ]; then
   step "2b. Prometheus Operator CRDs and the observability namespace (the apps that remain need them; the stack is left out)"
   KPS="$(grep -m1 '^ *targetRevision:' "${FULL}/40-observability/kube-prometheus-stack/application.yaml" | sed 's/.*targetRevision: *//; s/"//g')"
   [ -n "${KPS}" ] || die "no kube-prometheus-stack targetRevision in the full render"
-  CRD_BASE="https://raw.githubusercontent.com/prometheus-community/helm-charts/kube-prometheus-stack-${KPS}/charts/kube-prometheus-stack/charts/crds/crds"
+  # One download of the chart (it carries the CRDs) instead of ten files from raw.githubusercontent.com, which answered 503 for
+  # 40 seconds and failed run 52101556445. Two hosts publish the same archive; they take turns, three times each.
+  CRD_DIR="${WORK}/kps/kube-prometheus-stack/charts/crds/crds"
+  for wait in 10 30 0; do
+    for src in "oci://ghcr.io/prometheus-community/charts/kube-prometheus-stack" \
+               "kube-prometheus-stack --repo https://prometheus-community.github.io/helm-charts"; do
+      rm -rf "${WORK}/kps"
+      # shellcheck disable=SC2086  # src is a chart reference with its flags
+      if helm pull ${src} --version "${KPS}" --untar --untardir "${WORK}/kps" >/dev/null; then break 2; fi
+      echo "  could not pull kube-prometheus-stack ${KPS} from ${src##* }" >&2
+    done
+    sleep "${wait}"
+  done
+  [ -d "${CRD_DIR}" ] || die "no CRDs from kube-prometheus-stack ${KPS}: no source answered, or the chart moved them"
   for crd in alertmanagerconfigs alertmanagers podmonitors probes prometheusagents prometheuses prometheusrules scrapeconfigs servicemonitors thanosrulers; do
-    curl -fsSL --retry 5 --retry-delay 5 -o "${WORK}/crd-${crd}.yaml" "${CRD_BASE}/crd-${crd}.yaml" || die "could not fetch ${CRD_BASE}/crd-${crd}.yaml"
-    kc apply --server-side --force-conflicts -f "${WORK}/crd-${crd}.yaml" >/dev/null || die "could not apply the ${crd} CRD"
+    kc apply --server-side --force-conflicts -f "${CRD_DIR}/crd-${crd}.yaml" >/dev/null || die "could not apply the ${crd} CRD"
   done
   kc wait --for=condition=Established --timeout=120s crd/podmonitors.monitoring.coreos.com crd/servicemonitors.monitoring.coreos.com \
     crd/prometheusrules.monitoring.coreos.com >/dev/null
