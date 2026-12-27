@@ -133,7 +133,7 @@ jobs:
           # A listener on another loopback address (GitHub's own outbound-proxy on 127.0.0.2:443) does not conflict.
           taken="$(sudo ss -ltnpH 'sport = :80 or sport = :443' | awk '$4 !~ /^127\./ || $4 ~ /^127\.0\.0\.1:/')"
           if [ -n "${taken}" ]; then
-            echo "::error::something other than a known runner service (apache2, nginx, haproxy) listens on port 80 or 443; kind cannot publish them:"
+            echo "::error::something other than a known runner service (apache2, nginx, haproxy) listens on port 80 or 443; kind cannot publish them: $(awk '{print $4, $6}' <<<"${taken}" | paste -sd ' ' -)"
             echo "${taken}"
             exit 1
           fi
@@ -150,7 +150,7 @@ jobs:
           echo "${RUNNER_TEMP}/bin" >>"${GITHUB_PATH}"
       - name: tools
         if: steps.need.outputs.run == 'true'
-        run: command -v docker kubectl yq jq git curl openssl kind argocd && kind version && yq --version
+        run: command -v docker kubectl helm yq jq git curl openssl kind argocd && kind version && yq --version
       - name: tests/fresh-cluster/run.sh
         if: steps.need.outputs.run == 'true'
         # Below the job's cap, so a stuck step still leaves time for the diagnostics.

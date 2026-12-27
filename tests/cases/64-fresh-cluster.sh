@@ -9,6 +9,11 @@ if [ "${HAVE_YAML}" = true ]; then
   else
     bad "fresh-cluster judge: $(grep -E 'FAIL|Error' <<<"${out}" | head -5)"
   fi
+  if out="$(python3 tests/fresh-cluster/test_redis_images.py 2>&1)"; then
+    ok "fresh-cluster Redis images: $(grep -E '^Ran ' <<<"${out}")"
+  else
+    bad "fresh-cluster Redis images: $(grep -E 'FAIL|Error' <<<"${out}" | head -5)"
+  fi
   # The judge against this run's dev render: it finds the root, the namespace app bug 2 needed, and the manual apps in
   # docs/after-up.md's order.
   decl="$(python3 tests/fresh-cluster/apps.py expected "${LAB}/dev")"
@@ -37,6 +42,6 @@ if [ "${HAVE_YAML}" = true ]; then
 else
   ok "fresh-cluster judge: skipped (no PyYAML)"
 fi
-for f in tests/fresh-cluster/run.sh tests/fresh-cluster/gate-routes.sh; do
+for f in tests/fresh-cluster/run.sh tests/fresh-cluster/pull-image.sh tests/fresh-cluster/gate-routes.sh; do
   bash -n "${f}" && ok "bash -n ${f}" || bad "${f} does not parse"
 done

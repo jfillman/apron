@@ -21,7 +21,9 @@
 #      (default fresh-dev). The cluster repo and its tenants repo are served from this runner over git's smart HTTP on
 #      TLS (git_http.py) at the kind network's gateway address, so Argo CD in the cluster reads them as it reads GitHub.
 #      clearance.feedReaders names a remote gate agent, so the gate host routes the remote gate's calls (step 7).
-#   2. apron up: creates the kind cluster, installs Calico and Argo CD, and stops at the hand-planted Secrets.
+#   1b. both Argo CD instances' Redis images, read from the render (redis_images.py) and pulled on the runner with retries.
+#   2. apron up: creates the kind cluster, installs Calico and Argo CD, and stops at the hand-planted Secrets. The Redis images
+#      are then loaded into the kind nodes.
 #   3. the hand-planted Secrets, with throwaway values made here (openssl rand) that never leave the runner, and a
 #      Repository Secret per served repo (insecure: the certificate is self-signed, made in step 1).
 #   4. apron up again: applies the root app-of-apps. apron fleet add writes the cluster's own record (cluster-registry).
@@ -41,7 +43,7 @@
 # before, except that step 2b installs the Prometheus Operator CRDs and the observability namespace they write to (no pods).
 # Render tests cover the observability templates (docs/fresh-cluster.md). FRESH_OBSERVABILITY=true keeps the stack.
 #
-# Needs: docker, kind, kubectl, argocd, yq, jq, git, curl, openssl, python3 with PyYAML. Writes under FRESH_WORK
+# Needs: docker, kind, kubectl, argocd, helm, yq, jq, git, curl, openssl, python3 with PyYAML. Writes under FRESH_WORK
 # (default ${RUNNER_TEMP:-/tmp}/fresh-cluster). Exit status: 0 only when every app passed and every route call succeeded.
 set -euo pipefail
 
@@ -179,6 +181,19 @@ awk '
 publish "Argo CD timeouts and repo-server parallelism for the slow runner (CI capacity)"
 echo "argocd repo-server: git request timeout 120s, exec timeout 300s, parallelism 2; controller and server wait 300s"
 
+# The registry, not the render: nothing syncs before both Argo CD instances have Redis, and the nights of 2026-12-24 and 12-26 ended
+# there (Amazon's public registry answered the runner's pull with 429 Too Many Requests on the first; ImagePullBackOff on the
+# second). So the runner pulls both images, with retries, before a cluster exists, and step 2 loads them into the kind nodes. An
+# image that cannot be pulled ends the test here, by name. install.yaml says imagePullPolicy Always, which asks the registry on
+# every start even when the node has the image, so this test's copy says IfNotPresent; what Apron ships keeps Always.
+step "1b. Argo CD's Redis images"
+REDIS_IMAGES="$(python3 "${HERE}/redis_images.py" "${REPO}")" || die "could not read the Redis images from the render"
+for image in ${REDIS_IMAGES}; do "${HERE}/pull-image.sh" "${image}" || die "Redis image ${image} cannot be pulled: Argo CD cannot start"; done
+yq -i '(select(.kind == "Deployment" and .metadata.name == "argocd-redis") | .spec.template.spec.containers[] | select(.name == "redis") | .imagePullPolicy) = "IfNotPresent"' "${INSTALL}"
+[ "$(yq 'select(.kind == "Deployment" and .metadata.name == "argocd-redis") | .spec.template.spec.containers[] | select(.name == "redis") | .imagePullPolicy' "${INSTALL}")" = IfNotPresent ] \
+  || die "argocd-redis's imagePullPolicy was not changed in ${INSTALL}"
+publish "Argo CD's Redis from the node's copy (CI registry limits)"
+
 # Peak memory and CPU of the runner and of each kind node, every 20s (the workflow's diagnostics step summarises it).
 bash "${HERE}/sample.sh" "${WORK}/samples.tsv" 20 >"${WORK}/sampler.log" 2>&1 &
 SAMPLER=$!
@@ -186,6 +201,8 @@ trap 'kill "${SAMPLER}" 2>/dev/null || true' EXIT
 
 step "2. apron up (cluster, Calico, Argo CD; stops at the hand-planted Secrets)"
 "${APRON}/apron" up --out "${REPO}" --yes
+# Right after the install: a Redis pod that already asked the registry and failed starts from the loaded copy on its next try.
+for image in ${REDIS_IMAGES}; do kind load docker-image --name "${NAME}" "${image}" || die "could not load ${image} into the kind nodes"; done
 
 if [ "${OBSERVABILITY}" != true ]; then
   # What the apps that remain still need from the stack (runs 48973612105, 48973631388, 48973650022 on apron#379, observability
