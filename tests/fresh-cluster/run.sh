@@ -208,7 +208,20 @@ for image in ${REDIS_IMAGES}; do
   docker save "${image}" -o "${WORK}/image.tar" || die "could not save ${image}"
   for node in $(kind get nodes --name "${NAME}"); do
     docker exec --privileged -i "${node}" ctr --namespace=k8s.io images import --digests --snapshotter=overlayfs - <"${WORK}/image.tar" >/dev/null \
-      && docker exec "${node}" crictl inspecti -q "${image}" >/dev/null || die "could not load ${image} into ${node}"
+      || die "could not import ${image} into ${node}"
+    # "no such image" right after a good import, on one node in each job of run 52062911663. Taken for a delay until a log shows it:
+    # hence the line when it took more than one try, and what the node does list when it never came.
+    seen=""
+    for i in $(seq 30); do
+      if docker exec "${node}" crictl inspecti -q "${image}" >/dev/null 2>&1; then seen="${i}"; break; fi
+      sleep 1
+    done
+    if [ -z "${seen}" ]; then
+      echo "redis images that crictl lists on ${node}:" >&2
+      docker exec "${node}" crictl images --digests 2>&1 | grep -i redis >&2 || echo "  none" >&2
+      die "${node} imported ${image}, but crictl does not list it after 30 tries"
+    fi
+    [ "${seen}" -eq 1 ] || echo "  ${node} listed ${image} at try ${seen}"
   done
   echo "  loaded ${image} into every kind node"
 done
