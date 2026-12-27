@@ -48,6 +48,10 @@ of the runner and each kind node container (`tests/fresh-cluster/sample.sh`, a s
   fresh-cluster render bugs (CRD and namespace order, a Cilium policy on kind), tracked on the board, and must not gate
   pull requests until they are fixed. The negative still runs on a pull request that changes the test.
 
+A scheduled run that does not pass opens a GitHub issue with the run's link and the failed step
+(`hack/scheduled-run-issue.sh`, label `scheduled-failure: fresh-cluster`). Further failed nights comment on it, and the next
+scheduled run that passes closes it. `install-checks` does the same under its own label.
+
 ## What it does
 
 1. Renders cluster `fresh-dev` (the dev profile on the kind runtime, `--scm-owner jfillman`: the public Airframe, Glidepath and
@@ -57,6 +61,11 @@ of the runner and each kind node container (`tests/fresh-cluster/sample.sh`, a s
    Capacity, not the render: the dev profile requests about 11 CPUs and a runner has 4. The test adds `FRESH_WORKERS`
    (default 3) worker nodes to the kind config. Each one reports the runner's CPUs, so the scheduler can place what the
    render asks for. Nothing Argo CD syncs changes.
+   The registry, not the render: the runner then pulls both Argo CD instances' Redis images with retries, before a cluster
+   exists. The references come from the render (`redis_images.py`). An image that cannot be pulled ends the test here, with
+   its name (`pull-image.sh`). When Amazon's registry limits the runner, the same tag comes from Docker Hub, with a warning.
+   After step 2 the images are loaded into the kind nodes. The test's copy of `install.yaml` uses
+   `imagePullPolicy: IfNotPresent` for Redis; what Apron ships keeps `Always`.
 2. Runs `apron up`, which creates the cluster, installs Calico and Argo CD, and stops at the hand-planted Secrets.
 3. Plants those Secrets with throwaway values made on the runner. Each served repo gets a Repository Secret.
 4. Runs `apron up` again, which applies the root app-of-apps, then `apron fleet add` writes the cluster's own record.
@@ -112,4 +121,4 @@ Before this change each early run 404'd, and the failed Jobs stayed in history l
 `argo-rollouts/notification-prune` reads the Rollout CRD from its own Application, which Argo CD applies before the
 CronJob, so it needs no start condition.
 
-The judge and the left-out list have offline unit tests: `tests/fresh-cluster/test_apps.py`, run by `tests/cases/64-fresh-cluster.sh`.
+The judge, the left-out list and the Redis image reader have offline unit tests: `test_apps.py` and `test_redis_images.py`, run by `tests/cases/64-fresh-cluster.sh`.

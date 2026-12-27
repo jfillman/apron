@@ -17,6 +17,27 @@ What behaves differently for routes on the Gateway:
 - `CONNECT` requests get 501. A request with more than 500 header values gets 431. `Upgrade: h2c` is no longer forwarded.
 - Router and service names in metrics and access logs change.
 
+## Crossplane v2.3.8 (security)
+
+The Crossplane chart moves from 2.3.4 to 2.3.8, the same minor. It fixes GHSA-cpg7-487r-vw33 (high) and GHSA-j9mf-2932-xm3f (critical),
+both in the RBAC manager. The next render changes the chart version only; the `crossplane` Application syncs by hand
+(`hangar.io/sync-manual-reason`), and its two Deployments restart.
+
+What can refuse something that worked before: a namespaced composite can no longer compose a cluster-scoped resource. The RBAC
+manager binds a provider's rights only to a Deployment in the namespace Crossplane runs its packages in, and builds the generated
+roles only from CRDs that exist and that the provider or XRD owns. Apron runs every provider in `crossplane-system`.
+
+## Kyverno v1.19.2 (security)
+
+The Kyverno chart moves from 3.9.0 (v1.19.0) to 3.9.2 (v1.19.2), the same minor. v1.19.2 fixes 24 advisories, 9 of them critical,
+among them GHSA-3xfv-vq8x-qhg4, GHSA-4pqm-wqq6-h9q2 and GHSA-h3pm-q9ww-f439. The next render changes one line per cluster, the chart
+version. On the cluster that is new images for every Kyverno pod, its hook Jobs included, and deprecation warnings on the CRDs of the old `kyverno.io`
+policy kinds. No object is added or removed, and Apron's own policies use the new `policies.kyverno.io` kinds.
+
+What can refuse something that worked before: a namespaced policy that reaches outside its namespace or uses a global context entry,
+and a policy whose CEL costs too much to evaluate. Image checks no longer trust the result of the mutating webhook, so
+the validating webhook verifies the image itself.
+
 ## Argo CD v3.5.13 on both instances (security)
 
 Both Argo CD instances move from v3.5.0 to v3.5.13, the same minor. It fixes GHSA-43vj-mr2c-f2gw and GHSA-32j2-vqvw-hj3m
