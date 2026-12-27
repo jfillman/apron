@@ -3,6 +3,17 @@
 Apron has no tags; each entry is a change to what a render does when `cluster.yaml` says nothing. A key set in `cluster.yaml`
 always wins over a default, and every default below has the value that restores the old behaviour.
 
+## Kyverno v1.19.2 (security)
+
+The Kyverno chart moves from 3.9.0 (v1.19.0) to 3.9.2 (v1.19.2), the same minor. v1.19.2 fixes 24 advisories, 9 of them critical,
+among them GHSA-3xfv-vq8x-qhg4, GHSA-4pqm-wqq6-h9q2 and GHSA-h3pm-q9ww-f439. The next render changes one line per cluster, the chart
+version. On the cluster that is new images for every Kyverno pod, its hook Jobs included, and deprecation warnings on the CRDs of the old `kyverno.io`
+policy kinds. No object is added or removed, and Apron's own policies use the new `policies.kyverno.io` kinds.
+
+What can refuse something that worked before: a namespaced policy that reaches outside its namespace or uses a global context entry,
+and a policy whose CEL costs too much to evaluate. Image checks no longer trust the result of the mutating webhook, so
+the validating webhook verifies the image itself.
+
 ## Argo CD v3.5.13 on both instances (security)
 
 Both Argo CD instances move from v3.5.0 to v3.5.13, the same minor. It fixes GHSA-43vj-mr2c-f2gw and GHSA-32j2-vqvw-hj3m
