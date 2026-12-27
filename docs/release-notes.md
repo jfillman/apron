@@ -3,6 +3,20 @@
 Apron has no tags; each entry is a change to what a render does when `cluster.yaml` says nothing. A key set in `cluster.yaml`
 always wins over a default, and every default below has the value that restores the old behaviour.
 
+## Traefik v3.7.23 (security)
+
+Traefik moves from v3.7.6 to v3.7.23, the same minor, for the security advisories fixed in between, among them GHSA-f52w-8j3h-j724.
+The next render changes the image in `10-crds-operators/traefik/traefik.yaml`. Arguments, RBAC and the Gateway API CRDs (v1.5.1,
+which v3.7 still supports) stay as they are.
+
+What behaves differently for routes on the Gateway:
+
+- An HTTPRoute backend on Service port 443, or on a port named `https*`, is now reached over plain HTTP, unless the port has
+  `appProtocol: https` or a `BackendTLSPolicy` names the Service. The routes Apron renders to an https backend have the policy.
+- When two routes match a request equally well, the older one always serves it. Before, it could be either.
+- `CONNECT` requests get 501. A request with more than 500 header values gets 431. `Upgrade: h2c` is no longer forwarded.
+- Router and service names in metrics and access logs change.
+
 ## Crossplane v2.3.8 (security)
 
 The Crossplane chart moves from 2.3.4 to 2.3.8, the same minor. It fixes GHSA-cpg7-487r-vw33 (high) and GHSA-j9mf-2932-xm3f (critical),

@@ -42,7 +42,7 @@ spec:
         - --providers.kubernetesgateway=true
         - --providers.kubernetesgateway.statusaddress.service.name=traefik
         - --providers.kubernetesgateway.statusaddress.service.namespace=@@GATEWAY_NAMESPACE@@
-        image: docker.io/traefik:v3.7.6
+        image: docker.io/traefik:v3.7.23
         imagePullPolicy: IfNotPresent
         livenessProbe:
           failureThreshold: 3

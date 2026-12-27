@@ -1,6 +1,6 @@
 # Traefik, the one Gateway API controller on every Apron cluster (--providers.kubernetesgateway), for the
 # @@GATEWAY_NAME@@ Gateway in @@GATEWAY_NAMESPACE@@ that every HTTPRoute attaches to. traefik.yaml is the
-# Deployment/Service (pinned traefik:v3.7.6; Service type @@TRAEFIK_SERVICE_TYPE@@ - fixed NodePorts on kind/kiac,
+# Deployment/Service (pinned traefik:v3.7.23; Service type @@TRAEFIK_SERVICE_TYPE@@ - fixed NodePorts on kind/kiac,
 # which a kind runtime maps to host 80/443; a LoadBalancer on an existing cluster); gateway.yaml is its
 # ClusterRole/Binding, the `traefik` GatewayClass and the Gateway. Requires the gateway-api Application's CRDs first.
 apiVersion: argoproj.io/v1alpha1
