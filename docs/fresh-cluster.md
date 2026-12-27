@@ -59,7 +59,8 @@ of the runner and each kind node container (`tests/fresh-cluster/sample.sh`, a s
    render asks for. Nothing Argo CD syncs changes.
    The registry, not the render: the runner then pulls both Argo CD instances' Redis images with retries, before a cluster
    exists. The references come from the render (`redis_images.py`). An image that cannot be pulled ends the test here, with
-   its name (`pull-image.sh`). After step 2 the images are loaded into the kind nodes. The test's copy of `install.yaml` uses
+   its name (`pull-image.sh`). When Amazon's registry limits the runner, the same tag comes from Docker Hub, with a warning.
+   After step 2 the images are loaded into the kind nodes. The test's copy of `install.yaml` uses
    `imagePullPolicy: IfNotPresent` for Redis; what Apron ships keeps `Always`.
 2. Runs `apron up`, which creates the cluster, installs Calico and Argo CD, and stops at the hand-planted Secrets.
 3. Plants those Secrets with throwaway values made on the runner. Each served repo gets a Repository Secret.

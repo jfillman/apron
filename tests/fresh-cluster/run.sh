@@ -183,7 +183,7 @@ echo "argocd repo-server: git request timeout 120s, exec timeout 300s, paralleli
 
 # The registry, not the render: nothing syncs before both Argo CD instances have Redis, and the nights of 2026-12-24 and 12-26 ended
 # there (Amazon's public registry answered the runner's pull with 429 Too Many Requests on the first; ImagePullBackOff on the
-# second). So the runner pulls both images, with retries, before a cluster exists, and step 2 loads them into the kind nodes. An
+# second). So the runner pulls both images, with retries and Docker Hub as the second source, before a cluster exists, and step 2 loads them into the kind nodes. An
 # image that cannot be pulled ends the test here, by name. install.yaml says imagePullPolicy Always, which asks the registry on
 # every start even when the node has the image, so this test's copy says IfNotPresent; what Apron ships keeps Always.
 step "1b. Argo CD's Redis images"
