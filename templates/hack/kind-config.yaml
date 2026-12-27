@@ -12,6 +12,11 @@
 # cluster). podman's per-container pids limit is not a kubelet setting: set `pids_limit = 8192` once in
 # ~/.config/containers/containers.conf if kind runs on podman.
 #
+# imageGC*ThresholdPercent: kind sets the high threshold to 100, so the kubelet never removes an unused image before the disk
+# is full, and etcd is on that disk. 85/80 are the kubelet's own defaults: from 85 % full it removes unused images, oldest use
+# first, until 80 %. kind's eviction limits stay at 0 %, so a full disk evicts no pod. A running cluster keeps what it was
+# created with.
+#
 # InitConfiguration patches: kubeadm patches the static Pods it writes with the files in /kind/kubeadm-patches (rendered
 # into hack/kubeadm-patches/; `apron up` adds the extraMount from this checkout, since kind needs an absolute host
 # path). kube-apiserver+strategic.yaml relaxes the API server's liveness probe; see that file. Create time only: a
@@ -39,6 +44,8 @@ nodes:
       - |
         kind: KubeletConfiguration
         maxPods: @@KIND_MAX_PODS@@
+        imageGCHighThresholdPercent: 85
+        imageGCLowThresholdPercent: 80
       - |
         kind: InitConfiguration
         patches:

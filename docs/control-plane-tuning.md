@@ -144,6 +144,20 @@ their backup holds the lease edit, not a CPU change. Rolling back restarts etcd 
   `apron up` by running `hack/control-plane-tuning.sh apply --cluster <name> --cluster-dir <dir> --yes`. `apron up` does not run it.
 - **existing / eks:** managed control planes; the defaults are not rendered and the script is not for them.
 
+## Old images on the node's disk (kind)
+
+kind creates its nodes with `imageGCHighThresholdPercent: 100`: the kubelet removes no unused image until the disk is full. etcd
+writes to the same disk, so a full disk stops the cluster. Each release of an app leaves its previous image behind, and those add up.
+
+`hack/kind-config.yaml` sets the kubelet's own defaults instead, 85 and 80: when the node's disk is 85 % full, the kubelet removes
+unused images, the longest unused first, until it is at 80 %. Images of running containers stay. A removed image is downloaded
+again when a pod needs it; one that was imported by hand and is in no registry has to be imported again.
+
+- The percentage is of the whole disk, not of the cluster's share. If other data keeps the disk above 85 %, the kubelet keeps
+  removing unused images. That costs downloads but stops nothing: kind's eviction limits stay at 0 %, so no pod is evicted.
+- The setting applies when a cluster is created. A running kind cluster keeps 100 % until its kubelet's configuration is changed.
+- **kiac** uses the kubelet's defaults already.
+
 ## Next, not done here
 
 Evidence-based suggestions for the API server and etcd, each needing its own review and apply (not part of this change):
