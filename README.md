@@ -266,6 +266,21 @@ Application handed over from tenant-onboarding). An Application switched before 
 sources stored: the first render with the annotation makes the agent follow, and the plugin registers the new render for
 clearance.
 
+**Create a new gated environment paused.** `tenant-onboarding-gated` creates the Application on plain sources, and the agent
+switches it to the plugin on its next pass (30 seconds by default). With automated sync on, Argo CD can apply the first version
+before that, without a clearance ([clearance#799](https://github.com/jfillman/clearance/issues/799)). This can only happen while
+the destination namespace does not have Clearance's protected label yet. For a new environment:
+
+1. Before you add the environment with `clearanceGate: true`, list it in `cluster.yaml` under
+   `tenantOnboarding.syncPaused` (`{<app>: [<env>]}`), render, merge and sync the `tenant-onboarding` Application.
+2. Wait until the agent has switched the Application. This prints a value once it has:
+   `kubectl -n argocd-apps get application <app>-<env> -o jsonpath='{.metadata.annotations.clearance\.hangar\.io/switched}'`
+   (`clearancehq\.dev/switched` at the domain migration's step 3). Do not sync the Application by hand before that, and never
+   write this annotation yourself: it is the agent's.
+3. Remove the `syncPaused` entry, render and merge. The first sync then waits for a clearance like any later one.
+
+Environments that are already switched need none of this.
+
 **Moving an existing environment is a handover, never a bare flip of `clearanceGate`.** An ApplicationSet deletes an
 Application it owns and no longer generates, and a tenant-onboarding Application carries the resources finalizer, so a
 flip outside the window deletes the workload (tests/appset records it), unless the tenant delete guard is on in `Deny`
