@@ -3,6 +3,16 @@
 Apron has no tags; each entry is a change to what a render does when `cluster.yaml` says nothing. A key set in `cluster.yaml`
 always wins over a default, and every default below has the value that restores the old behaviour.
 
+## Crossplane v2.3.8 (security)
+
+The Crossplane chart moves from 2.3.4 to 2.3.8, the same minor. It fixes GHSA-cpg7-487r-vw33 (high) and GHSA-j9mf-2932-xm3f (critical),
+both in the RBAC manager. The next render changes the chart version only; the `crossplane` Application syncs by hand
+(`hangar.io/sync-manual-reason`), and its two Deployments restart.
+
+What can refuse something that worked before: a namespaced composite can no longer compose a cluster-scoped resource. The RBAC
+manager binds a provider's rights only to a Deployment in the namespace Crossplane runs its packages in, and builds the generated
+roles only from CRDs that exist and that the provider or XRD owns. Apron runs every provider in `crossplane-system`.
+
 ## Argo CD v3.5.13 on both instances (security)
 
 Both Argo CD instances move from v3.5.0 to v3.5.13, the same minor. It fixes GHSA-43vj-mr2c-f2gw and GHSA-32j2-vqvw-hj3m
