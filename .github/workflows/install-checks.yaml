@@ -87,3 +87,22 @@ jobs:
           done
       - name: apron init --dry-run --create-repos, up, fleet under bash 3.2 (set -u)
         run: /bin/bash tests/cli/test_cli.sh
+  report:
+    name: issue for a failed scheduled run
+    needs: [multiarch, clearance-signatures, bash32]
+    # always(): a failed or cancelled job before this one must not skip it. Pull requests, pushes and manual runs open nothing.
+    if: always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read   # the names of the failed steps
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: open, comment on or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW: install-checks
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: bash hack/scheduled-run-issue.sh
