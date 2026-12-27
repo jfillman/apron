@@ -202,7 +202,17 @@ trap 'kill "${SAMPLER}" 2>/dev/null || true' EXIT
 step "2. apron up (cluster, Calico, Argo CD; stops at the hand-planted Secrets)"
 "${APRON}/apron" up --out "${REPO}" --yes
 # Right after the install: a Redis pod that already asked the registry and failed starts from the loaded copy on its next try.
-for image in ${REDIS_IMAGES}; do kind load docker-image --name "${NAME}" "${image}" || die "could not load ${image} into the kind nodes"; done
+# Not `kind load`: it imports with --all-platforms, and the runner's Docker holds only its own platform's layers ("content digest
+# not found", run 52056777370). This is the same import for the node's platform; crictl then shows that the kubelet sees the image.
+for image in ${REDIS_IMAGES}; do
+  docker save "${image}" -o "${WORK}/image.tar" || die "could not save ${image}"
+  for node in $(kind get nodes --name "${NAME}"); do
+    docker exec --privileged -i "${node}" ctr --namespace=k8s.io images import --digests --snapshotter=overlayfs - <"${WORK}/image.tar" >/dev/null \
+      && docker exec "${node}" crictl inspecti -q "${image}" >/dev/null || die "could not load ${image} into ${node}"
+  done
+  echo "  loaded ${image} into every kind node"
+done
+rm -f "${WORK}/image.tar"
 
 if [ "${OBSERVABILITY}" != true ]; then
   # What the apps that remain still need from the stack (runs 48973612105, 48973631388, 48973650022 on apron#379, observability
