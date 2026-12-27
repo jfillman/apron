@@ -189,3 +189,22 @@ jobs:
           echo "NodeNotReady events (0 too when kubectl is unreachable): $(kubectl --context fresh-dev get events -A --request-timeout=30s 2>/dev/null | grep -c NodeNotReady)"
           grep -E "^(== |  sync phase)" "${RUNNER_TEMP}/fresh-cluster.log" || true
           kubectl --context fresh-dev describe nodes | grep -A 12 "Allocated resources" || true
+  report:
+    name: issue for a failed scheduled run
+    needs: [fresh-cluster]
+    # always(): a failed or cancelled job before this one must not skip it. Pull requests, pushes and manual runs open nothing.
+    if: always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read   # the names of the failed steps
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: open, comment on or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW: fresh-cluster
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: bash hack/scheduled-run-issue.sh
