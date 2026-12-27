@@ -7,7 +7,7 @@
 # spec may mount, and that gap needed an admission-time policy to actually close. See
 # kyverno-policies/testkube-secret-usage.yaml for the policy itself.
 #
-# Chart pinned to 3.9.0 (appVersion v1.19.0, 2026-08-20) - the first stable release with
+# Chart 3.9.2 (appVersion v1.19.2: 24 security advisories). 3.9.0 (v1.19.0, 2026-08-20) was the first stable release with
 # the new ValidatingPolicy CRD (policies.kyverno.io/v1) generally available. The older
 # ClusterPolicy + validate.cel shape is being deprecated in favor of ValidatingPolicy
 # (JMESPath ClusterPolicy itself is slated for removal in Kyverno 1.20, ~October 2026) -
@@ -26,7 +26,7 @@ spec:
   source:
     repoURL: https://kyverno.github.io/kyverno/
     chart: kyverno
-    targetRevision: "3.9.0"
+    targetRevision: "3.9.2"
     helm:
       valuesObject:
         # The TTL cleanup (objects labelled cleanup.kyverno.io/ttl, here the tower-breakglass RoleBindings and copy-mode pods)
