@@ -22,6 +22,14 @@ for comp in ("controllerManager", "scheduler"):
                    "leader-elect-retry-period": "10s"}, (comp, got)
 PY
 fi
+if "${HAVE_YAML}"; then
+  python3 - "${LAB}/prod/hack/kind-config.yaml" <<'PY' && ok "kind config: the kubelet removes unused images from 85 % down to 80 %, and maxPods stays" || bad "kind config: KubeletConfiguration patch"
+import sys, yaml
+patches = [yaml.safe_load(p) for p in yaml.safe_load(open(sys.argv[1]))["nodes"][0]["kubeadmConfigPatches"]]
+kc = [p for p in patches if p["kind"] == "KubeletConfiguration"]
+assert kc == [{"kind": "KubeletConfiguration", "maxPods": 250, "imageGCHighThresholdPercent": 85, "imageGCLowThresholdPercent": 80}], kc
+PY
+fi
 out="$("${CPT}" render 2>&1)"
 for f in --leader-elect-lease-duration=60s --leader-elect-renew-deadline=40s --leader-elect-retry-period=10s; do
   grep -qF -- "${f}" <<<"${out}" && ok "render prints ${f}" || bad "render lacks ${f}"
