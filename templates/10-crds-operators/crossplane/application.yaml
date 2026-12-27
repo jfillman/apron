@@ -44,11 +44,9 @@ spec:
   syncPolicy:
     syncOptions:
       - CreateNamespace=true
-  # The chart generates its own webhook TLS materials (self-signed CA/client/server
-  # certs) via Helm template functions at render time - every `helm template` produces
-  # NEW random cert bytes, so these three will always diff against whatever's live.
-  # Ignoring, not syncing - a real sync here would regenerate and could break the
-  # webhook's live cert chain. Found live during Phase 1 adoption, not assumed upfront.
+  # The chart renders these three Secrets without data and Crossplane's init container fills them, so live always differs from the
+  # render. A sync keeps the live data: the applied Secret has none (hangar-dev's certificate dates from its install on
+  # 2026-10-21, before the sync of 2026-10-29). Do not sync them with Replace or Force: that would empty them.
   ignoreDifferences:
     - group: ""
       kind: Secret
