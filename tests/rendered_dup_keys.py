@@ -12,11 +12,12 @@ from apronlib import ApronError, strict_safe_load
 
 
 def documents(text):
-    """Each document of a file, after as many blank lines as stand before it: messages then name the file's own lines."""
-    starts = [0] + [m.end() for m in re.finditer(r"^---[^\n]*\n", text, re.M)]
-    ends = [m.start() for m in re.finditer(r"^---[^\n]*\n", text, re.M)] + [len(text)]
-    for a, b in zip(starts, ends):
-        yield "\n" * text.count("\n", 0, a) + text[a:b]
+    """Each document of a file, after as many blank lines as stand before it: messages then name the file's own lines.
+    The marker itself becomes three spaces, so content on its line (`--- {a: 1}`) is read."""
+    marks = [m.start() for m in re.finditer(r"^---(?=\s|\Z)", text, re.M)]
+    yield text[:marks[0]] if marks else text
+    for a, b in zip(marks, marks[1:] + [len(text)]):
+        yield "\n" * text.count("\n", 0, a) + "   " + text[a + 3:b]
 
 
 def helm_values(doc):
@@ -35,8 +36,8 @@ def main(roots):
     for root in roots:
         count, base = 0, os.path.basename(root.rstrip("/"))
         for d, _, fs in os.walk(root):
-            # Helm chart templates and *.tmpl.yaml are Go templates, not plain YAML.
-            if "/chart/" in d + "/":
+            # A chart's templates and *.tmpl.yaml are Go templates, not plain YAML; its Chart.yaml and values.yaml are read.
+            if "/chart/templates/" in d + "/":
                 continue
             for f in sorted(fs):
                 if not f.endswith((".yaml", ".yml")) or f.endswith(".tmpl.yaml"):
@@ -52,7 +53,7 @@ def main(roots):
                 for part in documents(text):
                     try:
                         doc = strict_safe_load(part, name)
-                        count += 1
+                        count += doc is not None  # a file with only comments proves nothing
                         for values in helm_values(doc):
                             strict_safe_load(values, f"{name} (helm.values, its own line numbers)")
                             embedded += 1
