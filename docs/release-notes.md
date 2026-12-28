@@ -3,6 +3,40 @@
 Apron has no tags; each entry is a change to what a render does when `cluster.yaml` says nothing. A key set in `cluster.yaml`
 always wins over a default, and every default below has the value that restores the old behaviour.
 
+## Grafana's admin password is generated in the cluster
+
+The render no longer holds a password for Grafana's `admin` user. External Secrets makes one in the cluster, once, in the Secret
+`observability/grafana-admin`, through a new Application `grafana-admin`. **The old login stops working with the first sync of this
+render.** Read the new password with:
+
+```
+kubectl -n observability get secret grafana-admin -o jsonpath='{.data.admin-password}' | base64 -d
+```
+
+Grafana's pod is replaced. Until the Secret exists the new pod waits (`CreateContainerConfigError`) and the old one keeps serving.
+
+**Delete the old Secret.** The chart's own Secret, `kube-prometheus-stack-grafana`, is no longer rendered, and nothing reads it once the
+new pod runs. The Application does not prune, so it shows OutOfSync until you delete that Secret, and `ArgoCDAutomatedAppOutOfSync`
+fires after two hours. Wait until Grafana's new pod is ready, then delete it. The new Secret is `grafana-admin`: keep that one.
+
+```
+kubectl -n observability rollout status deployment/kube-prometheus-stack-grafana
+kubectl -n observability delete secret kube-prometheus-stack-grafana
+```
+
+**Changing the password.** Later syncs keep it. To get a new one, delete the Secret, wait until External Secrets has made it again, and
+restart Grafana. Until the restart the running pod keeps the old password.
+
+```
+kubectl -n observability delete secret grafana-admin
+kubectl -n observability get secret grafana-admin      # repeat until it is there again
+kubectl -n observability rollout restart deployment/kube-prometheus-stack-grafana
+```
+
+**New check.** `observability.full: true` now needs `components.externalSecrets: true`, and `apron check` refuses a `cluster.yaml` without
+it. Every profile has it on. If yours sets it to `false`, set it to `true`, or set `observability.full: false`, which also removes
+Grafana, Loki, Thanos and MinIO.
+
 ## Grafana 13.1.13 (security)
 
 Grafana moves from 13.1.1 to 13.1.13, the same minor, for CVE-2026-142621 (critical) and the other security fixes in between.
@@ -12,7 +46,7 @@ cluster with `observability.full` has Grafana.
 
 The Application syncs by itself. Grafana's pod is replaced, and Grafana's objects get the new version in their
 `app.kubernetes.io/version` label. Grafana keeps its database in the pod: dashboards, users and settings made by hand in the
-Grafana UI are gone afterwards, as after every restart. Provisioned data sources and dashboards come back.
+Grafana UI are gone afterwards, as whenever the pod is replaced. Provisioned data sources and dashboards come back.
 
 ## Traefik v3.7.23 (security)
 

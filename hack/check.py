@@ -918,6 +918,9 @@ def violations(v, fleet=None, apron_root=None):
     if on("components.externalSecrets") and not host and not on("components.serviceCatalog.enabled"):
         add("components.externalSecrets on a cluster that does not host Infisical needs components.serviceCatalog."
             "enabled: the platform Infisical project is a SecretStore XR (needs the SecretStore XRD)")
+    if on("components.observability") and on("observability.full") and not on("components.externalSecrets"):
+        add("observability.full needs components.externalSecrets: Grafana's admin password is generated in the cluster by "
+            "External Secrets (40-observability/kube-prometheus-stack/grafana-admin-secret.yaml)")
     if host and not cp:
         add("infisical.host should be the control-plane cluster (its Kubernetes Auth and the bootstrap identity live "
             "there)")

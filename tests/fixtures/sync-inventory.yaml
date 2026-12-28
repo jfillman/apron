@@ -31,6 +31,7 @@ automated:
   - glidepath-catalog
   - glidepath-control-plane
   - glidepath-namespaces
+  - grafana-admin
   - hangar-dev-root
   - hangar-prod-root
   - holmesgpt

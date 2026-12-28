@@ -177,7 +177,9 @@ spec:
           image:
             tag: "13.1.13"
             sha: b70c572c5b5b7459672882971ad23481f4c35b4992332be77d1558858ef12645
-          adminPassword: prom-operator # change this for anything beyond local learning
+          # The admin login is a Secret made in the cluster (grafana-admin-secret.yaml), never a value here.
+          admin:
+            existingSecret: grafana-admin
           sidecar:
             dashboards:
               enabled: true
