@@ -38,6 +38,7 @@ H2="$(h)"; echo "4. synced again and spec changed: password unchanged: $([ "$H1"
 $N delete secret grafana-admin >/dev/null; for i in $(seq 30); do $N get secret grafana-admin >/dev/null 2>&1 && break; sleep 2; done
 H3="$(h)"; echo "5. Secret deleted: a new one after ~$((i*2)) s, password differs: $([ "$H1" != "$H3" ] && echo yes || echo NO)"; [ "$H1" != "$H3" ]
 echo "   running pod: new password $(login "$(pw)"), previous password $(login "$OLD")"
-kill $F; $N delete pod -l app.kubernetes.io/name=grafana >/dev/null; $N rollout status deploy/kube-prometheus-stack-grafana --timeout=180s; sleep 3
-fwd; echo "6. after a new pod: new password $(login "$(pw)"), previous password $(login "$OLD")"
+kill $F; $N rollout restart deploy/kube-prometheus-stack-grafana >/dev/null; $N rollout status deploy/kube-prometheus-stack-grafana --timeout=180s; sleep 3
+$N wait pod -l app.kubernetes.io/name=grafana --for=condition=Ready --timeout=60s >/dev/null || true; for i in $(seq 30); do [ "$($N get pods -l app.kubernetes.io/name=grafana --no-headers | wc -l)" = 1 ] && break; sleep 2; done
+fwd; A="$(login "$(pw)")"; B="$(login "$OLD")"; echo "6. after rollout restart: new password $A, previous password $B"; [ "$A" = 200 ] && [ "$B" = 401 ]
 kill $F; echo "PROOF DONE"
