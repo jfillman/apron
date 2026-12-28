@@ -171,6 +171,12 @@ spec:
 #@end
 #@if observability.full
           enabled: true
+          # Grafana 13.1.13 for CVE-2026-142621 (critical) and the other security fixes since 13.1.1, the version chart 87.19.1
+          # brings. sha is the multi-arch index digest, without the "sha256:" prefix (the chart adds it). Drop this block once the
+          # chart's own Grafana is 13.1.13 or later: the chart also writes the tag into Grafana's app.kubernetes.io/version labels.
+          image:
+            tag: "13.1.13"
+            sha: b70c572c5b5b7459672882971ad23481f4c35b4992332be77d1558858ef12645
           adminPassword: prom-operator # change this for anything beyond local learning
           sidecar:
             dashboards:

@@ -3,6 +3,17 @@
 Apron has no tags; each entry is a change to what a render does when `cluster.yaml` says nothing. A key set in `cluster.yaml`
 always wins over a default, and every default below has the value that restores the old behaviour.
 
+## Grafana 13.1.13 (security)
+
+Grafana moves from 13.1.1 to 13.1.13, the same minor, for CVE-2026-142621 (critical) and the other security fixes in between.
+CVE-2026-142621 lets a user with the Viewer role crash the server, and possibly run code, through SQL expressions. The next render
+sets the image, pinned by digest, in `40-observability/kube-prometheus-stack/application.yaml`; the chart stays at 87.19.1. Only a
+cluster with `observability.full` has Grafana.
+
+The Application syncs by itself. Grafana's pod is replaced, and Grafana's objects get the new version in their
+`app.kubernetes.io/version` label. Grafana keeps its database in the pod: dashboards, users and settings made by hand in the
+Grafana UI are gone afterwards, as after every restart. Provisioned data sources and dashboards come back.
+
 ## Traefik v3.7.23 (security)
 
 Traefik moves from v3.7.6 to v3.7.23, the same minor, for the security advisories fixed in between, among them GHSA-f52w-8j3h-j724.
