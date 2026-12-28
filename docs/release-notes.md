@@ -3,6 +3,23 @@
 Apron has no tags; each entry is a change to what a render does when `cluster.yaml` says nothing. A key set in `cluster.yaml`
 always wins over a default, and every default below has the value that restores the old behaviour.
 
+## Grafana's admin password is generated in the cluster
+
+The render no longer holds a password for Grafana's `admin` user. External Secrets makes one in the cluster, once, in the Secret
+`observability/grafana-admin`, through a new Application `grafana-admin`. **The old login stops working with the first sync of this
+render.** Read the new password with:
+
+```
+kubectl -n observability get secret grafana-admin -o jsonpath='{.data.admin-password}' | base64 -d
+```
+
+- Grafana's pod is replaced. Until the Secret exists the new pod waits (`CreateContainerConfigError`) and the old one keeps serving.
+- Later syncs keep the password. To change it, delete the Secret: External Secrets makes a new one. Then delete Grafana's pod, which
+  otherwise keeps the old password.
+- `observability.full` now needs `components.externalSecrets`, which every profile has on; `apron check` refuses it otherwise.
+- The chart's own Secret, `kube-prometheus-stack-grafana`, is no longer rendered. The Application does not prune, so it stays, and the
+  Application shows OutOfSync until you delete it. Nothing reads it any more.
+
 ## Grafana 13.1.13 (security)
 
 Grafana moves from 13.1.1 to 13.1.13, the same minor, for CVE-2026-142621 (critical) and the other security fixes in between.

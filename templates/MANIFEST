@@ -91,6 +91,8 @@
 # observability.tracing; the rest of the stack only with observability.full
 40-observability/                       components.observability
 40-observability/argo-rollouts-metrics/  components.observability and components.argoRollouts
+40-observability/kube-prometheus-stack/secret-application.yaml     components.observability and observability.full
+40-observability/kube-prometheus-stack/grafana-admin-secret.yaml   components.observability and observability.full
 40-observability/loki/                  components.observability and observability.full
 40-observability/minio/                 components.observability and observability.full
 40-observability/otel-collector/        components.observability and (observability.full or observability.tracing)

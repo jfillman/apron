@@ -52,6 +52,7 @@ CI_UNSYNCABLE = {
 # Never add an app here for being broken or slow: only for being part of the observability component.
 LEFT_OUT = {
     "kube-prometheus-stack": "the metrics stack (Prometheus, Alertmanager, Grafana)",
+    "grafana-admin": "Grafana's admin login, generated in the cluster",
     "argocd-sync-alerts": "alert rules for kube-prometheus-stack",
     "argo-rollouts-metrics": "ServiceMonitor for the Argo Rollouts controller",
     "loki": "log storage",
