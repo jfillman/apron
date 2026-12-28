@@ -46,7 +46,7 @@ cluster with `observability.full` has Grafana.
 
 The Application syncs by itself. Grafana's pod is replaced, and Grafana's objects get the new version in their
 `app.kubernetes.io/version` label. Grafana keeps its database in the pod: dashboards, users and settings made by hand in the
-Grafana UI are gone afterwards, as after every restart. Provisioned data sources and dashboards come back.
+Grafana UI are gone afterwards, as whenever the pod is replaced. Provisioned data sources and dashboards come back.
 
 ## Traefik v3.7.23 (security)
 
