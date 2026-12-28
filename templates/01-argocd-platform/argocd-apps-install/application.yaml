@@ -125,10 +125,7 @@ spec:
             - selector: hangar.io/subcomponent=tenant-onboarding
               triggers: [on-sync-retrying, on-sync-failed]
               recipients: ["glidepath-relay:"]
-        crds:
-          install: false
-        dex:
-          enabled: false
+#@end
         # 2026-09-15: argocd-repo-server was found crash-looping live on
         # this cluster's OTHER ArgoCD instance (argocd-platform, the
         # install.yaml-managed one in the `argocd` namespace) - 265
@@ -145,18 +142,6 @@ spec:
         # version/CRDs to match this instance - keep both instances'
         # operational posture consistent rather than only hardening
         # whichever one happened to be symptomatic first.
-        repoServer:
-          resources:
-            requests:
-              cpu: 100m
-              memory: 250Mi
-          readinessProbe:
-            timeoutSeconds: 10
-            failureThreshold: 5
-          livenessProbe:
-            timeoutSeconds: 15
-            failureThreshold: 5
-#@end
         repoServer:
           resources:
             requests:
