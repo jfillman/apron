@@ -22,8 +22,10 @@ if set(t["template"]["data"]) != {"admin-user", "admin-password"}:
     print(f"keys are {set(t['template']['data'])}, the chart reads admin-user and admin-password")
 if t["template"]["data"]["admin-password"] != "{{ .password }}":
     print("admin-password is not the generated value")
-if es["spec"].get("refreshPolicy") != "CreatedOnce" or t.get("immutable") is not True:
+if es["spec"].get("refreshPolicy") != "CreatedOnce":
     print("the password could change on a later sync")
+if t.get("immutable"):
+    print("immutable: a new pod can still get the old password after the Secret is deleted and made again")
 if es["spec"]["dataFrom"][0]["sourceRef"]["generatorRef"]["name"] != pw["metadata"]["name"]:
     print("the generatorRef names another Password")
 sp = yaml.safe_load(open(f"{d}/secret-application.yaml"))["spec"]["syncPolicy"]
