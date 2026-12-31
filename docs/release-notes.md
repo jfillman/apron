@@ -3,6 +3,27 @@
 Apron has no tags; each entry is a change to what a render does when `cluster.yaml` says nothing. A key set in `cluster.yaml`
 always wins over a default, and every default below has the value that restores the old behaviour.
 
+## HolmesGPT is removed
+
+Apron no longer renders HolmesGPT. The `70-ai-triage/` directory, the `components.aiTriage` switch and the `aiTriage.*` sizing
+keys are gone. A `cluster.yaml` that still sets them renders as before: the keys are ignored, without a warning, so delete them
+when convenient. The next render removes `70-ai-triage/` from the cluster repo.
+
+**A cluster that had it keeps leftovers to delete by hand.** The root Application does not prune, so the Argo CD Applications
+`holmesgpt` and `holmesgpt-creds` stay if they exist. Delete them first: while `holmesgpt` exists it can put its objects back.
+Then delete the namespace, the cluster-scoped RBAC and the CRDs (deleting a CRD deletes every object of that kind):
+
+```
+kubectl -n argocd delete application holmesgpt holmesgpt-creds --ignore-not-found
+kubectl delete namespace holmesgpt --ignore-not-found
+kubectl delete clusterrole holmesgpt-holmes-cluster-role --ignore-not-found
+kubectl delete clusterrolebinding holmesgpt-holmes-cluster-role-binding --ignore-not-found
+kubectl delete crd healthchecks.holmesgpt.dev scheduledhealthchecks.holmesgpt.dev triggeredhealthchecks.holmesgpt.dev --ignore-not-found
+```
+
+The secrets `anthropic-api-key` and `github-mcp-token` in the cluster's secret store were read for HolmesGPT. Apron renders
+nothing that reads them now; remove or revoke them if nothing else of yours does.
+
 ## Grafana's admin password is generated in the cluster
 
 The render no longer holds a password for Grafana's `admin` user. External Secrets makes one in the cluster, once, in the Secret

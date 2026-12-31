@@ -33,7 +33,7 @@ defaults to it.
 
 - A **profile** says *what* the cluster runs. `profiles/dev.yaml` is the lower zone: the CI/CD control plane
   (Glidepath, Bootstrap-tier Crossplane, the full service catalog), workloads, the fleet's Infisical server, full
-  observability, Autopilot and AI triage. `profiles/prod.yaml` is the upper zone: workloads and platform services, an
+  observability and Autopilot. `profiles/prod.yaml` is the upper zone: workloads and platform services, an
   Infisical consumer, the Attached-tier catalog plus Dex, Prometheus and tracing, and `towerAccess`. Tower itself (Backstage)
   is an Airframe app (`app-backstage-<env>`), not a cluster component: `towerAccess` holds only its cluster-scoped
   grants, and `65-backstage` stays in the templates off by default, for reference.
@@ -48,7 +48,7 @@ defaults to it.
   mapped to Traefik's NodePorts). Defaults live in `runtimes/*.yaml`. Every runtime gets the same Traefik Gateway
   (`hangar` in `hangar-gateway`), installed by Apron.
 - Any value can be overridden in `cluster.yaml` or with `--set key=value` at init: `--set runtime.kiac.cpus=8`,
-  `--set components.aiTriage=false`.
+  `--set components.binfmt=false`.
 - `versions.yaml` pins Airframe, Glidepath and the Argo CD chart in one place. The name-free Airframe/Glidepath/Tower
   changes are on their `no-hardcoded-cluster-names` branches: cut tags from them and set those tags in `versions.yaml`
   before the rebuild uses them.
@@ -1110,7 +1110,7 @@ What changes on EKS:
   `secretStore.infisical.auth`), and Apron's own consumer store stays off. Every cluster gets `provider-infisical-creds`
   planted by hand (`apron up` prints the command).
 - **Profile `platform`**: upper zone, `roles: [platform-services]`, Tower (`towerAccess`) and its database, no app
-  workloads, no Mongo/RabbitMQ/AI triage. With a platform cluster, prod sets `roles: [workloads]`,
+  workloads, no Mongo/RabbitMQ. With a platform cluster, prod sets `roles: [workloads]`,
   `components.towerAccess: false` and `components.towerAccessHub: true` (Tower reads it from the platform cluster).
 
 ## Rebuilding the lab
@@ -1129,7 +1129,7 @@ choice, not a rule: either profile runs on any runtime. Steps 1-6 above with `--
 
 | Path | What |
 |---|---|
-| `templates/` | every file a cluster repo gets, by numbered group (00 bootstrap ... 70 AI triage); `MANIFEST` selects paths, `#@if` selects lines; tokens in [templates/TOKENS.md](templates/TOKENS.md) |
+| `templates/` | every file a cluster repo gets, by numbered group (00 bootstrap ... 66 Tower access); `MANIFEST` selects paths, `#@if` selects lines; tokens in [templates/TOKENS.md](templates/TOKENS.md) |
 | `profiles/`, `runtimes/`, `versions.yaml` | defaults layered under `cluster.yaml` |
 | `hack/render.py`, `hack/check.py`, `hack/new_cluster.py` | render, invariants (zone/roles, singletons, one-name rule), starter `cluster.yaml` |
 | `hack/cluster-identity.sh` | issuer and trust on a running control-plane node |

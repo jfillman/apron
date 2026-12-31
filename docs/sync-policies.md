@@ -31,7 +31,7 @@ Application that falls behind its target raises an alert, so it is never left Ou
 | `mongodb-kubernetes` | Operator install. An operator upgrade can roll every MongoDB deployment it manages, so a person picks the moment. |
 | `rabbitmq-operators` | Operator install. An operator upgrade can roll every RabbitMQ cluster it manages, so a person picks the moment. |
 
-Made automated by AW-11 (they were manual): `argocd-platform-repo-creds`, `minio-secrets`, `holmesgpt-creds`, `holmesgpt`,
+Made automated by AW-11 (they were manual): `argocd-platform-repo-creds`, `minio-secrets`,
 `kube-prometheus-stack`, `loki`, `tempo`, `thanos`, `otel-collector` and `sloth`. `airframe-service-catalog` was already automated on
 the control-plane cluster (`isControlPlane`) and stays manual elsewhere. To move an app from one list to the other, change its
 template, its line in the inventory and this table together.

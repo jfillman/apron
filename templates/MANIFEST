@@ -185,9 +185,6 @@
 65-backstage/                           components.backstage
 66-tower-access/                        components.towerAccess
 
-# 70 AI triage
-70-ai-triage/                           components.aiTriage
-
 # runtime files
 hack/kind-config.yaml                   runtime.type == 'kind'
 hack/kubeadm-patches/                   runtime.type == 'kind'

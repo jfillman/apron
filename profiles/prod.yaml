@@ -31,7 +31,6 @@ components:
   autopilot: false
   clearance: false              # Clearance (55-clearance): turn on where the gate or the ledger runs here
   gatewayRoutes: true
-  aiTriage: true
   backstage: false              # Tower is an Airframe app now; 65-backstage stays for reference only
   towerAccess: true             # cluster-scoped grants for Tower's ServiceAccount in app-backstage-<env>
   towerAccessHub: false
@@ -40,10 +39,6 @@ observability:
   tracing: true                 # OTel collector + Operator (auto-instrumentation); the collector derives span metrics and the service graph
   tempo: false                  # no trace store: Tempo was off since the 2026-10-25 load spiral; edges come from the collector (user decision 2026-10-28)
   remoteWrite: true             # send trace metrics to the hub's Thanos (needs fleet.hubApiServer + fleet.hubCaData)
-aiTriage:
-  cpuRequest: 10m
-  memoryRequest: 100Mi
-  memoryLimit: 500Mi
 argocd:
   light: true                   # 2026-10-31 load spiral: 10-min app re-checks, 2 manifest builds at once (see 01-argocd-platform)
   excludePipelineRuns: false    # true: neither Argo CD instance watches Tekton's PipelineRuns and TaskRuns: docs/control-plane-tuning.md

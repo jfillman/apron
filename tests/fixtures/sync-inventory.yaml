@@ -34,8 +34,6 @@ automated:
   - grafana-admin
   - hangar-dev-root
   - hangar-prod-root
-  - holmesgpt
-  - holmesgpt-creds
   - infisical-shared-k8s-auth
   - kube-prometheus-stack
   - kyverno
