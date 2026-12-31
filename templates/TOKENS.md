@@ -121,7 +121,6 @@ the render with `file:line`.
 |---|---|
 | `@@CNPG_REPLICAS@@` | `cnpg.replicas` (dev 2, prod 1) |
 | `@@OBSERVABILITY_FULL@@` | `observability.full` (dev true, prod false) |
-| `@@AI_TRIAGE_CPU_REQUEST@@`, `@@AI_TRIAGE_MEMORY_REQUEST@@`, `@@AI_TRIAGE_MEMORY_LIMIT@@` | `aiTriage.*` |
 | `@@XR_NAMESPACE_SUFFIX@@` | derived: `cicd` on the control plane, `xrs` elsewhere (xr-requests target namespaces) |
 | `@@XR_APP_NAMESPACE@@` | derived: `argocd` on the control plane, `argocd-apps` elsewhere |
 | `@@AWS_ACCOUNT_ID@@` | `aws.accountId` (only with `components.cloudTargets`) |

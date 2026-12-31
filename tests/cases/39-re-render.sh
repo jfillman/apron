@@ -8,13 +8,13 @@ cp -R "${LAB}/dev" "${RR}"
 out="$(python3 hack/render.py --cluster "${RR}/cluster.yaml")"
 grep -q '0 added, 0 changed, 0 removed' <<<"${out}" && ok "second render changes nothing" || bad "re-render not idempotent: ${out}"
 cp "${RR}/cluster.yaml" "${TMP}/before.yaml"
-echo 'components: {aiTriage: false}' >>"${RR}/cluster.yaml"
+echo 'components: {binfmt: false}' >>"${RR}/cluster.yaml"
 out="$(python3 hack/render.py --cluster "${RR}/cluster.yaml")"
-grep -q 'removed  70-ai-triage' <<<"${out}" && [ ! -e "${RR}/70-ai-triage" ] && ok "turning a component off removes its files" \
+grep -q 'removed  00-bootstrap/binfmt' <<<"${out}" && [ ! -e "${RR}/00-bootstrap/binfmt" ] && ok "turning a component off removes its files" \
   || bad "component removal: ${out}"
-grep -q 'aiTriage: false' "${RR}/cluster.yaml" && ok "cluster.yaml left alone" || bad "cluster.yaml was rewritten"
+grep -q 'binfmt: false' "${RR}/cluster.yaml" && ok "cluster.yaml left alone" || bad "cluster.yaml was rewritten"
 cp "${TMP}/before.yaml" "${RR}/cluster.yaml"
-python3 hack/render.py --cluster "${RR}/cluster.yaml" >/dev/null && [ -e "${RR}/70-ai-triage" ] \
+python3 hack/render.py --cluster "${RR}/cluster.yaml" >/dev/null && [ -e "${RR}/00-bootstrap/binfmt" ] \
   && ok "turning it back on restores them" || bad "component restore"
 python3 hack/render.py --cluster "${RR}/cluster.yaml" --print-values >"${TMP}/v.json" \
   && python3 - "${TMP}/v.json" <<'PY' && ok "--print-values has the CLI keys and no secrets" || bad "--print-values"

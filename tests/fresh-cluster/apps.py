@@ -68,8 +68,6 @@ LEFT_OUT = {
 
 
 SECRET_STORE_DEPENDENT = {
-    "holmesgpt": "its pods mount Secrets that holmesgpt-creds' ExternalSecrets fill from the platform secret store",
-    "holmesgpt-creds": "its ExternalSecrets read the platform secret store",
     "argocd-apps-repo-creds": "its repo-creds ExternalSecret reads the platform secret store",
     "argocd-platform-repo-creds": "its repo-creds ExternalSecret reads the platform secret store",
     "minio-secrets": "its ExternalSecret reads the platform secret store",
