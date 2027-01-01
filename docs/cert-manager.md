@@ -2,7 +2,8 @@
 
 Apron installs cert-manager with `components.certManager: true` (on in every profile): jetstack's chart, pinned in
 `templates/10-crds-operators/cert-manager/application.yaml`, with its CRDs. Settings for it live under `certManager:` in
-`cluster.yaml`. There is one today.
+`cluster.yaml`; there is one today. What tenant namespaces may request is set under `admission:`
+([below](#tenant-certificate-names-admissioncertificatenames)).
 
 ## DNS-01 self-check resolvers (`certManager.dns01RecursiveNameservers`)
 
@@ -61,3 +62,37 @@ resolvers are not interchangeable for the final check:
   can always reach.
 
 The self-check can also take longer, since a recursive resolver may cache a negative or old answer until its TTL runs out.
+
+## Tenant certificate names (`admission.certificateNames`)
+
+ClusterIssuer `hangar-cluster-ca` signs for every namespace. `30-policy/cert-names` limits what a tenant namespace, one named
+`app-*` or `infra-*`, may ask for. Platform namespaces are not judged. Rendered with `components.policy` and `components.certManager`.
+
+| `admission.certificateNames` | Effect |
+|---|---|
+| `warn` (default) | admitted; the requester gets a warning and the API server's audit log an entry |
+| `deny` | refused |
+| `off` | no policy is rendered |
+
+In a tenant namespace:
+
+- **Certificate**: `dnsNames` and `commonName` are names in that namespace: `<service>.<namespace>`, also with `.svc` or
+  `.svc.cluster.local`, a pod name in front of the Service, or `*` as the first label. The tenant's own app name (the namespace's
+  `hangar.io/app` label) is also accepted as a bare name. No `isCA`, `ipAddresses`, `uris`, `emailAddresses`, `otherNames` or
+  `literalSubject`. `usages` must be set and include `server auth`; the others allowed are `digital signature`,
+  `key encipherment` and `key agreement`.
+- **CertificateRequest**, and ACME **Order** and **Challenge**: created by cert-manager only. They carry an encoded signing
+  request that an admission policy cannot read; cert-manager builds it from a Certificate that was judged.
+- **Issuer**: no `spec.ca`.
+- **Ingress and Gateway annotations**: cert-manager turns them into a Certificate in the same namespace, and that Certificate is
+  judged. In `deny` the Ingress is admitted and the refusal shows in cert-manager's log, not to whoever applied the Ingress. Set
+  `cert-manager.io/usages: "digital signature,key encipherment,server auth"` on it.
+- **CertificateSigningRequest** (`certificates.k8s.io`): a tenant ServiceAccount may not address one to a cert-manager issuer.
+
+The policy does not check that the named Service exists. Public host names are refused in every tenant namespace: Apron has no
+rule yet that says which host belongs to which tenant. An update that does not change `spec` is not judged, and a Certificate
+that already exists keeps renewing, so look at the existing ones before you set `deny`:
+
+```
+kubectl get certificates -A -o custom-columns='NS:.metadata.namespace,NAME:.metadata.name,CN:.spec.commonName,DNS:.spec.dnsNames,USAGES:.spec.usages' | grep -E '^(NS|app-|infra-)'
+```

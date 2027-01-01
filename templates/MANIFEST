@@ -86,6 +86,8 @@
 30-policy/kyverno-policies/tower-breakglass.yaml                      components.policy and components.towerAccessHub
 30-policy/kyverno-policies/tower-identity-writes.yaml                 components.policy and components.towerAccessHub
 30-policy/breakglass/                   components.policy and components.towerAccess
+# admission.certificateNames (docs/cert-manager.md): warn by default, deny, or off
+30-policy/cert-names/                   components.policy and components.certManager and _certNames
 
 # 40 observability: Prometheus everywhere; traces (collector, Tempo unless observability.tempo is false, auto-instrumentation) with observability.full or
 # observability.tracing; the rest of the stack only with observability.full

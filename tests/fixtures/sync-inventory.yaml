@@ -16,6 +16,7 @@ automated:
   - autopilot-namespaces
   - backstage-ingestor-rbac
   - binfmt
+  - cert-names
   - check-rides
   - clearance
   - clearance-config

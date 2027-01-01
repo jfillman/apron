@@ -1,0 +1,205 @@
+# What a tenant namespace may ask cert-manager for (admission.certificateNames; docs/cert-manager.md, "Tenant certificate
+# names"): names of its own Services, for server certificates.
+#
+# A tenant namespace is one named app-* or infra-* (every environment, -cicd and -xrs namespace of a tenant). The name decides,
+# not a label: each tenant's AppProject holds it to its own <type>-<app>-* names, and some tenant namespaces carry no label.
+# The requester does not matter for a Certificate: Argo CD, Crossplane and cert-manager's own ingress-shim and gateway-shim
+# (annotated Ingresses and Gateways) all write on a tenant's behalf, and all are judged.
+#
+# How the signing request itself is covered: a CertificateRequest holds it as PEM, which CEL cannot decode. So in a tenant
+# namespace only cert-manager may create one, and it builds the request from a Certificate the first policy judged.
+#
+# Built-in policies, failurePolicy Fail. validationActions: [Warn, Audit], or [Deny] with admission.certificateNames: deny.
+# Tested against a real kube-apiserver: tests/policy/test_cert_names.py.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: tenant-certificate-names
+  labels:
+    hangar.io/component: cluster-config
+    hangar.io/subcomponent: policy
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["cert-manager.io"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["certificates"]
+  matchConditions:
+    - name: tenant-namespace
+      expression: "request.namespace.startsWith('app-') || request.namespace.startsWith('infra-')"
+    # An update that leaves the spec alone (a finalizer, a label) is not judged: an older object can still be deleted.
+    - name: spec-changed
+      expression: "request.operation == 'CREATE' || object.spec != oldObject.spec"
+  variables:
+    # <service>.<ns>, <pod>.<service>.<ns> or *.<ns>, each also with .svc or .svc.cluster.local. A namespace name is a DNS label, so
+    # it is safe inside the pattern.
+    - name: ownName
+      expression: >-
+        '^([*]|[a-z0-9]([-a-z0-9]*[a-z0-9])?)[.]([a-z0-9]([-a-z0-9]*[a-z0-9])?[.])*' + request.namespace +
+        '([.]svc([.]cluster[.]local)?)?$'
+    # The tenant's own app name as a bare name (Airframe's Dex server certificate has it): the namespace's hangar.io/app label, and
+    # only if the namespace is named after it. Any other bare name could be another namespace's Service.
+    - name: ownApp
+      expression: >-
+        has(namespaceObject.metadata.labels) && 'hangar.io/app' in namespaceObject.metadata.labels &&
+        (request.namespace.startsWith('app-' + namespaceObject.metadata.labels['hangar.io/app'] + '-') ||
+         request.namespace.startsWith('infra-' + namespaceObject.metadata.labels['hangar.io/app'] + '-'))
+          ? namespaceObject.metadata.labels['hangar.io/app'] : ''
+    - name: names
+      expression: >-
+        (has(object.spec.dnsNames) ? object.spec.dnsNames : []) +
+        (has(object.spec.commonName) && object.spec.commonName != '' ? [object.spec.commonName] : [])
+    - name: foreign
+      expression: "variables.names.filter(n, !n.matches(variables.ownName) && !(n != '' && n == variables.ownApp))"
+  validations:
+    - expression: "size(variables.foreign) == 0"
+      messageExpression: >-
+        'A certificate in ' + request.namespace + ' may only name Services of that namespace (<service>.' + request.namespace +
+        ', also with .svc or .svc.cluster.local); not its own: ' + variables.foreign.join(', ')
+      message: A tenant certificate may only name Services of its own namespace.
+    - expression: "!has(object.spec.isCA) || object.spec.isCA == false"
+      message: A tenant namespace may not request a CA certificate (spec.isCA).
+    - expression: >-
+        (!has(object.spec.ipAddresses) || size(object.spec.ipAddresses) == 0) &&
+        (!has(object.spec.uris) || size(object.spec.uris) == 0) &&
+        (!has(object.spec.emailAddresses) || size(object.spec.emailAddresses) == 0) &&
+        (!has(object.spec.otherNames) || size(object.spec.otherNames) == 0) &&
+        (!has(object.spec.literalSubject) || object.spec.literalSubject == '')
+      message: >-
+        A tenant certificate carries DNS names only: no ipAddresses, uris, emailAddresses, otherNames or literalSubject.
+    # Server certificates only. cert-manager's default usages name no extended usage, so usages must be set and include server auth.
+    - expression: >-
+        has(object.spec.usages) && 'server auth' in object.spec.usages &&
+        object.spec.usages.all(u, u in ['server auth', 'digital signature', 'key encipherment', 'key agreement'])
+      message: >-
+        A tenant certificate is a server certificate: set spec.usages to server auth, with digital signature, key encipherment or
+        key agreement as needed, and nothing else (on an Ingress, annotation cert-manager.io/usages).
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: tenant-certificate-names
+  labels:
+    hangar.io/component: cluster-config
+    hangar.io/subcomponent: policy
+spec:
+  policyName: tenant-certificate-names
+  validationActions: @@CERT_NAMES_ACTIONS@@
+---
+# A request object made by hand carries its own signing request, which no policy here can read. ACME Orders and Challenges are the
+# same path to an ACME issuer. cert-manager's controller creates all three itself.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: tenant-certificate-requests
+  labels:
+    hangar.io/component: cluster-config
+    hangar.io/subcomponent: policy
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["cert-manager.io"]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["certificaterequests"]
+      - apiGroups: ["acme.cert-manager.io"]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["orders", "challenges"]
+  matchConditions:
+    - name: tenant-namespace
+      expression: "request.namespace.startsWith('app-') || request.namespace.startsWith('infra-')"
+  validations:
+    - expression: "request.userInfo.username == 'system:serviceaccount:cert-manager:cert-manager'"
+      message: >-
+        In a tenant namespace only cert-manager creates CertificateRequests, Orders and Challenges. Create a Certificate instead.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: tenant-certificate-requests
+  labels:
+    hangar.io/component: cluster-config
+    hangar.io/subcomponent: policy
+spec:
+  policyName: tenant-certificate-requests
+  validationActions: @@CERT_NAMES_ACTIONS@@
+---
+# A tenant namespace uses the cluster's issuers and runs no certificate authority of its own.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: tenant-certificate-issuers
+  labels:
+    hangar.io/component: cluster-config
+    hangar.io/subcomponent: policy
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["cert-manager.io"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["issuers"]
+  matchConditions:
+    - name: tenant-namespace
+      expression: "request.namespace.startsWith('app-') || request.namespace.startsWith('infra-')"
+    # An update that leaves the spec alone (a finalizer, a label) is not judged: an older object can still be deleted.
+    - name: spec-changed
+      expression: "request.operation == 'CREATE' || object.spec != oldObject.spec"
+  validations:
+    - expression: "!has(object.spec.ca)"
+      message: A tenant namespace may not run a CA Issuer (spec.ca). Use ClusterIssuer hangar-cluster-ca.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: tenant-certificate-issuers
+  labels:
+    hangar.io/component: cluster-config
+    hangar.io/subcomponent: policy
+spec:
+  policyName: tenant-certificate-issuers
+  validationActions: @@CERT_NAMES_ACTIONS@@
+---
+# Kubernetes' own CertificateSigningRequest (cluster-scoped), addressed to a cert-manager issuer. cert-manager signs these only with its
+# ExperimentalCertificateSigningRequestControllers feature gate, which Apron leaves off; this holds if it is ever turned on.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: tenant-certificate-signing-requests
+  labels:
+    hangar.io/component: cluster-config
+    hangar.io/subcomponent: policy
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["certificates.k8s.io"]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["certificatesigningrequests"]
+  matchConditions:
+    - name: tenant-service-account
+      expression: >-
+        request.userInfo.username.startsWith('system:serviceaccount:app-') ||
+        request.userInfo.username.startsWith('system:serviceaccount:infra-')
+  validations:
+    - expression: >-
+        !object.spec.signerName.startsWith('clusterissuers.cert-manager.io/') &&
+        !object.spec.signerName.startsWith('issuers.cert-manager.io/')
+      message: A tenant ServiceAccount may not address a CertificateSigningRequest to a cert-manager issuer. Create a Certificate instead.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: tenant-certificate-signing-requests
+  labels:
+    hangar.io/component: cluster-config
+    hangar.io/subcomponent: policy
+spec:
+  policyName: tenant-certificate-signing-requests
+  validationActions: @@CERT_NAMES_ACTIONS@@

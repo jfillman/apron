@@ -3,6 +3,12 @@
 Apron has no tags; each entry is a change to what a render does when `cluster.yaml` says nothing. A key set in `cluster.yaml`
 always wins over a default, and every default below has the value that restores the old behaviour.
 
+## Tenant certificate names are checked (warn)
+
+With `components.policy` and `components.certManager`, Apron renders a new Application, `cert-names`: admission policies for what a
+tenant namespace (`app-*`, `infra-*`) may ask cert-manager for. The default warns and audits; nothing is refused.
+`admission.certificateNames: deny` refuses, `off` renders nothing. See [cert-manager](cert-manager.md#tenant-certificate-names-admissioncertificatenames).
+
 ## HolmesGPT is removed
 
 Apron no longer renders HolmesGPT. The `70-ai-triage/` directory, the `components.aiTriage` switch and the `aiTriage.*` sizing
