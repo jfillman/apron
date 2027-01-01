@@ -173,8 +173,8 @@ api:
 # namespace needs the label hangar.io/registry-push first, and no build may run during the sync.
 registryCredentials:
   pullKey: @@GLIDEPATH_REGISTRY_PULL_KEY@@
-#@end
 
+#@end
 #@if promotion.promoter.repo
 # The Flight promoter (glidepath ADR-0029 phase 2, docs/admin/registries.md): the broker's /promoter-token for
 # platform-catalog's glidepath-promoter, and the secrets it needs from this cluster's Infisical project
