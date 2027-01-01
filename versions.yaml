@@ -13,6 +13,10 @@ versions:
     # the platformSecretStore description (values.schema.json) and comment (values.yaml) are shortened; no schema or template change; v0.3.181..v0.3.182: no change; v0.3.182..v0.3.183: no change
   # Clearance (55-clearance): the chart from oci://ghcr.io/jfillman/charts, and the image index it runs (the chart's
   # default tag pinned by digest). Cut by the clearance release workflow; bump both together.
+  # hack/verify_clearance_pins.py checks that each pin below is signed by <owner>/clearance's release workflow, <owner> being the one the
+  # image references name. A pin can name the repository that signed it instead, by its own key, one exact <owner>/<repo>:
+  #   signingRepositories: {previousWaitImage: <owner>/<repo>}
+  # Remove the entry with the pin it is for: an entry for a pin that is not set fails the check.
   clearance:
     chart: 0.81.0
     imageDigest: sha256:13b07506a596c61e1bda6425d2d6023be4a3299b7dde80c0fd9df83c9c41db87
