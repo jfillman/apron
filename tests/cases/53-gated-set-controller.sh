@@ -33,5 +33,5 @@ elif out="$(cd tests/appset && go test -c -o "${TMP}/appset.test" . 2>&1)"; then
   elif grep -q -- '--- SKIP' <<<"${out}"; then echo "  skip tenant-onboarding gated set (tests/appset): $(grep -m1 -A1 -- '--- SKIP' <<<"${out}" | tail -1 | sed 's/^ *//')"
   else ok "tenant-onboarding gated set against Argo CD's ApplicationSet controller: $(grep -c -- '^    --- PASS' <<<"${out}") cases"; fi
 else
-  bad "tenant-onboarding gated set: the tests do not build: $(head -8 <<<"${out}")"
+  bad "tenant-onboarding gated set: the tests do not build: $(grep -v '^go: downloading ' <<<"${out}" | head -8)"
 fi
