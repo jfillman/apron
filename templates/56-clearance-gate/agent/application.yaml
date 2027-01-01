@@ -151,6 +151,12 @@ spec:
           # reads waitJob.previousURL whether or not the grant-expiry webhook is on): the webhook exempts the same wait Job, so it admits it too, and the agent's own exception scan (--wait-previous-url) accepts it for the same one release.
           previousURL: "@@CLEARANCE_GATE_PREVIOUS_URL@@"
 #@end
+#@if clearance.gate.trustedKeyThumbprints
+        # clearance.gate.trustedKeyThumbprints (clearance docs/gate/trust-model.md): grants are written only from a feed and tokens
+        # that one of these keys signed. With a wrong list no grant is written, and the ones there run out.
+        trustedKeys:
+          thumbprints: @@CLEARANCE_GATE_TRUSTED_KEYS@@
+#@end
 #@if clearance.gate.caConfigMap
         # TLS to the core and the API (clearance.gate.caConfigMap; I-43, A-19): extra roots for an https coreURL or apiURL, the
         # cluster CA's ConfigMap in clearance-system (key ca.crt), mounted and read as CLEARANCE_CA_FILE.

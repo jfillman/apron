@@ -565,6 +565,14 @@ def violations(v, fleet=None, apron_root=None):
         if get(v, "clearance.gate.agent") and _agent_chart(v) < (0, 67, 0):
             add("clearance.gate.statusURL with clearance.gate.agent needs versions.clearance.argocdAgentChart 0.67.0 or later "
                 "(waitJob.statusURL): an older agent reports a wait Job that carries CLEARANCE_STATUS_URL as out-of-band")
+    # The core's trusted keys (clearance 0.77.0): an older agent chart refuses the value, an older core sends no token to check.
+    if on("clearance.gate.enabled") and get(v, "clearance.gate.trustedKeyThumbprints"):
+        if _clearance_chart(v) < (0, 77, 0):
+            add("clearance.gate.trustedKeyThumbprints needs versions.clearance.chart 0.77.0 or later: with a trusted key the plugin "
+                "refuses every change of an older core")
+        if get(v, "clearance.gate.agent") and _agent_chart(v) < (0, 77, 0):
+            add("clearance.gate.trustedKeyThumbprints with clearance.gate.agent needs versions.clearance.argocdAgentChart 0.77.0 or "
+                "later (the chart's trustedKeys)")
     if on("clearance.statusRoute"):
         if not (on("components.clearance") and on("components.gatewayRoutes")):
             add("clearance.statusRoute needs components.clearance and components.gatewayRoutes: it routes this cluster's core's "

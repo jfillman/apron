@@ -84,6 +84,10 @@ spec:
           method: POST
         - path: {type: RegularExpression, value: "^/v1/clearances/[A-Za-z0-9-]+(/wait)?$"}
           method: GET
+        # The core's public signing keys: a plugin and a wait Job with a trusted thumbprint read the key itself here
+        # (clearance 0.77.0). Public keys only; clearance-api serves the same ones on its own host.
+        - path: {type: Exact, value: /v1/keys}
+          method: GET
       backendRefs:
         - name: clearance-core
           port: @@CLEARANCE_BACKEND_PORT@@

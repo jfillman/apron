@@ -1653,6 +1653,22 @@ def clearance_admission_tokens(g):
     if status_inject and not status_url:
         raise ApronError("clearance.gate.statusURLInject needs clearance.gate.statusURL: the plugin would give the wait Job a "
                          "CLEARANCE_STATUS_URL the admission policy refuses (set statusURL first and let it roll out)")
+    # clearance.gate.trustedKeyThumbprints (clearance 0.77.0, docs/gate/trust-model.md): the core's signing keys by RFC 7638
+    # thumbprint. Step 1 gives them to the agent; step 2, a later render once step 1 has rolled out, is trustedKeysInject: the
+    # plugin gets them too and passes them to the wait Job. Unset: nothing changes.
+    keys = g("clearance.gate.trustedKeyThumbprints", None)
+    if keys is None or keys == "":
+        keys = []
+    if not isinstance(keys, list) or len(keys) > 16 or len(set(map(str, keys))) != len(keys) or not all(
+            isinstance(k, str) and re.fullmatch(r"[A-Za-z0-9_-]{43}", k) for k in keys):
+        raise ApronError("clearance.gate.trustedKeyThumbprints is a list of up to 16 different RFC 7638 thumbprints, 43 "
+                         "characters each (clearance keys thumbprint); unset for none")
+    keys_inject = g("clearance.gate.trustedKeysInject", None)
+    if keys_inject is not None and not isinstance(keys_inject, bool):
+        raise ApronError("clearance.gate.trustedKeysInject is true or false")
+    if keys_inject and not keys:
+        raise ApronError("clearance.gate.trustedKeysInject needs clearance.gate.trustedKeyThumbprints (set the thumbprints "
+                         "first and let the agent roll out)")
     prev_url = str(g("clearance.gate.previousURL", "") or "")
     if prev_url:
         _cel_safe_url("clearance.gate.previousURL", prev_url)
@@ -1664,6 +1680,10 @@ def clearance_admission_tokens(g):
         "CLEARANCE_GATE_FS_SANDBOX": fs_sandbox or "",
         # clearance.gate.statusURL: the wait Job's CLEARANCE_STATUS_URL. Only read under `#@if clearance.gate.statusURL`.
         "CLEARANCE_GATE_STATUS_URL": status_url or "",
+        # clearance.gate.trustedKeyThumbprints: a JSON list for the agent chart, comma separated for the plugin. Only read under
+        # `#@if clearance.gate.trustedKeyThumbprints` and `#@if clearance.gate.trustedKeysInject`.
+        "CLEARANCE_GATE_TRUSTED_KEYS": json.dumps(keys),
+        "CLEARANCE_GATE_TRUSTED_KEYS_ENV": ",".join(keys),
         # clearance.gate.caConfigMap (A-19): the ConfigMap (key ca.crt) the plugin sidecar (argocd-apps) and the agent
         # (clearance-system) trust as extra roots for an https core and API. Only read under `#@if clearance.gate.caConfigMap`.
         "CLEARANCE_GATE_CA_CONFIGMAP": gate_ca or "",

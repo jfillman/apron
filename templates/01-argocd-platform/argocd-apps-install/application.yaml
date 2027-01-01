@@ -210,6 +210,11 @@ spec:
                 # to the same value and rolled out first (step 1).
                 - {name: CLEARANCE_STATUS_URL, value: "@@CLEARANCE_GATE_STATUS_URL@@"}
 #@end
+#@if clearance.gate.enabled and clearance.gate.trustedKeysInject
+                # clearance.gate.trustedKeysInject (step 2; clearance docs/gate/trust-model.md): the plugin and the wait Job act only on
+                # a clearance token that one of these keys signed. The agent has the same list first (trustedKeyThumbprints, step 1).
+                - {name: CLEARANCE_TRUSTED_KEY_THUMBPRINTS, value: "@@CLEARANCE_GATE_TRUSTED_KEYS_ENV@@"}
+#@end
 #@if clearance.gate.enabled and clearance.productDomain
                 # clearance.productDomain (clearance N-7, docs/product-domain.md): the product domain the plugin stamps with.
                 - {name: CLEARANCE_PRODUCT_DOMAIN, value: "@@CLEARANCE_PRODUCT_DOMAIN@@"}
@@ -268,6 +273,9 @@ spec:
 #@end
 #@if clearance.gate.enabled and clearance.gate.canary.image and clearance.gate.statusURLInject
                 - {name: CLEARANCE_STATUS_URL, value: "@@CLEARANCE_GATE_STATUS_URL@@"}
+#@end
+#@if clearance.gate.enabled and clearance.gate.canary.image and clearance.gate.trustedKeysInject
+                - {name: CLEARANCE_TRUSTED_KEY_THUMBPRINTS, value: "@@CLEARANCE_GATE_TRUSTED_KEYS_ENV@@"}
 #@end
 #@if clearance.gate.enabled and clearance.gate.canary.image and clearance.productDomain
                 - {name: CLEARANCE_PRODUCT_DOMAIN, value: "@@CLEARANCE_PRODUCT_DOMAIN@@"}
