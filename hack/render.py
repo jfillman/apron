@@ -227,6 +227,7 @@ def tokens(v):
         # glidepath-catalog's pipelinesAsCode.applicationName, which must match (glidepath docs/admin/github-app.md).
         "PAC_APPLICATION_NAME": json.dumps(g("pipelinesAsCode.applicationName", None) or "Glidepath"),
         **flight_admission_tokens(g),
+        "CERT_NAMES_ACTIONS": cert_names(g)["CERT_NAMES_ACTIONS"],
         **glidepath_run_tokens(g),
         # Kyverno's TTL cleanup interval (chart key features.ttlController.reconciliationInterval, chart default 1m) and the
         # AgentRun reaper's cron schedule (offset so it does not fire with the other platform CronJobs).
@@ -1410,6 +1411,16 @@ def flight_admission_tokens(g):
     }
 
 
+def cert_names(g):
+    """admission.certificateNames: what a tenant namespace may ask cert-manager for (30-policy/cert-names). `warn` (the default)
+    admits and warns, `deny` refuses, `off` renders nothing. Returns the `_certNames` flag (templates/MANIFEST) and the token."""
+    mode = g("admission.certificateNames", None)
+    mode = "warn" if mode is None else "off" if mode is False else mode  # YAML 1.1 reads a bare off as false
+    if mode not in ("warn", "deny", "off"):
+        raise ApronError("admission.certificateNames is warn, deny or off")
+    return {"_certNames": mode != "off", "CERT_NAMES_ACTIONS": "[Deny]" if mode == "deny" else "[Warn, Audit]"}
+
+
 def cron_free_duration(value, key):
     """A Go duration of whole minutes or hours (15m, 1h), as Kyverno's ttl controller parses it."""
     value = str(value)
@@ -1914,6 +1925,7 @@ def render(v, out_dir, root=ROOT):
     signing_dir_check(out_dir)
     guard = tenant_delete_guard(lambda k, d=None: get(v, k, d))
     v = dict(v, _dir=os.path.abspath(out_dir), _tenantDeleteGuard=guard["_tenantDeleteGuard"],
+             _certNames=cert_names(lambda k, d=None: get(v, k, d))["_certNames"],
              **tenant_gated_set_flags(lambda k, d=None: get(v, k, d)),
              _tenantSyncPaused=tenant_sync_paused_flags(lambda k, d=None: get(v, k, d))["_tenantSyncPaused"],
              **agent_wait_previous_flag(lambda k, d=None: get(v, k, d)),
