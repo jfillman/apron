@@ -90,6 +90,29 @@ def gate_ledger_writer(g):
     return w
 
 
+# The first glidepath release whose glidepath-control-plane has registryCredentials.pullKey (glidepath#408). None: only `main` has it.
+GLIDEPATH_REGISTRY_PULL_KEY_MIN = None
+REGISTRY_PUSH_KEY = "registry-credentials-dockerconfigjson"
+
+
+def registry_pull_key(g):
+    """cluster.yaml registries.pullCredentialKey: "" when unset, else the platform secret store's key of a registry credential that can
+    only pull. Glidepath then gives it to every managed namespace but the pipeline namespaces. Refused with a Glidepath that does not
+    know the value: its chart would ignore it, and apps would silently keep the credential that can push."""
+    k = g("registries.pullCredentialKey", None)
+    if k in (None, ""):
+        return ""
+    if not isinstance(k, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", k):
+        raise ApronError(f"registries.pullCredentialKey is {k!r}: the name of a secret (letters, digits, '.', '_', '-')")
+    if k == REGISTRY_PUSH_KEY:
+        raise ApronError(f"registries.pullCredentialKey cannot be {REGISTRY_PUSH_KEY}: that is the credential that can push")
+    ref = str(g("versions.glidepath", "") or "")
+    m = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", ref)
+    if ref != "main" and not (GLIDEPATH_REGISTRY_PULL_KEY_MIN and m and tuple(map(int, m.groups())) >= GLIDEPATH_REGISTRY_PULL_KEY_MIN):
+        raise ApronError(f"registries.pullCredentialKey needs a Glidepath that has registryCredentials.pullKey; versions.glidepath is {ref or 'unset'} (main has it)")
+    return k
+
+
 def gate_reports_transport(g):
     """cluster.yaml glidepath.gateReports.transport: "" when unset, else configmap or log (glidepath catalog gateReports.transport,
     pipeline trust T4, W-8: how api-compat-gate and policy-validation-gate hand their report to comment-pr-check-result)."""
@@ -204,6 +227,8 @@ def tokens(v):
             zone: {"host": g(f"registries.{zone}.host", "") or "ghcr.io", "namespace": g(f"registries.{zone}.namespace", "") or ""}
             for zone in ("ground", "flight")
         }),
+        # The pull-only registry credential (only used under `#@if registries.pullCredentialKey`, so an unset key renders nothing).
+        "GLIDEPATH_REGISTRY_PULL_KEY": json.dumps(registry_pull_key(g)),
         "GLIDEPATH_PROMOTION": json.dumps({
             "enabled": bool(g("promotion.enabled", False)),
             "pinDigest": bool(g("promotion.pinDigest", False)),

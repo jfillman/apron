@@ -167,6 +167,14 @@ api:
     hostname: glidepath-api.@@CLUSTER_DOMAIN@@
 #@end
 
+#@if registries.pullCredentialKey
+# A registry credential that can only pull, for every managed namespace but the pipeline namespaces (glidepath#408,
+# docs/admin/secrets-management.md "A pull-only credential for apps"): this key of the platform secret store. Every pipeline
+# namespace needs the label hangar.io/registry-push first, and no build may run during the sync.
+registryCredentials:
+  pullKey: @@GLIDEPATH_REGISTRY_PULL_KEY@@
+#@end
+
 #@if promotion.promoter.repo
 # The Flight promoter (glidepath ADR-0029 phase 2, docs/admin/registries.md): the broker's /promoter-token for
 # platform-catalog's glidepath-promoter, and the secrets it needs from this cluster's Infisical project
