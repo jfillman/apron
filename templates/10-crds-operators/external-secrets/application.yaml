@@ -24,7 +24,7 @@ spec:
   source:
     repoURL: https://charts.external-secrets.io
     chart: external-secrets
-    targetRevision: 2.15.0
+    targetRevision: 3.0.0
     helm:
       releaseName: external-secrets
 #@if runtime.labNetworking and fleet.hubAddress and not infisical.host
