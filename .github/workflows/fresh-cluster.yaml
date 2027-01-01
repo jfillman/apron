@@ -86,7 +86,7 @@ jobs:
       ARGOCD_VERSION: v3.5.13
       ARGOCD_SHA256: 74b323c582f76eb796a584a04465124af2045e252d1df4f431e97a36d1234cdd
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: does this run need the negative
@@ -201,7 +201,7 @@ jobs:
       actions: read   # the names of the failed steps
       issues: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: open, comment on or close the issue
         env:
           GH_TOKEN: ${{ github.token }}
