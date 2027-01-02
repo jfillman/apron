@@ -90,8 +90,8 @@ spec:
           # break-glass only within 15 minutes of signing in. Delegate-named writes (Tower) stay exempt until Tower forwards
           # the person's sign-in time (freshAuthDelegates: require).
           freshAuthTier3Breakglass: "15m"
-          # Dex sends no auth_time, so the limit above is measured from the token's own time (clearance 0.81.0+). Unset does the
-          # same with a warning per write, and a later release refuses such a sign-in unless this says accept.
+          # Dex sends no auth_time, so the limit above is measured from the token's own time (clearance 0.81.0+). From
+          # 0.82.0 unset means refuse: nobody could open or close break-glass with their own token.
           freshAuthTokenTime: accept
 #@if clearance.attestation.keyless
         # Keyless change attestations (C-2a; clearance docs/core.md, "What keyless needs from C-2a"): the core asks this
